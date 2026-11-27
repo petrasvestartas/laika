@@ -4,207 +4,114 @@
   "historicalManifest": "journey/course.json",
   "subjects": [
     {
-      "id": "frame",
-      "title": "Project architecture, browser start and wgpu initialization",
-      "page": "journey/tutorial-one-startup.md",
+      "id": "model",
+      "title": "Layered workspace, SI units, IDs and theme tokens",
+      "page": "journey/tutorial-one-model.md",
       "prerequisites": [],
-      "chapters": [
-        "journey/tutorial-two-wgpu.md"
-      ],
-      "acceptance": "pending"
-    },
-    {
-      "id": "painting",
-      "title": "Compositing egui shapes and text",
-      "page": "journey/tutorial-three-painting.md",
-      "prerequisites": [
-        "frame"
-      ],
       "chapters": [],
-      "acceptance": "pending"
-    },
-    {
-      "id": "mathematics",
-      "title": "Laying out and animating 2D mathematics",
-      "page": "journey/tutorial-three-mathematics.md",
-      "prerequisites": [
-        "painting"
-      ],
-      "chapters": [],
-      "acceptance": "pending"
-    },
-    {
-      "id": "dock",
-      "title": "Command dock, native CLI and FastMCP integration",
-      "page": "journey/tutorial-thirteen-commands.md",
-      "prerequisites": [
-        "mathematics"
-      ],
-      "chapters": [
-        "journey/tutorial-fourteen-fastmcp.md"
-      ],
-      "acceptance": "pending"
-    },
-    {
-      "id": "camera",
-      "title": "Camera rebasing and navigation",
-      "page": "journey/tutorial-five-camera.md",
-      "prerequisites": [
-        "dock"
-      ],
-      "chapters": [],
-      "acceptance": "pending"
-    },
-    {
-      "id": "rows",
-      "title": "Rendering engine, WGSL prelude and geometry data structures",
-      "page": "journey/tutorial-three-rendering.md",
-      "prerequisites": [
-        "camera"
-      ],
-      "chapters": [
-        "journey/tutorial-four-geometry.md",
-        "journey/tutorial-four-meshes.md",
-        "journey/tutorial-four-strokes.md"
-      ],
       "acceptance": "pending"
     },
     {
       "id": "geometry",
-      "title": "Display modes, point clouds and finite-triangle visibility",
-      "page": "journey/tutorial-ten-display.md",
-      "prerequisites": [
-        "rows"
-      ],
-      "chapters": [
-        "journey/tutorial-eleven-clouds.md",
-        "journey/tutorial-twelve-visibility.md"
-      ],
-      "acceptance": "pending"
-    },
-    {
-      "id": "decoding",
-      "title": "File formats, bounded protobuf decode and archives",
-      "page": "journey/tutorial-fifteen-formats.md",
-      "prerequisites": [
-        "geometry"
-      ],
+      "title": "Reverse-Z SI camera, CPlane, OSnap and 13-handle Gumball",
+      "page": "journey/tutorial-two-geometry.md",
+      "prerequisites": ["model"],
       "chapters": [],
       "acceptance": "pending"
     },
     {
-      "id": "application",
-      "title": "Complete application reconstruction",
-      "page": "journey/tutorial-seventeen-application.md",
-      "prerequisites": [
-        "decoding"
-      ],
-      "chapters": [
-        "journey/tutorial-six-modeling.md",
-        "journey/tutorial-six-primitives.md",
-        "journey/tutorial-six-surfacing.md",
-        "journey/tutorial-seven-picking.md",
-        "journey/tutorial-eight-gumball.md",
-        "journey/tutorial-nine-layers.md",
-        "journey/tutorial-sixteen-performance.md"
-      ],
+      "id": "mesh",
+      "title": "Octahedral normals, f64 rebasing and 25-degree crease extraction",
+      "page": "journey/tutorial-three-mesh.md",
+      "prerequisites": ["model"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "render",
+      "title": "WGPU 29 Reverse-Z studio passes, Arctic mode and ribbons",
+      "page": "journey/tutorial-four-render.md",
+      "prerequisites": ["geometry", "mesh"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "picking",
+      "title": "Cropped Rg32Uint GPU picking, PNG snapshots and Wood diagrams",
+      "page": "journey/tutorial-five-picking.md",
+      "prerequisites": ["render"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "document",
+      "title": "Session-backed Document, Layer tree and lossless Undo ring",
+      "page": "journey/tutorial-six-document.md",
+      "prerequisites": ["geometry", "mesh", "picking"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "formats",
+      "title": "Hostile-input gates, laika_proto .pb/.json, .obj/.xyz and .laika",
+      "page": "journey/tutorial-seven-formats.md",
+      "prerequisites": ["document"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "commands",
+      "title": "Dotted lowercase engine commands and dual shorthand/JSON parser",
+      "page": "journey/tutorial-eight-commands.md",
+      "prerequisites": ["document", "formats"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "ui",
+      "title": "Data-driven egui workbench and Reverse-Z offscreen viewport",
+      "page": "journey/tutorial-nine-ui.md",
+      "prerequisites": ["picking", "commands"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "mcp",
+      "title": "Pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server",
+      "page": "journey/tutorial-ten-mcp.md",
+      "prerequisites": ["commands"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "cli",
+      "title": "Native desktop app, headless CLI and stage compiler verifier",
+      "page": "journey/tutorial-eleven-cli.md",
+      "prerequisites": ["ui", "mcp"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "web",
+      "title": "Zero-JS WebAssembly viewer, Trunk bundle and Chrome WebGPU",
+      "page": "journey/tutorial-twelve-web.md",
+      "prerequisites": ["cli"],
+      "chapters": [],
       "acceptance": "pending"
     }
   ],
   "tutorials": [
-    {
-      "id": "01-startup",
-      "page": "journey/tutorial-one-startup.md",
-      "chapters": []
-    },
-    {
-      "id": "02-wgpu",
-      "page": "journey/tutorial-two-wgpu.md",
-      "chapters": []
-    },
-    {
-      "id": "03-rendering",
-      "page": "journey/tutorial-three-rendering.md",
-      "chapters": [
-        "journey/tutorial-three-painting.md",
-        "journey/tutorial-three-mathematics.md"
-      ]
-    },
-    {
-      "id": "04-geometry",
-      "page": "journey/tutorial-four-geometry.md",
-      "chapters": [
-        "journey/tutorial-four-meshes.md",
-        "journey/tutorial-four-strokes.md"
-      ]
-    },
-    {
-      "id": "05-camera",
-      "page": "journey/tutorial-five-camera.md",
-      "chapters": []
-    },
-    {
-      "id": "06-modeling",
-      "page": "journey/tutorial-six-modeling.md",
-      "chapters": [
-        "journey/tutorial-six-primitives.md",
-        "journey/tutorial-six-surfacing.md"
-      ]
-    },
-    {
-      "id": "07-picking",
-      "page": "journey/tutorial-seven-picking.md",
-      "chapters": []
-    },
-    {
-      "id": "08-gumball",
-      "page": "journey/tutorial-eight-gumball.md",
-      "chapters": []
-    },
-    {
-      "id": "09-layers",
-      "page": "journey/tutorial-nine-layers.md",
-      "chapters": []
-    },
-    {
-      "id": "10-display",
-      "page": "journey/tutorial-ten-display.md",
-      "chapters": []
-    },
-    {
-      "id": "11-clouds",
-      "page": "journey/tutorial-eleven-clouds.md",
-      "chapters": []
-    },
-    {
-      "id": "12-visibility",
-      "page": "journey/tutorial-twelve-visibility.md",
-      "chapters": []
-    },
-    {
-      "id": "13-commands",
-      "page": "journey/tutorial-thirteen-commands.md",
-      "chapters": []
-    },
-    {
-      "id": "14-fastmcp",
-      "page": "journey/tutorial-fourteen-fastmcp.md",
-      "chapters": []
-    },
-    {
-      "id": "15-formats",
-      "page": "journey/tutorial-fifteen-formats.md",
-      "chapters": []
-    },
-    {
-      "id": "16-performance",
-      "page": "journey/tutorial-sixteen-performance.md",
-      "chapters": []
-    },
-    {
-      "id": "17-application",
-      "page": "journey/tutorial-seventeen-application.md",
-      "chapters": []
-    }
+    { "id": "01-model", "page": "journey/tutorial-one-model.md", "chapters": [] },
+    { "id": "02-geometry", "page": "journey/tutorial-two-geometry.md", "chapters": [] },
+    { "id": "03-mesh", "page": "journey/tutorial-three-mesh.md", "chapters": [] },
+    { "id": "04-render", "page": "journey/tutorial-four-render.md", "chapters": [] },
+    { "id": "05-picking", "page": "journey/tutorial-five-picking.md", "chapters": [] },
+    { "id": "06-document", "page": "journey/tutorial-six-document.md", "chapters": [] },
+    { "id": "07-formats", "page": "journey/tutorial-seven-formats.md", "chapters": [] },
+    { "id": "08-commands", "page": "journey/tutorial-eight-commands.md", "chapters": [] },
+    { "id": "09-ui", "page": "journey/tutorial-nine-ui.md", "chapters": [] },
+    { "id": "10-mcp", "page": "journey/tutorial-ten-mcp.md", "chapters": [] },
+    { "id": "11-cli", "page": "journey/tutorial-eleven-cli.md", "chapters": [] },
+    { "id": "12-web", "page": "journey/tutorial-twelve-web.md", "chapters": [] }
   ]
 }

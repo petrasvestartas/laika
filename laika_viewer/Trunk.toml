@@ -1,23 +1,18 @@
 [build]
-# Benchmarks and tutorial checkpoints use this same optimized browser build.
 release = true
 no_sri = true
 public_url = "./"
 
-# Build the documentation site (the Vue app in ../laika_tests) before the bundle so dist/docs
-# serves it next to the viewer; a no-op while its sources are unchanged.
 [[hooks]]
 stage = "pre_build"
 command = "node"
 command_arguments = ["../laika_tests/scripts/build-viewer-docs.cjs"]
 
 [watch]
-# This replaces Trunk's default watch set, so the shared path dependency is explicit.
-watch = ["src", "Cargo.toml", "index.html", "assets/view_local.yaml", "assets/diagnostics.js", "assets/text", "assets/text-quality.html", "../laika_rs/src", "docs", "../laika_tests/src", "../laika_tests/plugins"]
+watch = ["src", "crates", "apps", "Cargo.toml", "index.html", "assets/view_local.yaml", "assets/text", "../laika_rs/src", "docs", "../laika_tests/src", "../laika_tests/plugins"]
 enable_cooldown = true
 
 [serve]
-# The mutable development index must always name the current hashed WASM bundle.
 headers = { "Cache-Control" = "no-store" }
 addresses = ["127.0.0.1"]
 port = 8770

@@ -1,88 +1,50 @@
 # Laika Viewer
 
-The active tutorials live in `laika_viewer/docs/journey/`, the course source used by the GitHub Pages documentation build.
+Pure-Rust 3D CAD, presentation, CLI, and MCP viewer for the Laika geometry kernel (`laika_rs`, `laika_cpp`, `laika_py`, `laika_proto`, `laika_data`), built on `wgpu` 29 and `egui`/`eframe` 0.34 following the Craft layered architecture (`L0`–`L6` + `apps`).
 
-A browser CAD viewer in Rust, compiled to WebAssembly and rendered with WebGPU. It shows meshes, BReps, NURBS, lines, points, point clouds and text, and keeps the identity of each original object.
+- **[12-Stage Tutorials](docs/README.md)**: retype and compile the complete viewer stage-by-stage (`Stage 01` → `Stage 12`).
+- **[Architecture](ARCHITECTURE.md)**: crate layer boundaries and rendering/command invariants.
 
-- [Course](docs/README.md): type the viewer step by step.
-- [Architecture](ARCHITECTURE.md): reference.
-
-## Run
-
-Toolchain: Rust/Cargo 1.97.1 and Trunk 0.21.14. Run from this folder.
+## Run Locally (Native Desktop, CLI & MCP)
 
 ```sh
-rustup target add --toolchain 1.97.1 wasm32-unknown-unknown
-cargo +1.97.1 install trunk --version 0.21.14
-cargo generate-lockfile
-cargo check --lib
+# Launch native desktop window on wgpu (boots showcase CAD scene or opens argv[1])
+cargo run -p laika-viewer --target x86_64-unknown-linux-gnu
+
+# Execute dotted engine commands headlessly and render a 1280x720 PNG
+cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- exec \
+  --cmd "doc.demo_scene" \
+  --cmd "view.display_mode style=arctic" \
+  --save target/demo.laika \
+  --render target/demo.png
+
+# Run pure-Rust MCP JSON-RPC 2.0 server over stdio
+cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- mcp
+
+# Compile, clippy-check, test, and wasm32-verify all 12 tutorial stages one-by-one
+cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
+```
+
+## Run in the Browser (WebAssembly + WebGPU)
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --version 0.21.14 --locked
 trunk serve
 ```
 
-Open <http://localhost:8770/> in a browser with WebGPU. Tested: Chrome on Linux with Vulkan. If WebGPU is missing, run `./docs/open-chrome.sh` after starting the server. Diagnostics: [docs/debugging.md](docs/debugging.md).
+Open <http://127.0.0.1:8770/> in a WebGPU browser (Chrome, Edge, Firefox Nightly, or Safari 18+; on Linux Chrome pass `--enable-unsafe-webgpu --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE`).
 
-## Controls
+## Controls & Dotted Commands
 
 | Input | Action |
 | --- | --- |
-| Left click | Select an object |
-| Shift + left click | Add to the selection |
-| Ctrl + left click | Select a mesh, BRep or NURBS boundary edge |
-| Ctrl + Shift + left click | Select an original face |
-| Right drag / middle drag / wheel | Orbit / pan / zoom toward the cursor |
-| F | Fit the selection, or everything |
-| H / S | Hide the selection / show hidden objects |
-| Delete | Delete the selection |
-| Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo |
-| Ctrl+A | Select all |
-| Enter / Escape | Submit or repeat a command / cancel or clear selection |
+| Left click / Shift + Left click | Select object / toggle multi-selection |
+| Left drag on Gumball arrow | Constrained axis translation (single undo step) |
+| Right drag (or Alt + Left drag) | Turntable orbit (`Z` up) |
+| Middle drag (or Shift + Right drag) | Screen-plane pan |
+| Scroll wheel | Cursor-pinned zoom |
+| `F` / `Delete` / `Ctrl+Z` / `Ctrl+Y` | Fit bounds / Delete selection / Undo / Redo |
 
-Other printable keys focus the command area below the viewport. Type a command, press Enter, then pick an option. Examples: `Point`, `Line`, `Polyline`, `Curve`, or a full command such as `Line 0,0,0 100,0,0`. Display and editing modes are typed commands: `Controls`, `View Names`, `View Lighting`, `Arctic On|Off`, `Outline On|Off`, `View Xray`, `View Backfaces`, `Opacity 0..1`, `Snap On|Off`, `Layers On|Off` and `Element Interactions|Attributes On|Off`.
-
-Arctic details: [docs/ssao.md](docs/ssao.md). Command walkthrough: [docs/command-line-walkthrough.md](docs/command-line-walkthrough.md).
-
-## Memory
-
-Antialiasing, pixel ratio and inspection are URL options: `?msaa=4` or `?msaa=1`, `?dpr=1.5` (default cap 2, `?dpr=3` asks for more), `?inspect=1` to publish the texture and buffer bytes.
-
-## Publish
-
-### Scene geometry
-
-Run from the Session directory:
-
-```sh
-cd ..
-bash/view_put.sh out/scan.pb
-bash/view_live.sh scene.yaml scan.pb
-```
-
-### Stage decks (slide YAML)
-
-A slide change needs no git push. The live site reads the decks from R2.
-
-1. Edit the YAML in `examples/stage/<deck>/`.
-2. Preview locally:
-
-   ```sh
-   bash ../../wood/tools/buildslot.sh stage env CARGO_BUILD_JOBS=8 trunk serve
-   ```
-
-   Open <http://127.0.0.1:8080/?stage=decks/equilibrium/index.yaml&data=off>. The page reloads on save.
-
-3. Push to R2 from this folder:
-
-   ```sh
-   cd laika_viewer
-   aws s3 sync examples/stage s3://session-viewer-data/stage/ --delete \
-     --exclude '*' --include '*.yaml' --content-type application/yaml --cache-control no-cache --profile r2 \
-     --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
-   ```
-
-4. Check <https://petrasvestartas.github.io/laika/?stage=equilibrium> and reload.
-
-`--delete` removes files in the bucket that are not in `examples/stage`, so sync from a clean checkout.
-
-Viewer code changes (anything else in `laika_viewer/`) go through git: push to `main` and the `viewer-pages` workflow deploys them.
-
-Decks: [equilibrium](examples/stage/equilibrium/), [force-density](examples/stage/force-density/), [force-density-matrices](examples/stage/force-density-matrices/), [force-density-derivation](examples/stage/force-density-derivation/), [force-density-materialization](examples/stage/force-density-materialization/). The deck format is in [examples/stage/README.md](examples/stage/README.md). `cargo test --lib stage::` plays every step of all five.
+Example dotted commands in the bottom **Command Dock**, CLI `--cmd`, or MCP `tools/call`:
+`solid.box 0,0,0 180 240 600`, `solid.torus 0,0,300 220 45`, `curve.circle 0,0,0 500`, `surface.extrude direction=0,0,400`, `element.box 0,0,0 420 100 140`, `view.display_mode style=arctic`, `view.section_plane enabled=true z_mm=360`, `measure.volume`, `doc.undo`.

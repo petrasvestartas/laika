@@ -1,54 +1,40 @@
 # What this is built on
 
-Two kinds of references belong here: the pinned crates and packages the viewer workspace links against (verifiable in `Cargo.toml`, `viewer-core/Cargo.toml`, `Cargo.lock`, and `laika_mcp/pyproject.toml`), and the authoritative specifications and rendering algorithms implemented across [Tutorials 1–17](README.md).
+Two kinds of references belong here: the pinned crates the layered `laika_viewer` Craft workspace links against (verifiable in `laika_viewer/Cargo.toml` and `laika_viewer/Cargo.lock`), and the primary specifications and rendering/CAD algorithms implemented across [Tutorials 1–12](README.md).
 
 ## Workspace crates and pinned versions
 
-Every Rust version below is pinned in `laika_viewer/Cargo.toml` / `viewer-core/Cargo.toml` and locked in `Cargo.lock` (Rust `1.97.1`, `resolver = "3"`):
+Every dependency is declared once in `[workspace.dependencies]` in `laika_viewer/Cargo.toml` and locked in `laika_viewer/Cargo.lock` (Rust `2024` edition, `resolver = "2"`):
 
-| Crate / package | Version | Role and owning tutorial |
+| Crate / package | Version | Layer & owning tutorial |
 |---|---|---|
-| `viewer-core` | workspace path | UI- and GPU-independent core (`Scene`, `walk::*`, `CommandHost`, `HeadlessHost`, `SelectionState`, `op::Op`, `session_io`); links zero `wgpu`/`winit`/`egui`/`web-sys` crates ([Tutorial 1](journey/tutorial-one-startup.md), [Tutorial 14](journey/tutorial-fourteen-fastmcp.md)). |
-| `wgpu` | `29.0.4` | WebGPU implementation in the browser and Vulkan / Metal / DX12 natively under `cargo xtest` and `laika-viewer-cli` ([Tutorial 2](journey/tutorial-two-wgpu.md)). |
-| `naga` | `=29.0.4` (`wgsl-in`) | Offline WGSL parser and layout validator run by `cargo xtest` without needing a GPU ([Tutorial 3](journey/tutorial-three-rendering.md)). |
-| `winit` | `0.30.13` | Cross-platform window and canvas pointer, wheel, keyboard, and touch event loop ([Tutorial 1](journey/tutorial-one-startup.md), [Tutorial 5](journey/tutorial-five-camera.md)). |
-| `egui`, `egui-wgpu` | `=0.34.3` | Immediate-mode 2D UI tessellation and overlay renderer for the mathematics stage, virtualized layer/properties panels, and command dock ([Tutorial 3.1](journey/tutorial-three-painting.md), [Tutorial 9](journey/tutorial-nine-layers.md), [Tutorial 13](journey/tutorial-thirteen-commands.md)). |
-| `glyphon` | `=0.11.0` | `cosmic-text` shaping and GPU glyph atlas for 3D world-plane, screen-plate, and outlined scene labels ([Tutorial 10](journey/tutorial-ten-display.md)). |
-| `swash`, `ttf-parser` | `0.2`, `0.25` | OpenType `MATH` table metrics, glyph rasterization, and Euclidean alpha-halo dilation for `1600×900` stage slides ([Tutorial 3.2](journey/tutorial-three-mathematics.md)). |
-| `wasm-bindgen` `0.2`, `wasm-bindgen-futures` `0.4`, `web-sys` `0.3`, `js-sys` `0.3` | pinned in `Cargo.lock` | Browser DOM, `fetch`, HTTP `Range` streaming, `EventSource`, `Performance`, and `execute_op` / `postMessage` automation ([Tutorial 1](journey/tutorial-one-startup.md), [Tutorial 14](journey/tutorial-fourteen-fastmcp.md), [Tutorial 15](journey/tutorial-fifteen-formats.md)). |
-| `bytemuck` | `1` | Zero-copy `Pod`/`Zeroable` views over `#[repr(C)]` GPU structs (`PackedVertex` `20 B`, `Instance` `112 B`) ([Tutorial 4](journey/tutorial-four-geometry.md)). |
-| `prost` | `0.14` | Protobuf wire encoding/decoding for `.pb` geometry documents and `.session` archives ([Tutorial 15](journey/tutorial-fifteen-formats.md)). |
-| `serde` `1.0`, `serde_json` `1.0`, `serde_yaml_ng` `0.10`, `toml` `=0.8.23` | pinned in `Cargo.lock` | Manifest parsing across YAML/JSON/TOML, stage deck parsing, and typed JSON `Op` serialization ([Tutorial 3.2](journey/tutorial-three-mathematics.md), [Tutorial 14](journey/tutorial-fourteen-fastmcp.md), [Tutorial 15](journey/tutorial-fifteen-formats.md)). |
-| `pollster` | `0.4` (native) | Synchronous executor driving `Gpu::new_headless` in `cargo xtest` and `laika-viewer-cli` ([Tutorial 2](journey/tutorial-two-wgpu.md), [Tutorial 13](journey/tutorial-thirteen-commands.md)). |
-| `laika_rs` | path (`../../laika_rs`) | Shared CAD/structural geometry kernel (`Mesh`, `BRep`, `NurbsCurve`, `NurbsSurface`, `PointCloud`, `Element`, `Session`) ([Tutorial 4](journey/tutorial-four-geometry.md), [Tutorial 6](journey/tutorial-six-modeling.md)). |
-| `laika_mcp` | `0.1.0` (`../laika_mcp`) | Python `FastMCP` server (`31` tools, `3` `scene://` resources) driving `laika-viewer-cli serve --stdio` ([Tutorial 14](journey/tutorial-fourteen-fastmcp.md)). |
+| `laika-viewer-model` | workspace (`L0`) | Pure `Error`/`Result`, SI `Metres` & `Millimetres` finiteness guards, `EntityId`/`LayerId`/`CommandId`, and `ThemeTokens` ([Tutorial 1](journey/tutorial-one-model.md)). |
+| `laika-viewer-geometry` | workspace (`L1`) | SI-metre `OrbitCamera`, Infinite Reverse-Z projection, `CPlane`, 6-tier `OSnap`, and 13-handle `Gizmo` skew-ray solver ([Tutorial 2](journey/tutorial-two-geometry.md)). |
+| `laika-viewer-mesh` | workspace (`L1`) | Cigolle `oct32` normals, `24 B` `GpuVertex`, `112 B` `InstanceRow`, `AnchorRebase`, and bounded tessellation of all 11 `laika_rs::Geometry` variants ([Tutorial 3](journey/tutorial-three-mesh.md)). |
+| `wgpu` & `naga` | `29.0` / `=29.0.4` | WebGPU in the browser and Vulkan / Metal / DX12 natively, plus offline `naga` WGSL validation in `cargo xtest` ([Tutorial 4](journey/tutorial-four-render.md), [Tutorial 5](journey/tutorial-five-picking.md)). |
+| `ab_glyph` & `png` | `0.2`, `0.17` | Pure-Rust glyph layout and RGBA8 PNG encoding for Wood-style 3-panel technical diagrams and offscreen viewport snapshots ([Tutorial 5](journey/tutorial-five-picking.md)). |
+| `laika_rs` | path (`../../laika_rs`) | Shared Laika CAD/structural geometry kernel (`Point`, `Line`, `Polyline`, `Mesh`, `BRep`, `NurbsCurve`, `NurbsSurface`, `PointCloud`, `Element`, `Session`) ([Tutorial 3](journey/tutorial-three-mesh.md), [Tutorial 6](journey/tutorial-six-document.md)). |
+| `serde`, `serde_json`, `serde_yaml_ng` | `1.0`, `1.0`, `0.10` | `.laika` project envelopes, YAML scene manifests, `UiState` serialization, and JSON-RPC 2.0 MCP messages ([Tutorial 7](journey/tutorial-seven-formats.md), [Tutorial 9](journey/tutorial-nine-ui.md), [Tutorial 10](journey/tutorial-ten-mcp.md)). |
+| `egui`, `egui-wgpu`, `eframe` | `=0.34.3` | Confined strictly to `L6` `laika-viewer-ui-egui` + apps: offscreen Reverse-Z viewport texture bridge, Layer/Object/Property docks, and command bar ([Tutorial 9](journey/tutorial-nine-ui.md), [Tutorial 11](journey/tutorial-eleven-cli.md), [Tutorial 12](journey/tutorial-twelve-web.md)). |
+| `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys` | `0.2`, `0.4`, `0.3` | Browser `#canvas` boot (`run_web`), `?cmd=` URL automation, and `execute_command_json` / `ui_state_json` exports ([Tutorial 12](journey/tutorial-twelve-web.md)). |
 
-## Authoritative external specifications and guides
+## Authoritative external specifications and papers
 
-Check API signatures and validation rules against these primary sources for the pinned versions above:
+- **WebGPU Specification** (`https://www.w3.org/TR/webgpu/`) — adapter/device limits, `256 B` `bytes_per_row` copy pitch, and `Rg32Uint` / `Depth32Float` render attachments ([Tutorial 4](journey/tutorial-four-render.md), [Tutorial 5](journey/tutorial-five-picking.md)).
+- **WGSL Specification** (`https://www.w3.org/TR/WGSL/`) — `16 B` uniform alignment, storage buffers, and uniform-control-flow derivative rules (`fwidth`) ([Tutorial 4](journey/tutorial-four-render.md)).
+- **Nathan Reed (2015), *Depth Precision Visualized*** — Infinite Reverse-Z projection (`z_ndc = z_near / -z_cam`, `Clear(0.0)`, `CompareFunction::GreaterEqual`) cancelling `1/z` perspective nonlinearity against IEEE-754 `f32` mantissa spacing ([Tutorial 2](journey/tutorial-two-geometry.md)).
+- **Cigolle et al. (2014), *A Survey of Efficient Representations for Independent Unit Vectors*, JCGT 3(2)** — folded octahedral `snorm16×2` (`oct32`) normal encoding with `< 0.014°` angular error ([Tutorial 3](journey/tutorial-three-mesh.md)).
+- **Model Context Protocol (MCP) JSON-RPC 2.0 Specification** — `initialize`, `tools/list`, `tools/call`, `resources/list`, and `resources/read` over newline-delimited stdio ([Tutorial 10](journey/tutorial-ten-mcp.md)).
 
-- **WebGPU Specification** (`https://www.w3.org/TR/webgpu/` / `https://gpuweb.github.io/gpuweb/`) — adapter/device limits, texture usage flags, buffer alignment (`256 B` row pitch), and render/compute pass rules ([Tutorial 2](journey/tutorial-two-wgpu.md), [Tutorial 12](journey/tutorial-twelve-visibility.md)).
-- **WGSL Specification** (`https://www.w3.org/TR/WGSL/` / `https://gpuweb.github.io/gpuweb/wgsl/`) — uniform/storage address-space layout, `atomicMax`, subgroup-free prefix scans, and derivative uniformity ([Tutorial 3](journey/tutorial-three-rendering.md), [Tutorial 12](journey/tutorial-twelve-visibility.md)).
-- **MDN WebGPU API Reference** (`https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API`) — browser `GPUCanvasContext`, device-loss handling, and `devicePixelRatio` sizing ([Tutorial 1](journey/tutorial-one-startup.md), [Tutorial 2](journey/tutorial-two-wgpu.md)).
-- **`wgpu` `29.x` Rust Documentation** (`https://docs.rs/wgpu/29.0.4/wgpu/`) — Rust types for `wgpu 29.0.4` (`PollType::Wait`, `TexelCopyBufferInfo`, `RenderPass::forget_lifetime`) ([Tutorial 2](journey/tutorial-two-wgpu.md), [Tutorial 3.1](journey/tutorial-three-painting.md)).
-- **WebGPU Fundamentals & WebGPU Samples** (`https://webgpufundamentals.org/`, `https://webgpu.github.io/webgpu-samples/`) — practical patterns for bind-group organization, reversed-Z depth, and compute prefix sums ([Tutorial 3](journey/tutorial-three-rendering.md), [Tutorial 12](journey/tutorial-twelve-visibility.md)).
-- **Force Density Method (Linkwitz & Schek, 1971 / Schek, 1974)** — branch-node equilibrium `D_N x_N = p - D_F x_F` solved and animated in `stage/net.rs` ([Tutorial 3.2](journey/tutorial-three-mathematics.md), [Tutorial 17](journey/tutorial-seventeen-application.md)).
+## Rendering and CAD techniques in this codebase
 
-## Rendering and geometry techniques in this codebase
-
-| Technique | Problem solved | Tutorial | Production module(s) |
+| Technique | Problem solved | Tutorial | Module(s) |
 |---|---|---|---|
-| **Reverse-Z depth (`[1, 0]`)** | Cancels perspective `1/z` clustering against IEEE-754 `f32` exponent spacing near `0.0`. | [Tutorial 2](journey/tutorial-two-wgpu.md), [Tutorial 5](journey/tutorial-five-camera.md) | `viewer-core/src/camera.rs`, `src/engine/gpu/targets.rs` |
-| **Camera-anchored rebasing** | Subtracts an `f64` anchor near `camera.target` before `f32` conversion so kilometre-scale survey coordinates keep sub-mm precision. | [Tutorial 4](journey/tutorial-four-geometry.md), [Tutorial 5](journey/tutorial-five-camera.md) | `src/engine/gpu/objects/table.rs`, `src/shaders/scene.wgsl` |
-| **Octahedral unit normals** | Packs unit normals into two `snorm8` bytes inside the `20 B` `PackedVertex`. | [Tutorial 3](journey/tutorial-three-rendering.md), [Tutorial 4](journey/tutorial-four-geometry.md) | `viewer-core/src/rows/encode.rs`, `src/shaders/normals.wgsl` |
-| **Newell polygon normal** | Computes robust face orientation across concave and reflex polygon loops without inverting on collinear corners. | [Tutorial 4](journey/tutorial-four-geometry.md) | `viewer-core/src/walk/mesh_topology.rs` |
-| **Screen-space ribbons & `24×0.30` arrows** | Expands constant-pixel-width antialiased strokes and Force-Density arrowheads with `1.0 px` tuck overlap and zero base seam. | [Tutorial 4](journey/tutorial-four-geometry.md) | `src/shaders/ribbon.wgsl`, `src/shaders/arrow.wgsl`, `src/engine/gpu/vectors.rs` |
-| **Prefix-sum tile binning + `atomicMax` depth** | Bins projected triangles into screen tiles with frontmost depth early-out (`-59.4%` ink time on `view_local.yaml`). | [Tutorial 12](journey/tutorial-twelve-visibility.md) | `src/engine/gpu/triangle_tiles.rs`, `src/shaders/ink_visibility.wgsl` |
-| **Coverage-mask silhouettes & GTAO** | Dilates binary solid coverage for gap-free selection/surface outlines and integrates horizon slices for `Arctic` shading. | [Tutorial 10](journey/tutorial-ten-display.md) | `src/engine/gpu/surface_outline.rs`, `src/engine/gpu/ssao.rs` |
-| **Octree LOD & Eye-Dome Lighting** | Frustum-culls point-cloud octants, halts splitting below `2.0 px` spacing, and shades normal-free splats from depth jumps. | [Tutorial 11](journey/tutorial-eleven-clouds.md) | `src/engine/gpu/lod.rs`, `src/shaders/splat_resolve.wgsl` |
-| **Generation-stamped `Rg32Uint` ID picking** | Re-renders exact `(row + 1, sub)` IDs in a cursor window with non-cancelling hover pre-selection. | [Tutorial 7](journey/tutorial-seven-picking.md) | `src/engine/gpu/pick.rs`, `viewer-core/src/selection.rs` |
-| **Single `Op` seam over `CommandHost`** | Executes identical geometry/layer/view operations from the dock, native CLI, browser `execute_op`, and Python FastMCP. | [Tutorial 14](journey/tutorial-fourteen-fastmcp.md) | `viewer-core/src/op.rs`, `laika_mcp/src/laika_mcp/server.py` |
-
-## CAD boundary-representation comparison
-
-[The CAD design record](cad-design.md) documents the commit-pinned Open CASCADE (`OCCT`) comparison behind the BRep trim, crease, and silhouette rules in `viewer-core/src/walk/brep*.rs`, alongside [`ARCHITECTURE.md`](../ARCHITECTURE.md) and [`operations.md`](operations.md).
+| **Infinite Reverse-Z (`[1, 0]`)** | Eliminates coplanar Z-fighting across architectural millimetre scenes. | [Tutorial 2](journey/tutorial-two-geometry.md), [Tutorial 4](journey/tutorial-four-render.md) | `crates/geometry/src/camera.rs`, `crates/render/src/scene_gpu.rs` |
+| **Camera-anchored `f64 → f32` rebasing** | Preserves sub-millimetre precision at `10 km` world coordinates without re-uploading vertex buffers on orbit. | [Tutorial 3](journey/tutorial-three-mesh.md) | `crates/mesh/src/rebase.rs` |
+| **Cigolle `oct32` unit normals + cofactor shading** | Packs normals into `4 B` (`24 B` `GpuVertex`) and shades non-uniformly scaled instances via `adj(M)`. | [Tutorial 3](journey/tutorial-three-mesh.md), [Tutorial 4](journey/tutorial-four-render.md) | `crates/mesh/src/octahedral.rs`, `crates/render/src/shaders/mesh.wgsl` |
+| **`25°` sharp creases & coplanar suppression** | Suppresses internal triangulation diagonals on planar timber faces while keeping crisp architectural edges. | [Tutorial 3](journey/tutorial-three-mesh.md) | `crates/mesh/src/extract.rs` |
+| **Screen-space instanced ribbons & arrowheads** | Extrudes antialiased pixel-width curves, creases, and `11 px` vector arrows with `+2e-5 * w` Reverse-Z bias. | [Tutorial 4](journey/tutorial-four-render.md) | `crates/render/src/shaders/ribbon.wgsl` |
+| **Cropped `19×19` `Rg32Uint` GPU ID picking** | Reads back `(entity_slot, sub_id)` in `< 5 KiB` around the cursor and agrees pixel-for-pixel with section clipping. | [Tutorial 5](journey/tutorial-five-picking.md) | `crates/render/src/pick.rs`, `crates/render/src/shaders/pick.wgsl` |
+| **64-step protobuf `UndoStack`** | Restores exact `laika_rs::Session` geometry + `EntityRecord` metadata across `doc.undo` / `doc.redo`. | [Tutorial 6](journey/tutorial-six-document.md) | `crates/doc/src/document.rs` |
+| **Dotted `<area>.<thing>` command registry** | Drives UI dock, CLI `exec`, `.laika` tests, browser `execute_command_json`, and MCP tools from one `33`-command table. | [Tutorial 8](journey/tutorial-eight-commands.md), [Tutorial 10](journey/tutorial-ten-mcp.md) | `crates/engine/src/registry.rs`, `crates/mcp/src/server.rs` |

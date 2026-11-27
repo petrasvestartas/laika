@@ -1,57 +1,30 @@
-# Cumulative viewer course
+# Active 12-stage Craft course
 
-Build the Laika Viewer across **17 complete, code-first tutorials** (`408` whole-file `--8<--` source includes: `197` `laika_viewer/src` files, `182` `viewer-core/src` files, `9` support files, `.cargo/config.toml`, `13` course checkpoint entries, and `6` `laika_mcp` FastMCP files), backed by **9 acyclic cumulative Cargo assemblies** (`frame` through `application`).
+Build **Laika Viewer** across **12 strictly additive, individually compiled tutorials** (`Stage 01` → `Stage 12`) following the Craft layered architecture (`L0` → `L6` + `apps`).
 
-![Scene3 coupled 3D hardware stage, Schek 1974 force-density cable-net solver, zero-waterfall index.html boot, and 388/388 source closure](../screenshots/tutorials/explain-17-application.png)
+![Zero-JS WebAssembly viewer, native desktop parity, and GitHub Pages pipeline](../screenshots/tutorials/explain-12-web.png)
 
-## 17 Tutorials (Sequential Reading Order)
+## Stage-by-stage compilation table
 
-| # | Tutorial | Assembly | Full-file includes | Visible / verified result |
+| Stage | Layer | Crate / Target | Tutorial | Verified result |
 | --- | --- | --- | --- | --- |
-| 1 | [Project architecture and browser initialization](tutorial-one-startup.md) | `frame` | `14` | `viewer-core` + `laika_viewer` workspace and `#canvas` loop |
-| 2 | [WebGPU and `wgpu` initialization](tutorial-two-wgpu.md) | `frame` | `9` | `256 MiB` device, first-error latch, reverse-Z/MSAA/ID targets |
-| 3 | [Rendering engine and shared shaders](tutorial-three-rendering.md) | `rows` | `19` | `build.rs` `#include` assembly, `PRELUDE`, bind groups `0..=3` |
-| 3.1 | [Compositing `egui` shapes and text](tutorial-three-painting.md) | `painting` | `2` | `egui` overlay tessellation and deferred texture-free pass |
-| 3.2 | [Laying out and animating 2D mathematics](tutorial-three-mathematics.md) | `mathematics` | `23` | `1600×900` OpenType MATH, rounded 2D matrices, `24×0.30` arrows |
-| 4 | [Scene rows, `112 B` instances and `f64` anchor rebasing](tutorial-four-geometry.md) | `rows` | `36` | `GpuSink`, `112 B` `Instance` rows, `f64` rebasing, `O(1)` tombstones |
-| 4.1 | [Mesh and BRep solid walkers (`triangle.wgsl`)](tutorial-four-meshes.md) | `geometry` | `25` | `20 B` `FaceVertex` arenas, `25°` creases, BRep trim & `dead_vertex()` |
-| 4.2 | [Curve ribbons, arrows, vectors and point glyphs (`ribbon.wgsl`)](tutorial-four-strokes.md) | `geometry` | `14` | `72 B` `StrokeSegment` ribbons, `tuck()` arrowheads, ray spheres |
-| 5 | [Camera and navigation](tutorial-five-camera.md) | `camera` / `application` | `10` | `f64` camera rebasing, reverse-Z orbit/pan/zoom, `State` hub |
-| 6 | [Construction planes (`CPlane`), `OSnap` and interactive `Tool`s](tutorial-six-modeling.md) | `application` | `23` | `CPlane`, 6-tier `OSnap`, `Tool::Gather`, `1`-ring `mesh_preview` |
-| 6.1 | [Parametric CAD primitives, rigid transforms and mass queries](tutorial-six-primitives.md) | `application` | `36` | `Shape` pipeline, BRep/Mesh solids, `Move`/`Rotate`/`Scale`, `Volume` |
-| 6.2 | [NURBS surfacing and `Split` / `Trim` / `Extend`](tutorial-six-surfacing.md) | `application` | `20` | `Extrude`/`Loft`/`Revolve`/`Sweep1-2`, seam alignment, BRep `Split` |
-| 7 | [Picking and selection](tutorial-seven-picking.md) | `application` | `14` | Hover + click `Rg32Uint` ID window and unified `SelectionState` |
-| 8 | [Gumball widget and interactive handles](tutorial-eight-gumball.md) | `geometry` / `application` | `8` | 13-handle `World`/`Object`/`CPlane` gizmo and single-commit drag |
-| 9 | [Layers, hierarchy, panels and instancing](tutorial-nine-layers.md) | `geometry` / `application` | `25` | Virtualized `Layers`/`Properties`/`Graph` panels and `InstanceRef` |
-| 10 | [Display modes: outlines, Arctic SSAO, attributes and scene text](tutorial-ten-display.md) | `geometry` / `application` | `30` | Coverage-mask silhouettes, GTAO `ssao.wgsl`, `glyphon` text lanes |
-| 11 | [Point clouds, octree LOD and sheets](tutorial-eleven-clouds.md) | `geometry` / `application` | `17` | Frustum-culled octree (`lod_px = 2.0`), EDL splats, `250k` chunks |
-| 12 | [Transparency, finite-triangle tile visibility and section caps](tutorial-twelve-visibility.md) | `geometry` / `application` | `14` | `atomicMax` tile depth, prefix-sum visibility, `Alpha`, section caps |
-| 13 | [Command dock, completion, history and native CLI](tutorial-thirteen-commands.md) | `dock` / `application` | `17` | Decoupled `command_dock`, phone IME, and `laika-viewer-cli` |
-| 14 | [Shared `Op` API, browser `execute_op` and FastMCP server](tutorial-fourteen-fastmcp.md) | `dock` / `application` | `10` | `49` serde `Op`s (`4,076 ops/s`), WASM bridge, Python `laika_mcp` |
-| 15 | [File formats, bounded protobuf decode, `.session` archives and live reload](tutorial-fifteen-formats.md) | `decoding` / `application` | `23` | `<= 512 MiB` wire validation, canonical `.session`, ETag/SSE reload |
-| 16 | [Performance tiers, GPU timing, diagnostics and headless self-tests](tutorial-sixteen-performance.md) | `rows` / `application` | `11` | `[p50, p95, p99]` `FrameStats`, `PassTimer`, and `selftest::oracle` |
-| 17 | [Complete application reconstruction and real-scene stage](tutorial-seventeen-application.md) | `application` | `8` | `StageApp + spatial::Scene3` 3D stage lens and `388/388` parity |
+| `01` | `L0` | `crates/model` | [Workspace, SI units, IDs & tokens](tutorial-one-model.md) | `Result<T>`, SI `Metres` ↔ `mm`, `CommandId`, `ThemeTokens` |
+| `02` | `L1` | `crates/geometry` | [Reverse-Z camera, CPlane, OSnap & Gumball](tutorial-two-geometry.md) | Cursor-pinned zoom, `CPlane`, `12 px` `OSnap`, 13-handle `Gizmo` |
+| `03` | `L1` | `crates/mesh` | [Octahedral normals, rebasing & creases](tutorial-three-mesh.md) | `oct32` normals, `f64` rebasing, `25°` crease extraction |
+| `04` | `L1` | `crates/render` | [WGPU 29 studio passes, Arctic & ribbons](tutorial-four-render.md) | Cofactor lighting, Arctic clay, X-Ray, screen-space ribbons |
+| `05` | `L1` | `crates/render` | [Cropped GPU picking & Wood diagrams](tutorial-five-picking.md) | `19×19` `Rg32Uint` pick, PNG readback, `ab_glyph` sheets |
+| `06` | `L3` | `crates/doc` | [Document, Layer tree & Undo ring](tutorial-six-document.md) | `laika_rs::Session` index, `Layer`s, `64`-step `UndoStack` |
+| `07` | `L4` | `crates/io` | [Hostile-input gates & `.laika` archives](tutorial-seven-formats.md) | `128 MiB` firewall, `.pb`/`.json`, `.obj`/`.xyz`, `.laika` |
+| `08` | `L5` | `crates/engine` | [Dotted `<area>.<thing>` command engine](tutorial-eight-commands.md) | `33` commands, shorthand + JSON parser, JSON Schema |
+| `09` | `L6` | `crates/ui-egui` | [Data-driven `egui` CAD workbench](tutorial-nine-ui.md) | `serde` `UiState`, `ThemeTokens`, offscreen Reverse-Z viewport |
+| `10` | `L6` | `crates/mcp` | [Pure-Rust MCP JSON-RPC 2.0 server](tutorial-ten-mcp.md) | Zero-drift `tools/list`, `tools/call`, `laika://` resources |
+| `11` | `apps` | `apps/laika-viewer*` | [Desktop app, CLI & stage verifier](tutorial-eleven-cli.md) | Local `wgpu` window, `exec --render`, `verify-stages` |
+| `12` | `web` | `laika_viewer` (`.`) | [Zero-JS WebAssembly & Chrome WebGPU](tutorial-twelve-web.md) | `eframe::WebRunner`, Trunk bundle, Chrome Vulkan WebGPU |
 
-## Materialize any cumulative assembly
-
-From `laika_tests`, materialize any of the 9 acyclic Cargo assemblies (`frame`, `painting`, `mathematics`, `dock`, `camera`, `rows`, `geometry`, `decoding`, `application`) into a fresh directory:
+## Verify all 12 stages in one command
 
 ```sh
-npm run course -- checkpoint frame ../laika_viewer/target/learn-frame
-npm run course -- active-audit
-npm run course -- teaching
+cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
 ```
 
-Build and serve using the shared cache and guards in [Maintaining](../maintaining.md). Checkpoint `application` emits the complete `388`-file production workspace (`production.html`).
-
-## Acceptance
-
-All `9` subjects in [active-course.json](active-course.json) are marked `"acceptance": "pending"` until reviewed in a hardware WebGPU browser and on physical mobile devices (the Linux build host's Chromium WebGPU adapter renders black). Native and compilation gates are verified at HEAD:
-
-- `course -- active-audit`: `passed: true` (`0` failures, `0` missing, `0` extra, `0` rewritten files across all 9 assemblies).
-- `course -- teaching`: `388 / 388` production and support files bound by SHA-256 to their owning `Tutorial 1`–`Tutorial 17` explanations (`0` missing, `0` errors).
-- `cargo check --target wasm32-unknown-unknown -j8` (`0` warnings), `cargo xtest -j8` (`626` passed, `0` failed), `pytest ../laika_mcp/tests/test_mcp_parity.py` (`3/3` passed), and `DOCS_STRICT_LINKS=1` Vite production build (`0` errors).
-
-## Historical reconstruction
-
-[Historical contents](contents.md), [checkpoint progress](roadmap.md) and the [former route](../archived/cumulative-route-20261115.md) preserve `course.json` (`npm run course -- historical-list`) and the archived `00`–`37` lessons under `docs/archived/`.
+Every stage `01..=12` is materialized into a clean workspace and passes `cargo clippy -- -D warnings`, `cargo test`, and `cargo check --target wasm32-unknown-unknown`.

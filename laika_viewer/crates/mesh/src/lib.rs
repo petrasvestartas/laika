@@ -1,0 +1,21 @@
+//! L1 `laika-viewer-mesh`: `Pod` GPU vertex/instance/stroke/splat layouts, Cigolle `oct32`
+//! octahedral normal encoding, `f64` camera-anchor rebasing, and bounded tessellation of
+//! every `laika_rs::Geometry` variant with `25 deg` crease extraction.
+//!
+//! Layer boundary (`AGENTS.md`): zero dependencies on `wgpu`, `egui`, `eframe`,
+//! `winit`, or `rfd`; builds cleanly for `wasm32-unknown-unknown`.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+pub mod extract;
+pub mod layout;
+pub mod octahedral;
+pub mod rebase;
+
+pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
+pub use layout::{
+    FLAG_CONTACT, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuVertex,
+    InstanceRow, MarkerDot, StrokeSegment, pack_rgba8,
+};
+pub use octahedral::{NO_NORMAL, oct32_decode, oct32_encode};
+pub use rebase::{AnchorRebase, split_world_xform};

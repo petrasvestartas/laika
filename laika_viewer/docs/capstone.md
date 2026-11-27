@@ -1,8 +1,8 @@
 # Section plane design
 
-> **Design note (implemented in production):** Up to `6` simultaneous section planes with watertight stencil caps and hatch fills are implemented in `viewer-core/src/clipping.rs`, `src/engine/gpu/clip.rs`, `src/shaders/clip.wgsl`, and `src/shaders/cap.wgsl` — see **[Tutorial 12 · Transparency, finite-triangle tile visibility and section caps](journey/tutorial-twelve-visibility.md)**.
+> **Design note (implemented in production):** Anchored world section-plane clipping across meshes, creases, and GPU ID picking is implemented in `crates/render/src/device.rs` (`FrameUniform::from_camera`), `crates/render/src/shaders/mesh.wgsl`, and `crates/render/src/shaders/pick.wgsl` — see **[Tutorial 4 · WGPU 29 Reverse-Z studio passes](journey/tutorial-four-render.md)** and **[Tutorial 5 · GPU ID picking](journey/tutorial-five-picking.md)**.
 
-This capstone covers section planes, not the full current viewer. The complete destination also includes mathematical stage decks: early 2D layout and motion, then kernel geometry in scene rows, authored cameras, projected labels and deck playback checks. Follow the [17-tutorial course](README.md) and [stage dependency audit](journey/stage-gap.md); [archived lesson 18b](archived/18b-clipping.md) preserves the earlier standalone step.
+This capstone covers section planes as an architectural case study alongside the [12-tutorial Craft course](README.md); [archived lesson 18b](archived/18b-clipping.md) preserves the earlier standalone step.
 
 The feature is a **section plane**: a movable plane that cuts the scene, so faces, edges, markers and text on the far side disappear and a solid's interior becomes visible.
 

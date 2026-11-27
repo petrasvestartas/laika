@@ -1,6 +1,6 @@
 # Adding a command line
 
-> **Historical design proposal (superseded by production):** Sketches below (DOM `#viewer-command-input`, `src/state/command.rs`, `tests/command.cjs`) were superseded by the `egui` `src/command_dock/` widget, `viewer-core/src/command/` (`86` `Spec`s over `CommandHost`), `viewer-core/src/op.rs`, `laika-viewer-cli`, and `tests/command-input.cjs` — see **[Tutorial 6](journey/tutorial-six-modeling.md)**, **[Tutorial 13](journey/tutorial-thirteen-commands.md)**, and **[Tutorial 14](journey/tutorial-fourteen-fastmcp.md)**.
+> **Historical design proposal (superseded by production):** Sketches below were superseded by the layered Craft `L5` `crates/engine/` registry (`33` `<area>.<thing>` `CommandSpec`s + dual JSON/shorthand parser), `L6` `crates/ui-egui/` command dock, `laika-viewer-cli`, and `L6` `crates/mcp/` JSON-RPC server — see **[Tutorial 8](journey/tutorial-eight-commands.md)**, **[Tutorial 9](journey/tutorial-nine-ui.md)**, and **[Tutorial 10](journey/tutorial-ten-mcp.md)**.
 
 These are the design notes the command line grew from; the archived code is in [lesson 22](archived/22-runtime-helpers.md), [lesson 23](archived/23-geometry-commands.md) and [lesson 23a](archived/23a-tools.md). Two decisions went the other way: the field is `egui` (`command_dock`), not DOM markup, and a command is a `Spec` registry entry over `CommandHost`. The [walkthrough](command-line-walkthrough.md) shows it in use.
 

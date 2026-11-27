@@ -1,8 +1,8 @@
 # Adding a gumball
 
-> **Historical design proposal (superseded by production):** Sketches below (`src/engine/gpu/gizmo.rs`, `src/shaders/gizmo.wgsl`, `src/math.rs`, 10-handle world-only layout) were superseded by the shipped 13-handle (`World`/`Object`/`CPlane` + planar quads) implementation in `viewer-core/src/gizmo.rs`, `src/engine/gpu/widget.rs`, `src/engine/gpu/widget_mesh.rs`, and `src/shaders/widget.wgsl` — see **[Tutorial 8 · Gumball widget and interactive handles](journey/tutorial-eight-gumball.md)**.
+> **Historical design proposal (superseded by production):** Sketches below were superseded by the shipped 13-handle (`World`/`CPlane` + planar quads + skew-ray solver) implementation in `L1` `crates/geometry/src/gizmo.rs`, `L1` `crates/render/src/shaders/gizmo.wgsl`, and `L6` `crates/ui-egui/src/viewport.rs` — see **[Tutorial 2 · SI camera, CPlane, OSnap and 13-handle Gumball](journey/tutorial-two-geometry.md)** and **[Tutorial 9 · Offscreen viewport and workbench](journey/tutorial-nine-ui.md)**.
 
-These are the design notes the gumball grew from; [lesson 21](archived/21-editing.md) teaches the drag (`app/gesture/`, `state/drag.rs`) and [lesson 25](archived/25-gumball.md) draws the solid widget. Two decisions went the other way: the widget draws in a dedicated `widget.rs` pass rather than borrowing control lanes, and the drag is committed once on release rather than per frame. Read this for the reasoning; read [Tutorial 8](journey/tutorial-eight-gumball.md) for what runs.
+These are the design notes the gumball grew from; [lesson 21](archived/21-editing.md) teaches the drag and [lesson 25](archived/25-gumball.md) draws the solid widget. Read this for the historical reasoning; read [Tutorial 2](journey/tutorial-two-geometry.md) for what runs.
 
 ## The widget
 

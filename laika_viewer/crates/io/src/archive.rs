@@ -1,0 +1,165 @@
+//! `.laika` project archive serializer (camera, `CPlane`, layers, display settings, and
+//! hex-encoded `laika_proto` payload) plus YAML scene & stage-deck manifest readers.
+
+use crate::laika_pb::{decode_session_pb, encode_session_pb};
+use crate::limits::validate_bytes_len;
+use laika_viewer_doc::{DisplaySettings, Document, EntityRecord, Layer};
+use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
+use laika_viewer_model::{Error, LayerId, Result};
+use serde::{Deserialize, Serialize};
+
+/// Versioned `.laika` project envelope (`format = "laika-viewer-project"`, `version = 1`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LaikaArchive {
+    pub format: String,
+    pub version: u32,
+    pub camera: OrbitCamera,
+    pub cplane: CPlane,
+    pub snap: SnapConfig,
+    pub display: DisplaySettings,
+    pub layers: Vec<Layer>,
+    pub active_layer: LayerId,
+    pub records: Vec<EntityRecord>,
+    pub session_pb_hex: String,
+}
+
+/// Serialize `Document` into canonical `.laika` JSON bytes.
+pub fn save_laika_archive(doc: &mut Document) -> Result<Vec<u8>> {
+    let pb = encode_session_pb(&mut doc.session);
+    let archive = LaikaArchive {
+        format: "laika-viewer-project".to_owned(),
+        version: 1,
+        camera: doc.camera.clone(),
+        cplane: doc.cplane.clone(),
+        snap: doc.snap,
+        display: doc.display.clone(),
+        layers: doc.layers.clone(),
+        active_layer: doc.active_layer,
+        records: doc.records.clone(),
+        session_pb_hex: encode_hex(&pb),
+    };
+    serde_json::to_vec_pretty(&archive)
+        .map_err(|e| Error::io(format!(".laika serialize failed: {e}")))
+}
+
+/// Restore a complete `Document` from `.laika` archive bytes.
+pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
+    validate_bytes_len(bytes.len(), ".laika archive")?;
+    let archive: LaikaArchive = serde_json::from_slice(bytes)
+        .map_err(|e| Error::io(format!("invalid .laika archive JSON: {e}")))?;
+    if archive.format != "laika-viewer-project" || archive.version != 1 {
+        return Err(Error::io(format!(
+            "unsupported .laika header `{}` v{}",
+            archive.format, archive.version
+        )));
+    }
+    let pb = decode_hex(&archive.session_pb_hex)?;
+    let session = decode_session_pb(&pb)?;
+    let mut doc = Document::new();
+    doc.load_session(session, archive.active_layer);
+    if !archive.layers.is_empty() {
+        doc.layers = archive.layers;
+    }
+    doc.active_layer = archive.active_layer;
+    doc.camera = archive.camera;
+    doc.cplane = archive.cplane;
+    doc.snap = archive.snap;
+    doc.display = archive.display;
+    // Preserve saved layer assignments & entity names by GUID.
+    for rec in &mut doc.records {
+        if let Some(saved) = archive.records.iter().find(|s| s.guid == rec.guid) {
+            rec.name.clone_from(&saved.name);
+            rec.layer = saved.layer;
+        }
+    }
+    doc.bump_revision();
+    Ok(doc)
+}
+
+/// YAML scene manifest (`view_local.yaml` / `scene.yaml`) listing geometry asset files.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SceneManifest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub files: Vec<SceneManifestEntry>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SceneManifestEntry {
+    pub file: String,
+    #[serde(default)]
+    pub layer: Option<String>,
+}
+
+pub fn parse_scene_manifest(yaml_text: &str) -> Result<SceneManifest> {
+    validate_bytes_len(yaml_text.len(), "scene YAML")?;
+    serde_yaml_ng::from_str(yaml_text)
+        .map_err(|e| Error::io(format!("invalid scene YAML manifest: {e}")))
+}
+
+/// Lightweight summary of a math presentation deck (`examples/stage/<deck>/index.yaml`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct StageSlideSummary {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
+    pub chapters: Vec<String>,
+}
+
+pub fn parse_stage_deck_summary(yaml_text: &str) -> Result<StageSlideSummary> {
+    validate_bytes_len(yaml_text.len(), "stage deck YAML")?;
+    serde_yaml_ng::from_str(yaml_text)
+        .map_err(|e| Error::io(format!("invalid stage deck YAML: {e}")))
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn decode_hex(hex: &str) -> Result<Vec<u8>> {
+    let trimmed = hex.trim();
+    if !trimmed.len().is_multiple_of(2) {
+        return Err(Error::io("hex payload must have even length"));
+    }
+    validate_bytes_len(trimmed.len() / 2, "decoded hex")?;
+    let mut out = Vec::with_capacity(trimmed.len() / 2);
+    let bytes = trimmed.as_bytes();
+    for pair in bytes.chunks_exact(2) {
+        let s = core::str::from_utf8(pair).map_err(|_| Error::io("non-ASCII hex byte"))?;
+        let val = u8::from_str_radix(s, 16).map_err(|_| Error::io("invalid hex digit"))?;
+        out.push(val);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use laika_rs::BRep;
+
+    #[test]
+    fn laika_archive_preserves_camera_layers_and_brep_solids() {
+        let mut doc = Document::new();
+        let steel = doc.create_layer("Steel", laika_viewer_model::Rgba8::rgb(80, 120, 170), None);
+        doc.active_layer = steel;
+        doc.add_brep(BRep::create_cylinder(60.0, 420.0), "Pipe_1")
+            .unwrap();
+        doc.camera.orthographic = true;
+
+        let bytes = save_laika_archive(&mut doc).unwrap();
+        let restored = load_laika_archive(&bytes).unwrap();
+        assert!(restored.camera.orthographic);
+        assert_eq!(restored.records.len(), 1);
+        assert_eq!(restored.records[0].name, "Pipe_1");
+        assert_eq!(restored.records[0].layer, steel);
+    }
+}

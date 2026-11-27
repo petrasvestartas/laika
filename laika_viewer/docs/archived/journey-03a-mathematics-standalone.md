@@ -70,26 +70,57 @@ The viewer's scene text lane cannot draw these font glyph IDs. Mathematics there
 
 The production presentation owner is exercised by the separate mode probe. The standalone checkpoint still connects its stage and atlas directly in `browser.rs`; cumulative application wiring remains pending.
 
-The production [presentation owner](../../src/app/stage/presentation.rs) keeps the running deck, its glyph and picture atlas, and the last painted coordinate mapping together:
+The production presentation owner (`src/app/stage/presentation.rs`) keeps the running deck, its glyph and picture atlas, and the last painted coordinate mapping together:
 
 ```rust
---8<-- "laika_viewer/src/app/stage/presentation.rs:stage-presentation"
+pub struct Presentation {
+    pub stage: run::Stage,
+    pub atlas: paint::Atlas,
+    pub frame: Option<paint::Frame>,
+}
 ```
 
 Its constructor assigns each named picture an atlas index and an aspect ratio in the same pass. Its `paint` method stores the frame used for drawing, clears the previous overflow flag, paints, and returns whether animation, changed state or a newly overflowing atlas requires another frame. It clears `changed` only after calculating that result. The outer application owns the clock tick, camera projection, event routing and GPU submission.
 
 Keeping this owner independent of scene rows lets the later `StageApp` contain the same presentation alongside `Scene3` and pointer state. It does not replace the parser, runtime or painter. Predict what would happen if `changed` were cleared before computing the return value: a static invalidation would no longer request another frame. The presentation regression tests check this transition, picture indices and desktop/upright coordinate round trips.
 
-The [regression fixture](../../src/app/stage/presentation_tests.rs) creates a one-step formula deck and two pictures. It checks that picture IDs still address the correct aspect ratios and pixels. Painting twice must retain glyph output while the repaint request settles from true to false; mapping a slide point to screen coordinates and back must recover it in both viewport shapes. These are CPU egui checks, not GPU or device acceptance.
+The regression fixture (`src/app/stage/presentation_tests.rs`) creates a one-step formula deck and two pictures. It checks that picture IDs still address the correct aspect ratios and pixels. Painting twice must retain glyph output while the repaint request settles from true to false; mapping a slide point to screen coordinates and back must recover it in both viewport shapes. These are CPU egui checks, not GPU or device acceptance.
 
 This ownership boundary is separate from cumulative acceptance. The standalone checkpoint and its recorded browser evidence remain intact; application-mode registration into the cumulative course is still pending.
 
 ### Register content without owning the application
 
-A mode receives input and produces egui output; it does not acquire another surface or create another GPU device. Read [the application contract](../../src/app/mode.rs). `Host` is a Rust type parameter: the early mathematics mode works with an empty host, while the later scene mode receives the viewer state. The mathematics implementation never accesses the host, so adding a camera later does not require changing its painter.
+A mode receives input and produces egui output; it does not acquire another surface or create another GPU device. Read the application contract (`src/app/mode.rs`). `Host` is a Rust type parameter: the early mathematics mode works with an empty host, while the later scene mode receives the viewer state. The mathematics implementation never accesses the host, so adding a camera later does not require changing its painter.
 
 ```rust
---8<-- "laika_viewer/src/app/stage/math_mode.rs:math-mode"
+impl<Host> Mode<Host> for Presentation {
+    fn key(&mut self, key: winit::keyboard::Key<&str>, now: f64) -> bool {
+        Presentation::key(self, key, now)
+    }
+
+    fn pointer(&mut self, _: &winit::event::WindowEvent, _: f64, _: f64, _: &mut Host) -> bool {
+        false
+    }
+
+    fn frame(
+        &mut self,
+        _: &mut Host,
+        context: &egui::Context,
+        input: egui::RawInput,
+        frame: Frame,
+    ) -> (egui::FullOutput, bool) {
+        self.stage.tick(frame.now);
+        let mut more = false;
+        let output = context.run_ui(input, |root| {
+            more = self.paint(root.painter(), frame.screen, frame.pixels_per_point);
+        });
+        (output, more)
+    }
+
+    fn background(&self) -> [f32; 4] {
+        self.stage.palette("bg")
+    }
+}
 ```
 
 `Mode<Host>` uses a trait object so the application stores one active content implementation without knowing its concrete type. `Frame` carries the logical canvas rectangle, canvas dimensions, pixel density and current time; these are observations supplied by the application, not a second clock. The background is four normalized colour channels, so this interface does not require a GPU device.

@@ -11,25 +11,18 @@ nav:
     - Complete lesson checklist: docs/journey/roadmap.md
     - Release evidence: docs/journey/release.md
   - Tutorials:
-    - "01 · Project architecture and browser initialization": docs/journey/tutorial-one-startup.md
-    - "02 · WebGPU and wgpu initialization": docs/journey/tutorial-two-wgpu.md
-    - "03 · Rendering engine and shared shaders": docs/journey/tutorial-three-rendering.md
-    - "03.1 · Compositing egui shapes and text": docs/journey/tutorial-three-painting.md
-    - "03.2 · Laying out and animating 2D mathematics": docs/journey/tutorial-three-mathematics.md
-    - "04 · Geometry and scene data structures": docs/journey/tutorial-four-geometry.md
-    - "05 · Camera and navigation": docs/journey/tutorial-five-camera.md
-    - "06 · Object creation and transformations": docs/journey/tutorial-six-modeling.md
-    - "07 · Picking and selection": docs/journey/tutorial-seven-picking.md
-    - "08 · Gumball widget and interactive handles": docs/journey/tutorial-eight-gumball.md
-    - "09 · Layers, hierarchy, panels and instancing": docs/journey/tutorial-nine-layers.md
-    - "10 · Display modes: outlines, Arctic SSAO and scene text": docs/journey/tutorial-ten-display.md
-    - "11 · Point clouds, octree LOD and sheets": docs/journey/tutorial-eleven-clouds.md
-    - "12 · Transparency, tile visibility and section caps": docs/journey/tutorial-twelve-visibility.md
-    - "13 · Command dock, completion, history and native CLI": docs/journey/tutorial-thirteen-commands.md
-    - "14 · Shared Op API, browser execute_op and FastMCP": docs/journey/tutorial-fourteen-fastmcp.md
-    - "15 · File formats, protobuf decode and .session archives": docs/journey/tutorial-fifteen-formats.md
-    - "16 · Performance tiers, GPU timing and self-tests": docs/journey/tutorial-sixteen-performance.md
-    - "17 · Complete application reconstruction and Scene3 stage": docs/journey/tutorial-seventeen-application.md
+    - "01 · Layered workspace, SI units, IDs and theme tokens": docs/journey/tutorial-one-model.md
+    - "02 · Reverse-Z SI camera, CPlane, OSnap and 13-handle Gumball": docs/journey/tutorial-two-geometry.md
+    - "03 · Octahedral normals, f64 rebasing and 25° crease extraction": docs/journey/tutorial-three-mesh.md
+    - "04 · WGPU 29 Reverse-Z studio passes, Arctic mode and ribbons": docs/journey/tutorial-four-render.md
+    - "05 · Cropped Rg32Uint GPU picking, PNG snapshots and Wood diagrams": docs/journey/tutorial-five-picking.md
+    - "06 · Session-backed Document, Layer tree and lossless Undo ring": docs/journey/tutorial-six-document.md
+    - "07 · Hostile-input gates, laika_proto .pb/.json, .obj/.xyz and .laika": docs/journey/tutorial-seven-formats.md
+    - "08 · Dotted lowercase engine commands and dual shorthand/JSON parser": docs/journey/tutorial-eight-commands.md
+    - "09 · Data-driven egui workbench and Reverse-Z offscreen viewport": docs/journey/tutorial-nine-ui.md
+    - "10 · Pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server": docs/journey/tutorial-ten-mcp.md
+    - "11 · Native desktop app, headless CLI and stage compiler verifier": docs/journey/tutorial-eleven-cli.md
+    - "12 · Zero-JS WebAssembly viewer, Trunk bundle and Chrome WebGPU": docs/journey/tutorial-twelve-web.md
   - Reference guides:
     - Complete implementation: docs/archived/reference-course.md
     - Viewer map and time plan: docs/map.md
@@ -70,11 +63,11 @@ nav:
     - "23b · Shapes": docs/archived/23b-shapes.md
     - "23c · Surfacing": docs/archived/23c-surfacing.md
     - "23d · Annotate and measure": docs/archived/23d-annotate-measure.md
+    - "23e · Split curves and faces": docs/archived/31-splitting.md
     - "24 · Snapping": docs/archived/24-placed-controls.md
     - "25 · Draw a solid, readable gumball": docs/archived/25-gumball.md
     - "26 · The nested session panel": docs/archived/26-nested-panel.md
     - "30 · The layers panel and the layer tree": docs/archived/30-layer-tree.md
-    - "31 · Split curves and faces": docs/archived/31-splitting.md
     - "32 · Ambient occlusion": docs/archived/32-colors-lighting.md
     - "33 · GTAO, Arctic and Outline": docs/archived/33-contact-shadows.md
     - "35 · Attributes On|Off": docs/archived/35-attributes.md
