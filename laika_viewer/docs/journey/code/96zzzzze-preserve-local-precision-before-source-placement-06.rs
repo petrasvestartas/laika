@@ -1,0 +1,2 @@
+    pub fn point(&self)->laika_rs::Point {self.point_at([0.;3])}
+    pub fn point_at(&self,anchor:[f64;3])->laika_rs::Point {crate::render_space::placed(&self.model,anchor).transform_point(&self.prepared.source)}

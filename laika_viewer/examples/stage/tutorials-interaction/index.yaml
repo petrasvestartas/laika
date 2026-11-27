@@ -1,0 +1,9 @@
+title: 'Laika Viewer · Interaction & Display (Tutorials 6–11)'
+theme: light
+chapters:
+  - 06-modeling.yaml
+  - 07-picking.yaml
+  - 08-gumball.yaml
+  - 09-layers.yaml
+  - 10-display.yaml
+  - 11-clouds.yaml

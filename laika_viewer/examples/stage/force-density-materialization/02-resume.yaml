@@ -1,0 +1,25 @@
+# cd /home/pv/brg/code_cpp/wood_research/laika/laika_viewer && aws s3 sync examples/stage s3://laika-viewer-data/stage/ --delete --exclude '*' --include '*.yaml' --content-type application/yaml --cache-control no-cache --profile r2 --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
+# Open local: http://127.0.0.1:8770/?stage=decks/force-density-materialization/index.yaml&data=off&chapter=2&step=1
+# Open live: https://petrasvestartas.github.io/laika/?stage=force-density-materialization&chapter=2&step=1
+
+# Chapter 2: the whole method in three steps.
+title: WORKFLOW
+grid: {center: [3.5, 3.5], size: 9, step: 1}
+camera: {yaw: -58, pitch: 26}
+palette: {free: ink}
+net:
+  fixed: {n1: [0, 0, 0], n2: [5, 0, 3], n3: [0, 7, 3], n4: [7, 5, 0]}
+  free: {n0: [3.6, 3.4, 1.9]}
+  cables: {e0: [n0, n1], e1: [n0, n2], e2: [n0, n3], e3: [n0, n4]}
+  q: 1
+  load: {n0: [0, 0, -5]}
+slides:
+  - title: WHOLE WORKFLOW
+    steps:
+      - say: 'Choose $\mathbf{q}$, solve linear equilibrium once, then cut each cable.'
+        show: net
+        do:
+          - eq: {tex: '\text{1. Shape:} &\quad \mathbf{x}_N = (\mathbf{C}_N^{T}\mathbf{Q}\,\mathbf{C}_N)^{-1}(\mathbf{p} - \mathbf{C}_N^{T}\mathbf{Q}\,\mathbf{C}_F\,\mathbf{x}_F)', size: 22, gap: 18}
+          - solve: true
+          - eq: {tex: '\text{2. Forces:} &\quad l_k = \|\mathbf{x}_{\text{end}} - \mathbf{x}_{\text{start}}\|, \qquad f_k = q_k\,l_k', size: 22, gap: 18}
+          - eq: {tex: '\text{3. Cut list:} &\quad l_{0,k} = \frac{l_k}{1 + \dfrac{f_k}{EA}}', size: 22, gap: 18, color: accent}

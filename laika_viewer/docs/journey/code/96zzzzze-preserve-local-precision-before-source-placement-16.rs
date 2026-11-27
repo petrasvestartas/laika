@@ -1,0 +1,1 @@
+let points:Vec<_>=row.points_at(anchor).iter().map(laika_rs::Point::to_f32).collect();

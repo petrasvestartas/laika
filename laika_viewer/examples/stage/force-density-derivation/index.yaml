@@ -1,0 +1,13 @@
+# cd /home/pv/brg/code_cpp/wood_research/laika/laika_viewer && aws s3 sync examples/stage s3://laika-viewer-data/stage/ --delete --exclude '*' --include '*.yaml' --content-type application/yaml --cache-control no-cache --profile r2 --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
+# Open local: http://127.0.0.1:8770/?stage=decks/force-density-derivation/index.yaml&data=off
+# Open live: https://petrasvestartas.github.io/laika/?stage=force-density-derivation
+
+# Force density method, presentation 3: derivation of the matrix equilibrium formula and the materialization cut-length formula.
+name: Force density derivation
+chapters:
+  - 01-why.yaml
+  - 02-one-cable.yaml
+  - 03-tiny-nudge.yaml
+  - 04-jacobian.yaml
+  - 05-matrix-form.yaml
+  - 06-materialization.yaml

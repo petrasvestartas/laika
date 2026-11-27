@@ -1,0 +1,2 @@
+png = "0.17"
+current_viewer = { package = "laika_viewer", path = "../.." }

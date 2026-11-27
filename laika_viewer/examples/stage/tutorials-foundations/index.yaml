@@ -1,0 +1,10 @@
+title: 'Laika Viewer · Foundations (Tutorials 1–5)'
+theme: light
+chapters:
+  - 01-startup.yaml
+  - 02-wgpu.yaml
+  - 03-rendering.yaml
+  - 03a-painting.yaml
+  - 03b-mathematics.yaml
+  - 04-geometry.yaml
+  - 05-camera.yaml

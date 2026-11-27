@@ -1,0 +1,41 @@
+# Force LF line endings for shell scripts (critical for Linux CI)
+*.sh text eol=lf
+
+# Exact snippet replacements and source fingerprints must match on every platform.
+laika_viewer/** text=auto eol=lf
+laika_tests/** text=auto eol=lf
+
+# Preserve the supplied snapshot bytes and their provenance hashes.
+laika_viewer/docs/journey/supplied/wood-2026-10-29/** -text
+
+# Exclude third-party libraries from GitHub language detection
+laika_cpp/src/catch/** linguist-vendored
+laika_cpp/src/fmt/** linguist-vendored
+laika_cpp/src/guid/** linguist-vendored
+laika_cpp/src/json/** linguist-vendored
+
+# Exclude build directories
+laika_cpp/build/** linguist-generated
+laika_cpp/docs_output/** linguist-generated
+laika_py/docs/** linguist-generated
+laika_rs/target/** linguist-generated
+
+# Exclude documentation files from language stats
+*.md linguist-documentation
+
+# Hide other languages - only show Rust, C++, and Python
+*.html linguist-vendored
+*.css linguist-vendored
+*.js linguist-vendored
+*.json linguist-vendored
+*.xml linguist-vendored
+*.yml linguist-vendored
+*.yaml linguist-vendored
+*.toml linguist-documentation
+*.txt linguist-documentation
+*.bat linguist-vendored
+*.sh linguist-vendored
+*.cmake linguist-vendored
+*.make linguist-vendored
+Makefile linguist-vendored
+CMakeLists.txt linguist-vendored

@@ -1,0 +1,15 @@
+[submodule "laika_cpp"]
+	path = laika_cpp
+	url = https://github.com/petrasvestartas/laika_cpp.git
+[submodule "laika_py"]
+	path = laika_py
+	url = https://github.com/petrasvestartas/laika_py.git
+[submodule "laika_rs"]
+	path = laika_rs
+	url = https://github.com/petrasvestartas/laika_rs.git
+[submodule "laika_proto"]
+	path = laika_proto
+	url = https://github.com/petrasvestartas/laika_proto.git
+[submodule "laika_data"]
+	path = laika_data
+	url = https://github.com/petrasvestartas/laika_data.git

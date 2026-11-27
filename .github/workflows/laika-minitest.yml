@@ -1,0 +1,263 @@
+name: Laika mini tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  minitest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, macos-15-intel, windows-latest]
+        language: [py, rust, cpp]
+        include:
+          # One full integration run on Linux that produces the viewer dist
+          # artifact and runs the proto freshness check.
+          - os: ubuntu-22.04
+            language: full
+
+    runs-on: ${{ matrix.os }}
+    name: minitest-${{ matrix.language }} (${{ matrix.os }})
+    env:
+      MINITEST_JOBS: "4"
+      # mupdf-sys invokes `make libs` with no -j; without this the MuPDF C compile is
+      # single-threaded on cold cargo cache. Runners have 4 cores. Ignored by msbuild.
+      MAKEFLAGS: "--jobs=4"
+
+    steps:
+    - name: Checkout repo with submodules
+      uses: actions/checkout@v6
+      with:
+        submodules: recursive
+
+    # ============ C++ BUILD TOOLS ============
+
+    - name: Install C++ build tools (Ubuntu)
+      if: runner.os == 'Linux' && matrix.language != 'py'
+      # libclang is for mupdf-sys's bindgen (the Rust job builds --features pdf on every OS,
+      # see LAIKA_PDF below). macOS runners find libclang via the Xcode CLT and Windows via
+      # the preinstalled C:\Program Files\LLVM, so only Ubuntu needs a package here.
+      run: sudo apt-get update && sudo apt-get install -y build-essential cmake libclang-dev
+
+    # Prebuilt protoc — only needed on Linux for the 'Check committed proto
+    # bindings are fresh' step. Generated code is platform-independent, so
+    # all OSes read the committed artefacts without installing protoc.
+    # The versions come from the pinned kernels (laika_cpp's PROTOC_VERSION, laika_py's
+    # `proto` group), so this check follows a kernel's protobuf bump without an edit here.
+    - name: Read protobuf pins from the kernels
+      id: proto_pins
+      if: matrix.language == 'full'
+      shell: bash
+      run: |
+        protoc=$(sed -n 's/^set(PROTOC_VERSION .\([0-9.]*\).)$/\1/p' laika_cpp/CMakeLists.txt)
+        grpcio_tools=$(sed -n 's/^proto = \[.\(grpcio-tools==[0-9.]*\).\]$/\1/p' laika_py/pyproject.toml)
+        echo "protoc ${protoc:?no PROTOC_VERSION in laika_cpp}, ${grpcio_tools:?no grpcio-tools pin in laika_py}"
+        echo "protoc=$protoc" >> "$GITHUB_OUTPUT"
+        echo "grpcio_tools=$grpcio_tools" >> "$GITHUB_OUTPUT"
+
+    - name: Set up protoc (Linux — for freshness check)
+      if: runner.os == 'Linux' && matrix.language == 'full'
+      uses: arduino/setup-protoc@v3
+      with:
+        version: ${{ steps.proto_pins.outputs.protoc }}
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+    # ============ CACHING ============
+
+    - name: Cache Rust Cargo
+      if: matrix.language == 'rust' || matrix.language == 'full'
+      # rust-cache instead of hand-rolled actions/cache: the old Cargo.lock-keyed entries were
+      # first-writer-wins, and a 5 MB dud saved by an early partial run poisoned every later
+      # run ("hit on primary key, not saving") - the intel job recompiled the world each push.
+      # rust-cache prunes unused deps (much smaller entries) and re-saves on change.
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ matrix.os }}
+        workspaces: |
+          laika_rs
+          laika_viewer
+
+    # CMake configures into laika_cpp/build and FetchContent builds protobuf there; uncached
+    # this is 8-17 min per cpp job (the critical path). test_cpp.sh skips configure and does an
+    # incremental build when build/ exists, so restoring it turns a cold build into a warm one.
+    # Keyed on the sources, never on build/ itself.
+    - name: Cache C++ build dir
+      if: matrix.language == 'cpp' || matrix.language == 'full'
+      uses: actions/cache@v5
+      with:
+        path: laika_cpp/build/
+        # runner.arch is part of the key because a build/ dir bakes ABSOLUTE toolchain paths into
+        # CMakeCache.txt and the generated Makefiles. The `macos-15` label migrated from Intel to
+        # Apple Silicon, so a cache made under the old image points make at Intel Homebrew's
+        # /usr/local/bin/cmake, which does not exist on arm64:
+        #     make: /usr/local/bin/cmake: No such file or directory
+        #     make: *** [cmake_check_build_system] Error 1
+        # The os label alone could not tell those two machines apart, and `restore-keys` then
+        # cheerfully restored the wrong one.
+        key: cpp-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('laika_cpp/CMakeLists.txt', 'laika_cpp/src/**', 'laika_cpp/generated/**', 'laika_cpp/main*.cpp', 'laika_cpp/*.h', 'laika_cpp/laika_proto/**') }}
+        restore-keys: cpp-${{ matrix.os }}-${{ runner.arch }}-
+
+    # Runner updates can invalidate paths or CMake's generated FetchContent scripts.
+    # Check nested caches too: protobuf's subbuild records its own Git executable.
+    - name: Discard a C++ build dir from a different toolchain
+      if: matrix.language == 'cpp' || matrix.language == 'full'
+      shell: bash
+      run: |
+        [ -d laika_cpp/build ] || exit 0
+        current_cmake=$(cmake --version | tr -d '\r' | sed -n '1s/^cmake version //p')
+        stale=""
+        while IFS= read -r -d '' cache; do
+          cached_cmake=$(sed -n 's/^CMAKE_CACHE_\(MAJOR\|MINOR\|PATCH\)_VERSION:INTERNAL=//p' "$cache" | tr -d '\r' | paste -sd . -)
+          if [ -n "$cached_cmake" ] && [ "$cached_cmake" != "$current_cmake" ]; then
+            stale="CMake version changed: $cached_cmake -> $current_cmake"
+            break
+          fi
+          for key in CMAKE_COMMAND GIT_EXECUTABLE; do
+            path=$(sed -n "s/^$key:[A-Z]*=//p" "$cache" | tr -d '\r' | head -1)
+            [ -n "$path" ] || continue
+            if ! version=$("$path" --version 2>/dev/null); then
+              stale="$key cannot run: $path"
+              break
+            fi
+            if [ "$key" = GIT_EXECUTABLE ] && [[ ! "$version" =~ ^git\ version\ [0-9] ]]; then
+              stale="Git version unavailable: $path"
+              break
+            fi
+          done
+          [ -z "$stale" ] || break
+        done < <(find laika_cpp/build -name CMakeCache.txt -print0)
+        if [ -n "$stale" ]; then
+          echo "$stale - discarding cached build/"
+          rm -rf laika_cpp/build
+        else
+          echo "cached build/ toolchain looks valid"
+        fi
+
+    # ============ SETUP ============
+
+    - name: Set up Rust (Unix)
+      if: runner.os != 'Windows' && (matrix.language == 'rust' || matrix.language == 'full')
+      run: |
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+        echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+    - name: Set up Rust (Windows)
+      if: runner.os == 'Windows' && (matrix.language == 'rust' || matrix.language == 'full')
+      # dtolnay/rust-toolchain is ~30s; the previous choco install took 2.5-4.5 min.
+      uses: dtolnay/rust-toolchain@stable
+
+    # setup-python is for the py tests; the class-summary/consolidate scripts in the other
+    # jobs fall back to the runner image's system python3, which is enough for stdlib json work.
+    - name: Set up Python
+      if: matrix.language == 'py' || matrix.language == 'full'
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: '20'
+        cache: 'npm'
+        cache-dependency-path: laika_tests/package-lock.json
+
+    - name: Install npm dependencies
+      working-directory: laika_tests
+      run: npm ci || npm install
+
+    # ============ RUN TESTS ============
+
+    - name: Run mini tests
+      shell: bash
+      env:
+        MSYS_NO_PATHCONV: 1
+        # Build laika_rs --features pdf on every OS. mupdf-sys compiles MuPDF's C sources
+        # with make (macOS arm/intel) or MSBuild+VS toolset (Windows x64), and bindgen finds
+        # libclang on the stock runners (Xcode CLT on macOS, LLVM on Windows). Upstream
+        # mupdf-rs CI tests exactly these runner families with no extra installs.
+        LAIKA_PDF: "1"
+      run: |
+        chmod +x bash/*.sh bash/lib/*.sh
+        case "${{ matrix.language }}" in
+          py)   ./bash/minitest.sh --py   --no-web ;;
+          rust) ./bash/minitest.sh --rust --no-web ;;
+          cpp)  ./bash/minitest.sh --cpp  --no-web ;;
+          full) ./bash/minitest.sh ;;
+          *)    echo "unknown language: ${{ matrix.language }}" >&2; exit 1 ;;
+        esac
+
+    # Fails if anyone edited a .proto file without committing the refreshed
+    # Python/C++/Rust generated output. Runs only on the full Linux job
+    # (generated output is platform-independent, one OS check suffices).
+    - name: Check committed proto bindings are fresh
+      if: matrix.language == 'full'
+      shell: bash
+      run: |
+        # grpcio-tools is a BUILD-time tool and deliberately NOT a laika_py runtime
+        # dependency: it ships no pure-Python wheel, which made laika_py uninstallable
+        # under Pyodide/micropip. It lives in the `proto` dependency-group instead, which
+        # a plain install does not pull, so this check has to bring its own. The pin
+        # is read from laika_py's group - protoc stamps its version into the
+        # generated files, so a different one fails the diff it is here to run.
+        pip install "${{ steps.proto_pins.outputs.grpcio_tools }}"
+        ./bash/gen_proto.sh --check
+
+    - name: Verify dist exists
+      if: matrix.language == 'full'
+      shell: bash
+      run: |
+        if [ ! -d "laika_tests/dist" ]; then
+          echo "ERROR: laika_tests/dist directory not found!"
+          exit 1
+        fi
+        ls -la laika_tests/dist
+
+    # The one Pages deploy (viewer-pages.yml) reads the newest successful copy of this from main
+    # and builds the Kernel API page of the docs site from it.
+    - name: Upload kernel test results
+      if: matrix.language == 'full'
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      with:
+        name: kernel-test-results
+        path: |
+          laika_tests/public/testData.js
+          laika_tests/laika_cpp/*_test.json
+          laika_tests/laika_py/*_test.json
+          laika_tests/laika_rs/*_test.json
+        if-no-files-found: error
+
+  api-check:
+    needs: [minitest]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    steps:
+    - name: Checkout repo with submodules
+      uses: actions/checkout@v6
+      with:
+        submodules: recursive
+
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+
+    - name: Check Python API for breaking changes
+      run: |
+        pip install griffe
+        latest=$(pip index versions laika-py 2>/dev/null | grep -oP '[\d.]+' | head -1 || echo "")
+        if [ -n "$latest" ]; then
+          pip install "laika-py==$latest" --target /tmp/laika_py_baseline
+          griffe check laika_py \
+            --against /tmp/laika_py_baseline \
+            --search laika_py/src || true
+        else
+          echo "No published version found, skipping API diff"
+        fi
+

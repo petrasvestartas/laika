@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "status": "incomplete",
+  "historicalManifest": "journey/course.json",
+  "subjects": [
+    {
+      "id": "frame",
+      "title": "Project architecture, browser start and wgpu initialization",
+      "page": "journey/tutorial-one-startup.md",
+      "prerequisites": [],
+      "chapters": [
+        "journey/tutorial-two-wgpu.md"
+      ],
+      "acceptance": "pending"
+    },
+    {
+      "id": "painting",
+      "title": "Compositing egui shapes and text",
+      "page": "journey/tutorial-three-painting.md",
+      "prerequisites": [
+        "frame"
+      ],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "mathematics",
+      "title": "Laying out and animating 2D mathematics",
+      "page": "journey/tutorial-three-mathematics.md",
+      "prerequisites": [
+        "painting"
+      ],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "dock",
+      "title": "Command dock, native CLI and FastMCP integration",
+      "page": "journey/tutorial-thirteen-commands.md",
+      "prerequisites": [
+        "mathematics"
+      ],
+      "chapters": [
+        "journey/tutorial-fourteen-fastmcp.md"
+      ],
+      "acceptance": "pending"
+    },
+    {
+      "id": "camera",
+      "title": "Camera rebasing and navigation",
+      "page": "journey/tutorial-five-camera.md",
+      "prerequisites": [
+        "dock"
+      ],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "rows",
+      "title": "Rendering engine, WGSL prelude and geometry data structures",
+      "page": "journey/tutorial-three-rendering.md",
+      "prerequisites": [
+        "camera"
+      ],
+      "chapters": [
+        "journey/tutorial-four-geometry.md",
+        "journey/tutorial-four-meshes.md",
+        "journey/tutorial-four-strokes.md"
+      ],
+      "acceptance": "pending"
+    },
+    {
+      "id": "geometry",
+      "title": "Display modes, point clouds and finite-triangle visibility",
+      "page": "journey/tutorial-ten-display.md",
+      "prerequisites": [
+        "rows"
+      ],
+      "chapters": [
+        "journey/tutorial-eleven-clouds.md",
+        "journey/tutorial-twelve-visibility.md"
+      ],
+      "acceptance": "pending"
+    },
+    {
+      "id": "decoding",
+      "title": "File formats, bounded protobuf decode and archives",
+      "page": "journey/tutorial-fifteen-formats.md",
+      "prerequisites": [
+        "geometry"
+      ],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "application",
+      "title": "Complete application reconstruction",
+      "page": "journey/tutorial-seventeen-application.md",
+      "prerequisites": [
+        "decoding"
+      ],
+      "chapters": [
+        "journey/tutorial-six-modeling.md",
+        "journey/tutorial-six-primitives.md",
+        "journey/tutorial-six-surfacing.md",
+        "journey/tutorial-seven-picking.md",
+        "journey/tutorial-eight-gumball.md",
+        "journey/tutorial-nine-layers.md",
+        "journey/tutorial-sixteen-performance.md"
+      ],
+      "acceptance": "pending"
+    }
+  ],
+  "tutorials": [
+    {
+      "id": "01-startup",
+      "page": "journey/tutorial-one-startup.md",
+      "chapters": []
+    },
+    {
+      "id": "02-wgpu",
+      "page": "journey/tutorial-two-wgpu.md",
+      "chapters": []
+    },
+    {
+      "id": "03-rendering",
+      "page": "journey/tutorial-three-rendering.md",
+      "chapters": [
+        "journey/tutorial-three-painting.md",
+        "journey/tutorial-three-mathematics.md"
+      ]
+    },
+    {
+      "id": "04-geometry",
+      "page": "journey/tutorial-four-geometry.md",
+      "chapters": [
+        "journey/tutorial-four-meshes.md",
+        "journey/tutorial-four-strokes.md"
+      ]
+    },
+    {
+      "id": "05-camera",
+      "page": "journey/tutorial-five-camera.md",
+      "chapters": []
+    },
+    {
+      "id": "06-modeling",
+      "page": "journey/tutorial-six-modeling.md",
+      "chapters": [
+        "journey/tutorial-six-primitives.md",
+        "journey/tutorial-six-surfacing.md"
+      ]
+    },
+    {
+      "id": "07-picking",
+      "page": "journey/tutorial-seven-picking.md",
+      "chapters": []
+    },
+    {
+      "id": "08-gumball",
+      "page": "journey/tutorial-eight-gumball.md",
+      "chapters": []
+    },
+    {
+      "id": "09-layers",
+      "page": "journey/tutorial-nine-layers.md",
+      "chapters": []
+    },
+    {
+      "id": "10-display",
+      "page": "journey/tutorial-ten-display.md",
+      "chapters": []
+    },
+    {
+      "id": "11-clouds",
+      "page": "journey/tutorial-eleven-clouds.md",
+      "chapters": []
+    },
+    {
+      "id": "12-visibility",
+      "page": "journey/tutorial-twelve-visibility.md",
+      "chapters": []
+    },
+    {
+      "id": "13-commands",
+      "page": "journey/tutorial-thirteen-commands.md",
+      "chapters": []
+    },
+    {
+      "id": "14-fastmcp",
+      "page": "journey/tutorial-fourteen-fastmcp.md",
+      "chapters": []
+    },
+    {
+      "id": "15-formats",
+      "page": "journey/tutorial-fifteen-formats.md",
+      "chapters": []
+    },
+    {
+      "id": "16-performance",
+      "page": "journey/tutorial-sixteen-performance.md",
+      "chapters": []
+    },
+    {
+      "id": "17-application",
+      "page": "journey/tutorial-seventeen-application.md",
+      "chapters": []
+    }
+  ]
+}

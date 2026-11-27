@@ -1,0 +1,14 @@
+# cd /home/pv/brg/code_cpp/wood_research/laika/laika_viewer && aws s3 sync examples/stage s3://laika-viewer-data/stage/ --delete --exclude '*' --include '*.yaml' --content-type application/yaml --cache-control no-cache --profile r2 --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
+# Open local: http://127.0.0.1:8770/?stage=decks/force-density-matrices/index.yaml&data=off
+# Open live: https://petrasvestartas.github.io/laika/?stage=force-density-matrices
+
+# Force density method, presentation 2 of 5: the method with matrices, used as a tool.
+name: Force density matrices
+chapters:
+  - 01-givens.yaml
+  - 02-matrices.yaml
+  - 03-script.yaml
+  - 04-arch.yaml
+  - 05-several-nodes.yaml
+  - 06-net.yaml
+  - 07-pillow.yaml

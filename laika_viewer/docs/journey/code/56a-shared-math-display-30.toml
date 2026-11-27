@@ -1,0 +1,1 @@
+laika_rs = { path = "../../../laika_rs", default-features = false, features = ["viewer-display"] }

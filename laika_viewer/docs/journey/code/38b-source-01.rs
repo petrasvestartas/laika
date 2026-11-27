@@ -1,0 +1,1 @@
+pub enum Source { Line(Rc<Line>), Polyline(Rc<Polyline>), Curve(Rc<laika_rs::NurbsCurve>, Rc<Vec<[f64; 3]>>) }
