@@ -6,7 +6,7 @@
 # the previous site, so a half-edited course page never stops a viewer build.
 set -euo pipefail
 site=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-session=$(dirname "$site")
+laika=$(dirname "$site")
 viewer="$laika/laika_viewer"
 out="$viewer/target/docs/vue"
 stamp="$out/index.html"
