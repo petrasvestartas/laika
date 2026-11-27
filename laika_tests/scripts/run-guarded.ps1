@@ -100,7 +100,7 @@ public static class GuardedJob {
         return s.ToString();
     }
     public static Result Run(string executable, string[] args, string directory, int seconds, ulong memoryBytes) {
-        using (Mutex gate = new Mutex(false, "Local\\SessionViewerCourseHeavyJob")) {
+        using (Mutex gate = new Mutex(false, "Local\\LaikaViewerCourseHeavyJob")) {
             bool owned = false;
             try {
                 try { owned = gate.WaitOne(0); } catch (AbandonedMutexException) { owned = true; }

@@ -1,6 +1,6 @@
 # Laika Viewer — tutorial prompt
 
-How to write the tutorials that rebuild the viewer. Replaces the tutorial half of `Laika Viewer.txt`. The per-tutorial file lists are in [TUTORIAL_ROADMAP.md §3](TUTORIAL_ROADMAP.md#3-proposed-roadmap-proposal-brief-9-sequence); the house rules are in `session/.claude/rules/viewer-docs.md` and `laika_viewer/docs/maintaining.md` — read both first, they override anything here that conflicts.
+How to write the tutorials that rebuild the viewer. Replaces the tutorial half of `Laika Viewer.txt`. The per-tutorial file lists are in [TUTORIAL_ROADMAP.md §3](TUTORIAL_ROADMAP.md#3-proposed-roadmap-proposal-brief-9-sequence); the house rules are in `laika/.claude/rules/viewer-docs.md` and `laika_viewer/docs/maintaining.md` — read both first, they override anything here that conflicts.
 
 ## 1. What a tutorial is
 
@@ -58,7 +58,7 @@ Rules for the sequence:
 
 ## 4. Diagrams
 
-- One diagram per tutorial, **drawn in the laika viewer** as a stage deck or scene (YAML under `examples/stage/<name>/`, see the deck guide `session/.claude/skills/laika_viewer_math/SKILL.md`). Keep the YAML next to the captured image. **No Mermaid.**
+- One diagram per tutorial, **drawn in the laika viewer** as a stage deck or scene (YAML under `examples/stage/<name>/`, see the deck guide `laika/.claude/skills/laika_viewer_math/SKILL.md`). Keep the YAML next to the captured image. **No Mermaid.**
 - Existing figures in `docs/illustrations/stage/*.svg` and D2 sources in `docs/diagrams/*.d2` stay until their tutorial is rewritten; then redraw them as decks.
 - Captures need a browser whose WebGPU actually renders. The development machine's browser renders the viewer black: capture elsewhere (`npm --prefix ../laika_tests run course -- capture`), or record the figure as pending.
 

@@ -126,7 +126,7 @@ export function buildIncrementalImageBrowser(id:string,density=2,options:{before
             try{result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',guard,'-ProcessorCount','2','-MemoryLimitMiB','6144','-TimeoutSeconds','600','-WorkingDirectory',g.workbench,'-ManifestPath',resourcesFile,'-CommandFile',commandFile],
                 {cwd:g.workbench,windowsHide:true,stdio:['ignore',fd,fd],env:{...process.env,RUSTC_WRAPPER:'',CARGO_NET_OFFLINE:process.env.CARGO_NET_OFFLINE||'true',NO_COLOR:'true',CARGO_BUILD_JOBS:'2',RUST_TEST_THREADS:'1',REGEN_PROTO:'0',...environment,CARGO_TARGET_DIR:g.target}});
             }finally{fs.closeSync(fd);}
-            const resources=json(resourcesFile);assert.equal(result.status,0,log);assert.equal(resources.exitCode,0);assert.equal(resources.timedOut,false);assert.equal(resources.processors,2);assert.equal(resources.jobCommitLimitBytes,6442450944);assert.equal(resources.affinityMask,'0x300');assert.equal(resources.laneMutex,'Local\\SessionViewerCourseImageJob');check();
+            const resources=json(resourcesFile);assert.equal(result.status,0,log);assert.equal(resources.exitCode,0);assert.equal(resources.timedOut,false);assert.equal(resources.processors,2);assert.equal(resources.jobCommitLimitBytes,6442450944);assert.equal(resources.affinityMask,'0x300');assert.equal(resources.laneMutex,'Local\\LaikaViewerCourseImageJob');check();
             const r={label,args,environment,commandFile,log,logSha256:sha(log),resourcesFile,resourcesSha256:sha(resourcesFile),resources};commands.push(r);return r;
         };
         const nativeCacheRetirement=nativeSamplePhase(viewer,p,nativeTarget,check,execute);

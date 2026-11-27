@@ -44,7 +44,7 @@ function checkResources(resources: any, imageRecord?: any) {
     if (imageRecord && resources.processors === 8) {
         assert.equal(imageRecord.canonicalBehaviorExecuted, false);
         assert.equal(resources.jobCommitLimitBytes, 8589934592); assert.equal(resources.affinityMask, '0xFF00');
-        assert.equal(resources.laneMutex, 'Local\\SessionViewerCourseImageJob');
+        assert.equal(resources.laneMutex, 'Local\\LaikaViewerCourseImageJob');
         const guard = fileURLToPath(new URL('parallel-image-guard.ps1', import.meta.url));
         const host = fileURLToPath(new URL('parallel-image-browser-host.ts', import.meta.url));
         assert.equal(imageRecord.pins[guard], sha(guard)); assert.equal(imageRecord.pins[host], sha(host));

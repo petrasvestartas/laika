@@ -55,7 +55,7 @@ export async function privateImageBrowserHost(workspace: string, folder: string,
         });
         assert.equal(code,0,log);const resources=json(resourcesFile);
         assert.equal(resources.exitCode,0);assert.equal(resources.processors,8);assert.equal(resources.jobCommitLimitBytes,8589934592);
-        assert.equal(resources.laneMutex,'Local\\SessionViewerCourseImageJob');
+        assert.equal(resources.laneMutex,'Local\\LaikaViewerCourseImageJob');
         assert.equal(resources.affinityMask,'0xFF00');
         for(const[file,digest]of Object.entries(inputs))assert.equal(sha(file),digest,file);
         return{executionIntegrity:finishExecution(beforeExecution),served,resources,log,logSha256:sha(log),resourcesFile,resourcesSha256:sha(resourcesFile),inputs,

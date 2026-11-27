@@ -1,5 +1,5 @@
 {
-  "name": "session-test-viewer",
+  "name": "laika-test-viewer",
   "version": "1.0.0",
   "type": "module",
   "description": "Session Test Framework Viewer - Vue 3 Application",

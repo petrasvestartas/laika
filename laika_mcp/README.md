@@ -1,4 +1,4 @@
-# `session-mcp` — FastMCP Server for Laika Viewer
+# `laika-mcp` — FastMCP Server for Laika Viewer
 
 `laika_mcp` exposes the Laika Viewer shared `viewer_core::op::Op` API as Model Context Protocol (MCP) tools and resources over `laika-viewer-cli serve --stdio`.
 

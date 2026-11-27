@@ -1,6 +1,6 @@
 # Laika Viewer: Tutorial Roadmap (Phase 9)
 
-Read-only audit of `laika_viewer/docs` at commit `032cd8c0f` (2026-11-19). Inputs: `inspection/audit_agent.txt` §Phase 9, `inspection/Laika Viewer.txt` §4 (matrix cleanup), §8–§9, `inspection/ARCHITECTURE.md` §1, `mkdocs.yml`, `docs/**`, `session/.claude/rules/viewer-docs.md`, `laika_tests/scripts/course*`. Every number below comes from a command run on this tree (method in §6). Nothing was built.
+Read-only audit of `laika_viewer/docs` at commit `032cd8c0f` (2026-11-19). Inputs: `inspection/audit_agent.txt` §Phase 9, `inspection/Laika Viewer.txt` §4 (matrix cleanup), §8–§9, `inspection/ARCHITECTURE.md` §1, `mkdocs.yml`, `docs/**`, `laika/.claude/rules/viewer-docs.md`, `laika_tests/scripts/course*`. Every number below comes from a command run on this tree (method in §6). Nothing was built.
 
 Labels: **FACT** = read from files. **PROPOSAL** = this roadmap. **UNVERIFIED** = plausible, not checked by a build.
 

@@ -193,7 +193,7 @@ export function verifyIncremental(recordFile: string) {
 export function verifyExecutionResources(resources: any, policy: ReturnType<typeof capturePolicy> & {minimumAvailableMemoryMiB?: number}) {
     assert.equal(resources.exitCode, 0); assert.equal(resources.timedOut, false);
     assert.equal(resources.processors, policy.processors); assert.equal(resources.jobCommitLimitBytes, policy.memoryMiB * 1048576);
-    if (policy.imageLane) assert.equal(resources.laneMutex, 'Local\\SessionViewerCourseImageJob');
+    if (policy.imageLane) assert.equal(resources.laneMutex, 'Local\\LaikaViewerCourseImageJob');
     if (policy.minimumAvailableMemoryMiB) {
         assert.equal(resources.minimumAvailableMemoryMiB, policy.minimumAvailableMemoryMiB);
         assert(resources.availableMemoryMiBBeforeLaunch >= policy.minimumAvailableMemoryMiB);

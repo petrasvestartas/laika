@@ -20,7 +20,7 @@ test('optional compile limit requires the image lane and a matching actual guard
         const policy = capturePolicy();
         assert.equal(policy.memoryMiB, 4096);
         const resources = {exitCode: 0, timedOut: false, processors: 2, jobCommitLimitBytes: 4096 * 1048576,
-            laneMutex: 'Local\\SessionViewerCourseImageJob', minimumAvailableMemoryMiB: 5120, availableMemoryMiBBeforeLaunch: 6000};
+            laneMutex: 'Local\\LaikaViewerCourseImageJob', minimumAvailableMemoryMiB: 5120, availableMemoryMiBBeforeLaunch: 6000};
         verifyExecutionResources(resources, policy);
         for (const patch of [{jobCommitLimitBytes: 6144 * 1048576}, {minimumAvailableMemoryMiB: 3072}, {availableMemoryMiBBeforeLaunch: 5119}])
             assert.throws(() => verifyExecutionResources({...resources, ...patch}, policy));
@@ -52,7 +52,7 @@ function fixture() {
         manifest_path: path.join(folder, 'Cargo.toml'), executable: reported, filenames: [reported]};
     const args = ['cargo', 'build', '--example', 'presentation', '--locked', '--offline', '--target', 'test-host', '-j1', '--message-format=json-render-diagnostics'];
     const resources = {exitCode: 0, timedOut: false, processors: 2, jobCommitLimitBytes: 6144 * 1048576,
-        laneMutex: 'Local\\SessionViewerCourseImageJob', arguments: args.slice(1), workingDirectory: folder};
+        laneMutex: 'Local\\LaikaViewerCourseImageJob', arguments: args.slice(1), workingDirectory: folder};
     const artifactFile = write('compiler-artifact.json', artifact);
     const log = write('attempt-build.log', JSON.stringify(artifact) + '\n' + JSON.stringify({reason: 'build-finished', success: true}));
     write('attempt-build.command.json', {executable: 'cargo', arguments: args.slice(1)}); write('attempt-build.resources.json', resources);
@@ -113,10 +113,10 @@ test('draw declaration requires actual 2 CPU, 2 GiB, separate image lane and 3 G
     assert.equal(policy.processors, 2); assert.equal(policy.memoryMiB, 2048); assert.equal(policy.minimumAvailableMemoryMiB, 3072);
     assert.throws(() => compiledDrawPolicy(6144));
     const resources = {exitCode: 0, timedOut: false, processors: 2, jobCommitLimitBytes: 2048 * 1048576,
-        laneMutex: 'Local\\SessionViewerCourseImageJob', minimumAvailableMemoryMiB: 3072, availableMemoryMiBBeforeLaunch: 4000};
+        laneMutex: 'Local\\LaikaViewerCourseImageJob', minimumAvailableMemoryMiB: 3072, availableMemoryMiBBeforeLaunch: 4000};
     verifyExecutionResources(resources, policy);
     for (const patch of [{processors: 8}, {jobCommitLimitBytes: 6144 * 1048576}, {minimumAvailableMemoryMiB: 7168},
-        {availableMemoryMiBBeforeLaunch: 3071}, {laneMutex: 'Local\\SessionViewerCourseHeavyJob'}, {timedOut: true}])
+        {availableMemoryMiBBeforeLaunch: 3071}, {laneMutex: 'Local\\LaikaViewerCourseHeavyJob'}, {timedOut: true}])
         assert.throws(() => verifyExecutionResources({...resources, ...patch}, policy));
 });
 

@@ -26,7 +26,7 @@ Every lesson needs a visible goal, named owners and values, a prediction experim
 
 ## Writing contract
 
-Follow `session/.claude/rules/viewer-docs.md`. A lesson presents the current implementation in this order: goal, prerequisites and owned files, build instructions, run and observe, prediction experiment, question and answer, validation. Each concept is explained once. Later subjects add modules and declared registrations; they do not ask the learner to replace completed implementations.
+Follow `laika/.claude/rules/viewer-docs.md`. A lesson presents the current implementation in this order: goal, prerequisites and owned files, build instructions, run and observe, prediction experiment, question and answer, validation. Each concept is explained once. Later subjects add modules and declared registrations; they do not ask the learner to replace completed implementations.
 
 Correct the owning lesson and its checkpoints when an implementation changes. Keep the correction history in an audit or commit when needed, outside the learner's route. Agent instructions state the current policy once, without a trail of superseded instructions.
 

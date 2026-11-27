@@ -49,7 +49,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -145,7 +145,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -243,7 +243,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -325,7 +325,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -405,7 +405,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -485,7 +485,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -565,7 +565,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -645,7 +645,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -725,7 +725,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,
@@ -808,7 +808,7 @@
       "resources": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0xFF00",
         "maximumOtherLaneProcessors": 8,

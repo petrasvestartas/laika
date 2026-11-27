@@ -24,7 +24,7 @@ You are taking over work on **Laika Viewer**, a browser geometry viewer in Rust 
 | 3 | [PRODUCT_BRIEF.md](PRODUCT_BRIEF.md) | what the viewer must become |
 | 4 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | milestones M0–M7 with files, tests, acceptance criteria |
 | 5 | [TUTORIAL_PROMPT.md](TUTORIAL_PROMPT.md) | how tutorials are written and verified |
-| 6 | `session/.claude/rules/viewer-docs.md`, `laika_viewer/docs/maintaining.md` | binding course rules and commands |
+| 6 | `laika/.claude/rules/viewer-docs.md`, `laika_viewer/docs/maintaining.md` | binding course rules and commands |
 | 7 | Reference reports, read the one your task touches | see §3 |
 
 ## 3. Document map

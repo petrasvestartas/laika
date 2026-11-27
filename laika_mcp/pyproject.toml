@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "session-mcp"
+name = "laika-mcp"
 version = "0.1.0"
 description = "FastMCP server and JSONL client for Laika Viewer (backed by laika-viewer-cli)"
 requires-python = ">=3.11"
@@ -15,7 +15,7 @@ mcp = ["mcp>=1.2.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
-session-mcp = "laika_mcp.server:main"
+laika-mcp = "laika_mcp.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/laika_mcp"]

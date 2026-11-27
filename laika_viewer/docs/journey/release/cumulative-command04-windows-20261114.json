@@ -640,7 +640,7 @@
       "record": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0x300",
         "maximumOtherLaneProcessors": 8,
@@ -691,7 +691,7 @@
       "record": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0x300",
         "maximumOtherLaneProcessors": 8,
@@ -746,7 +746,7 @@
       "record": {
         "platform": "windows-job-object",
         "scope": "Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only",
-        "laneMutex": "Local\\SessionViewerCourseImageJob",
+        "laneMutex": "Local\\LaikaViewerCourseImageJob",
         "affinityOffset": 8,
         "requiredAffinityMask": "0x300",
         "maximumOtherLaneProcessors": 8,

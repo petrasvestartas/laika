@@ -365,7 +365,7 @@ The 5 core files above implement the complete mechanism for this lesson. Expand 
 
 ### Step 7 · `../laika_mcp/pyproject.toml`
 
-`laika_mcp/pyproject.toml` defines the Python >= 3.11 package metadata, the `session-mcp` console entry point (`laika_mcp.server:main`), and optional `fastmcp` + `pytest` dependencies. Trap: keep core runtime imports stdlib-compatible so `laika_mcp` runs offline inside `uvlaika` even when external wheels are unavailable.
+`laika_mcp/pyproject.toml` defines the Python >= 3.11 package metadata, the `laika-mcp` console entry point (`laika_mcp.server:main`), and optional `fastmcp` + `pytest` dependencies. Trap: keep core runtime imports stdlib-compatible so `laika_mcp` runs offline inside `uvlaika` even when external wheels are unavailable.
 
 ```toml
 --8<-- "laika_mcp/pyproject.toml"
@@ -373,7 +373,7 @@ The 5 core files above implement the complete mechanism for this lesson. Expand 
 
 ### Step 8 · `../laika_mcp/README.md`
 
-`laika_mcp/README.md` documents launching `session-mcp` over stdio, overriding `LAIKA_VIEWER_CLI`, and verifying 3-way `.session` parity with `pytest`. Trap: MCP stdio servers must reserve `stdout` strictly for newline-delimited JSON-RPC 2.0 frames and send any diagnostic logs to `stderr`.
+`laika_mcp/README.md` documents launching `laika-mcp` over stdio, overriding `LAIKA_VIEWER_CLI`, and verifying 3-way `.session` parity with `pytest`. Trap: MCP stdio servers must reserve `stdout` strictly for newline-delimited JSON-RPC 2.0 frames and send any diagnostic logs to `stderr`.
 
 ~~~~markdown
 --8<-- "laika_mcp/README.md"

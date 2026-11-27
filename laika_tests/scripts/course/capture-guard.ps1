@@ -109,7 +109,7 @@ public static class GuardedJob {
         return s.ToString();
     }
     public static Result Run(string executable, string[] args, string directory, int seconds, ulong memoryBytes, int processorCount, bool imageLane) {
-        using (Mutex gate = new Mutex(false, imageLane ? "Local\\SessionViewerCourseImageJob" : "Local\\SessionViewerCourseHeavyJob")) {
+        using (Mutex gate = new Mutex(false, imageLane ? "Local\\LaikaViewerCourseImageJob" : "Local\\LaikaViewerCourseHeavyJob")) {
             bool owned = false;
             try {
                 try { owned = gate.WaitOne(0); } catch (AbandonedMutexException) { owned = true; }
@@ -215,7 +215,7 @@ $record = [ordered]@{
     output = 'Inherited stdout and stderr; redirect the runner to capture a log.'
 }
 $exitCode = 125
-if ($ImageLane) { $record.laneMutex = 'Local\SessionViewerCourseImageJob'; $record.affinityOffset = 8 }
+if ($ImageLane) { $record.laneMutex = 'Local\LaikaViewerCourseImageJob'; $record.affinityOffset = 8 }
 if ($env:COURSE_CAPTURE_MIN_FREE_MIB) { $record.minimumAvailableMemoryMiB = $minimumFreeMiB; $record.availableMemoryMiBBeforeLaunch = $availableMiB }
 try {
     $result = [GuardedJob]::Run($program, $ArgumentList, $directory, $TimeoutSeconds, $record.jobCommitLimitBytes, $ProcessorCount, $ImageLane.IsPresent)

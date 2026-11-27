@@ -105,7 +105,7 @@ export function buildImageBrowser(id: string, density = 2) {
         const resources = json(resourcesFile);
         assert.equal(result.status, 0, log); assert.equal(resources.exitCode, 0); assert.equal(resources.timedOut, false);
         assert.equal(resources.processors, policy.processors); assert.equal(resources.jobCommitLimitBytes, policy.memoryMiB * 1048576);
-        assert.equal(resources.affinityMask, policy.affinityMask); assert.equal(resources.laneMutex, 'Local\\SessionViewerCourseImageJob');
+        assert.equal(resources.affinityMask, policy.affinityMask); assert.equal(resources.laneMutex, 'Local\\LaikaViewerCourseImageJob');
         check();
         const receipt = {label, args, commandFile, log, logSha256: sha(log), resourcesFile, resourcesSha256: sha(resourcesFile), resources};
         commands.push(receipt); return receipt;

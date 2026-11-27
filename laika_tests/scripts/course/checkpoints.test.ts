@@ -132,7 +132,7 @@ test('scoped checkpoint replay preserves snapshots, backward reads and nested sc
 });
 
 test('live viewer and Wood code, shaders and assets invalidate dependent evidence', () => fixture(folder => {
-    const root = path.join(folder, 'session/viewer');
+    const root = path.join(folder, 'laika/viewer');
     for (const directory of [root, path.join(folder, 'wood/rust')]) {
         fs.mkdirSync(path.join(directory, 'src'), {recursive: true});
         fs.writeFileSync(path.join(directory, 'Cargo.toml'), '[package]\n');

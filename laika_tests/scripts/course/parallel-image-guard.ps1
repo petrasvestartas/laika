@@ -107,7 +107,7 @@ public static class GuardedJob {
         return s.ToString();
     }
     public static Result Run(string executable, string[] args, string directory, int seconds, ulong memoryBytes, int processorCount) {
-        using (Mutex gate = new Mutex(false, "Local\\SessionViewerCourseImageJob")) {
+        using (Mutex gate = new Mutex(false, "Local\\LaikaViewerCourseImageJob")) {
             bool owned = false;
             try {
                 try { owned = gate.WaitOne(0); } catch (AbandonedMutexException) { owned = true; }
@@ -200,7 +200,7 @@ public static class GuardedJob {
 $record = [ordered]@{
     platform = 'windows-job-object'
     scope = 'Separate image lane; original guarded-job lane unchanged; OUR controlled jobs only'
-    laneMutex = 'Local\SessionViewerCourseImageJob'
+    laneMutex = 'Local\LaikaViewerCourseImageJob'
     affinityOffset = 8
     requiredAffinityMask = $(if ($ProcessorCount -eq 2) { '0x300' } else { '0xFF00' })
     maximumOtherLaneProcessors = 8

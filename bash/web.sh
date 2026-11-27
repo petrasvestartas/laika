@@ -86,7 +86,7 @@ else
     log "Starting viewer docs on port ${DOCS_PORT}..."
     PY=$(get_python_path "$REPO_ROOT" 2>/dev/null || echo python3)
     [[ -x "$PY" ]] || PY=python3
-    (cd "${DOCS_DIR}" && "$PY" serve.py >/tmp/session_docs.log 2>&1 &)
+    (cd "${DOCS_DIR}" && "$PY" serve.py >/tmp/laika_docs.log 2>&1 &)
     DOCS_STARTED=true
 fi
 
