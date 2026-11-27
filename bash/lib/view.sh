@@ -4,7 +4,7 @@
 # Stable manifests live under scenes/, compatibility payloads under pb/view_*, and immutable
 # payloads under pb/revisions/. The viewer also supports local regression/tutorial fixtures.
 
-R2_BUCKET="${R2_BUCKET:-laika-viewer-data}"
+R2_BUCKET="${R2_BUCKET:-session-viewer-data}"
 R2_ACCOUNT="${R2_ACCOUNT:-0520459c6817bd96c1e25fcb49461c4e}"
 R2_ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT}.r2.cloudflarestorage.com}"
 R2_PUBLIC="${R2_PUBLIC:-https://pub-dfd304db921140a09a9ad44c30e0aceb.r2.dev}"

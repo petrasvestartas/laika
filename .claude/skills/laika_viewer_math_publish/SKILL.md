@@ -35,9 +35,9 @@ The live site reads decks from R2, so a YAML change needs no viewer build:
 
 ```bash
 E="--profile r2 --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com"
-aws s3 sync examples/stage s3://laika-viewer-data/stage/ --delete --exclude '*' --include '*.yaml' \
+aws s3 sync examples/stage s3://session-viewer-data/stage/ --delete --exclude '*' --include '*.yaml' \
   --content-type application/yaml --cache-control no-cache $E
-aws s3 sync examples/stage s3://laika-viewer-data/stage/ --exclude '*' --include '*.png' \
+aws s3 sync examples/stage s3://session-viewer-data/stage/ --exclude '*' --include '*.png' \
   --content-type image/png --cache-control no-cache $E
 ```
 
