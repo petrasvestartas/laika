@@ -1,9 +1,9 @@
 import json, os, sys, subprocess, math
 import numpy as np, cv2
-# FORMAT=facebook: 4K landscape on a 23 x 19 grid; FORMAT=instagram: a 1080 x 1920 reel on a 13 x 35 grid
+# FORMAT=facebook: 4K landscape on a 23 x 19 grid; FORMAT=instagram: a 1080 x 1920 reel on a 13 x 34 grid
 FORMAT = os.environ.get('FORMAT', 'facebook')
 C = 'cache'; FPS = 30
-OW, OH, COLS, ROWS = (1080, 1920, 13, 35) if FORMAT == 'instagram' else (3840, 2160, 23, 19)
+OW, OH, COLS, ROWS = (1080, 1920, 13, 34) if FORMAT == 'instagram' else (3840, 2160, 23, 19)
 T_HOLD, T_ZOOM, T_END = 5.0, 47.0, 60.0
 W0, W1 = 1500.0 * OW / 1920, 0.995 * min(OW / COLS, OH / (ROWS * 2 / 3))
 PERIOD, K, A = 5.0, 0.06, 0.55
@@ -57,7 +57,9 @@ def width(t):
 def frame(t):
     dw = width(t); s = dw / 960
     L = next((l for l in LEVELS if l >= dw), 960); th = L * 2 // 3; q = L / 960
-    Cx, Cy = (cx + 0.5) * 960, (cy + 0.5) * 640
+    # from the first joint's centre to the grid's middle as the camera pulls back (they differ by half a cell on an even grid)
+    u = (math.log(W0) - math.log(dw)) / (math.log(W0) - math.log(W1))
+    Cx, Cy = ((cx + 0.5) + u * (COLS / 2 - cx - 0.5)) * 960, ((cy + 0.5) + u * (ROWS / 2 - cy - 0.5)) * 640
     ox, oy = math.floor((Cx - OW / 2 / s) * q), math.floor((Cy - OH / 2 / s) * q)
     cw, ch = math.ceil((Cx + OW / 2 / s) * q) - ox + 1, math.ceil((Cy + OH / 2 / s) * q) - oy + 1
     can = np.full((ch, cw, 3), BG, np.uint8)
