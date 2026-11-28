@@ -15,8 +15,16 @@ cells = sorted(((c, r) for r in range(ROWS) for c in range(COLS)), key=lambda p:
 SKIP = ('edge_', 'face_', 'node_', 'plate_parameters', 'hilti', 'column_head', 'headed_pins', 'node_plate', 'two_way', 'three_way', 'four_way', 'four_part',
         'puzzle', 'castle_joint', 'post_through_tenon_crossed', 'stacked_tenon_mortised', 'corner_post', 'post_stub_tenon.gif', 'mortise_tenon_post', 'dovetail_lap_post', 'linked_tenons_wall')
 moving = [i for i in range(len(counts)) if counts[i] > 1 and not any(k in idx['order'][i] for k in SKIP)]
-snap = idx['order'].index('assembly_element_joint_plate_top_side_snap_fit.gif')
-moving.remove(snap); moving.insert(6, snap)
+# The most intricate joints first, around the centre: plate dovetails, the snap fit, crosses, hooks and keys, four-faced and X-shaped splices.
+FEATURED = ['plate_side_side_inplane_dovetails', 'plate_top_side_snap_fit', 'plate_cross_custom', 'plate_side_side_rotated_hooks',
+            'plate_side_side_inplane_butterfly_keys', 'beam_four_faced_dovetail_splice', 'plate_cross_slot', 'beam_x_shaped_tenon_splice',
+            'joint_beam_jupiter_scarf', 'plate_side_side_rotated_keys', 'beam_four_faced_gooseneck_splice', 'plate_side_side_outplane_annen_fingers',
+            'beam_dovetailed_cross_lap', 'plate_side_side_inplane_tooth_keys', 'beam_x_shaped_cog_cross', 'beam_cross_shaped_stub_tenon_splice',
+            'plate_top_side_annen_tenons', 'beam_rising_dovetail', 'beam_butt_floating_butterfly_tenon_splice', 'plate_side_side_outplane_graded_fingers',
+            'beam_stop_splayed_scarf_hidden_hook', 'beam_lapped_double_dovetail_splice', 'joint_beam_keyed_box', 'beam_foxtail_wedged_mortise_tenon',
+            'beam_half_blind_dovetailed_corner_lap']
+featured = [i for f in FEATURED for i in moving if idx['order'][i].endswith(f + '.gif')]
+moving = featured + [i for i in moving if i not in featured]
 src = moving[:len(cells)]
 tiles = [(c, r, s, math.hypot(c - cx, (r - cy) * 2 / 3)) for (c, r), s in zip(cells, src)]
 P = np.random.default_rng(3).permutation(256); P = np.concatenate([P, P])
