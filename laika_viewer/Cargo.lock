@@ -1386,7 +1386,6 @@ version = "0.1.0"
 dependencies = [
  "laika-viewer-doc",
  "laika-viewer-geometry",
- "laika-viewer-io",
  "laika-viewer-model",
  "laika-viewer-render",
  "laika_rs",

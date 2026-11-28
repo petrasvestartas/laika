@@ -43,7 +43,7 @@ pub(crate) fn push_brep(
         sorted_verts.sort_unstable_by_key(|&(k, _)| k);
 
         let mut geom_accum = [0.0_f32; 3];
-        for tri in rm.indices.chunks_exact(3) {
+        for tri in rm.indices.as_chunks::<3>().0 {
             if let (Some(a), Some(b), Some(c)) = (
                 rm.vertices.get(tri[0] as usize),
                 rm.vertices.get(tri[1] as usize),

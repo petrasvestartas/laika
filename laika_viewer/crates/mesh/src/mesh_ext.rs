@@ -57,7 +57,7 @@ pub(crate) fn push_mesh(
                 object_row,
             );
         }
-        for tri in rm.indices.chunks_exact(3) {
+        for tri in rm.indices.as_chunks::<3>().0 {
             let (Some(v0), Some(v1), Some(v2)) = (
                 rm.vertices.get(tri[0] as usize),
                 rm.vertices.get(tri[1] as usize),
@@ -80,7 +80,7 @@ pub(crate) fn push_mesh(
             }
         }
     } else {
-        for tri in rm.indices.chunks_exact(3) {
+        for tri in rm.indices.as_chunks::<3>().0 {
             let (Some(v0), Some(v1), Some(v2)) = (
                 rm.vertices.get(tri[0] as usize),
                 rm.vertices.get(tri[1] as usize),

@@ -76,7 +76,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ### Step 1 · `crates/engine/Cargo.toml`
 
-- **What you're building:** `L5` engine manifest linking `model`, `geometry`, `render`, `doc`, `io`, `laika_rs`, `serde`, and `serde_json`.
+- **What you're building:** `L5` engine manifest linking `model`, `geometry`, `render`, `doc`, `laika_rs`, `serde`, and `serde_json`.
 - **Key invariant:** Zero dependencies on `egui`, `eframe`, `winit`, `rfd`, or `laika-viewer-mcp`.
 - **Watch out for:** Inherit `[lints] workspace = true` so every command handler validates user/agent arguments via `Result<CommandOutput>`.
 

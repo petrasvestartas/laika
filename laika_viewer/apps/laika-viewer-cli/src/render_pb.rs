@@ -53,7 +53,7 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
         DisplayStyle::Arctic
     };
     doc.theme.viewport_bg = Rgba8::rgb(247, 247, 247);
-    doc.camera.orthographic = view.to_ascii_lowercase() != "eye";
+    doc.camera.orthographic = !view.eq_ignore_ascii_case("eye");
     let _ = run_by_id(&mut doc, "view.standard", &json!({ "preset": preset }));
     if view.eq_ignore_ascii_case("bottom") {
         doc.camera.yaw_rad = 0.0;
@@ -95,7 +95,7 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     if out_path.ends_with(".ppm") {
         let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
         ppm.reserve((width as usize) * (height as usize) * 3);
-        for px in rgba.chunks_exact(4) {
+        for px in rgba.as_chunks::<4>().0 {
             ppm.extend_from_slice(&px[..3]);
         }
         std::fs::write(out_path, ppm).map_err(|e| e.to_string())?;

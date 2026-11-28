@@ -25,7 +25,7 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/
 
 ### Append-only checkpoint slice (`Stage 07`)
 
-Append `prost`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and append `pub use laika_viewer_io as io;` to `src/lib.rs`:
+Append `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and append `pub use laika_viewer_io as io;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -35,7 +35,6 @@ Append `prost`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Ca
 laika-viewer-io = { path = "crates/io" }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
-prost = "0.14"
 
 # Append to [dependencies]:
 laika-viewer-io.workspace = true
@@ -60,7 +59,7 @@ pub use laika_viewer_io as io;
 
 ### Step 1 · `crates/io/Cargo.toml`
 
-- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `mesh`, `doc`, `laika_rs`, `prost`, `serde_json` (`float_roundtrip`), and `serde_yaml_ng`.
+- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `render`, `doc`, `laika_rs`, `serde`, `serde_json` (`float_roundtrip`), and `serde_yaml_ng`.
 - **Key invariant:** Zero filesystem `std::fs` calls inside `crates/io`—every encoder/decoder operates on `&[u8]` or `&str` so WebAssembly drag-and-drop and native CLI share `100%` of the code!
 - **Watch out for:** Enable `serde_json`'s `float_roundtrip` feature so `f64` camera targets and millimetre coordinates serialize with exact Grisu/Ryu precision.
 
