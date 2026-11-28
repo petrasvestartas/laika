@@ -1,6 +1,6 @@
 import json, sys, subprocess, math
 import numpy as np, cv2
-C = 'cache'; FPS = 30; OW, OH = 3840, 2160; BG = 248
+C = 'cache'; FPS = 30; OW, OH = 3840, 2160; BG = 244
 COLS, ROWS = 23, 19
 T_HOLD, T_ZOOM, T_END = 5.0, 47.0, 60.0
 W0, W1 = 1500.0 * OW / 1920, 0.995 * min(OW / COLS, OH / (ROWS * 2 / 3))
@@ -11,9 +11,10 @@ start = np.concatenate([[0], np.cumsum(counts)]).astype(int)
 mm = {L: np.load(f'{C}/L{L}.npy', mmap_mode='r') for L in LEVELS}
 cx, cy = COLS // 2, ROWS // 2
 cells = sorted(((c, r) for r in range(ROWS) for c in range(COLS)), key=lambda p: (math.hypot(p[0] - cx, (p[1] - cy) * 2 / 3), math.atan2(p[1] - cy, p[0] - cx)))
-# Pairwise joints only, each once (linked_tenons_wall is linked_tenons pixel for pixel): no element scenes, round wood, joints of three or more members, or the Hilti plates whose cuts render unfinished.
+# Pairwise joints only, each once (linked_tenons_wall is linked_tenons pixel for pixel): no element scenes, round wood, joints of three or more members,
+# or the Hilti plates whose cuts render unfinished.
 SKIP = ('edge_', 'face_', 'node_', 'plate_parameters', 'hilti', 'column_head', 'headed_pins', 'node_plate', 'two_way', 'three_way', 'four_way', 'four_part',
-        'puzzle', 'castle_joint', 'post_through_tenon_crossed', 'stacked_tenon_mortised', 'corner_post', 'post_stub_tenon.gif', 'mortise_tenon_post', 'dovetail_lap_post', 'linked_tenons_wall')
+        'puzzle', 'castle_joint', 'post_through_tenon_crossed', 'stacked_tenon_mortised', 'corner_post', 'post_stub_tenon.gif', 'mortise_tenon_post', 'dovetail_lap_post', 'linked_tenons_wall', 'assembly_two_plates')
 moving = [i for i in range(len(counts)) if counts[i] > 1 and not any(k in idx['order'][i] for k in SKIP)]
 # The most intricate joints first, around the centre: plate dovetails, the snap fit, crosses, hooks and keys, four-faced and X-shaped splices.
 FEATURED = ['plate_side_side_inplane_dovetails', 'plate_top_side_snap_fit', 'plate_cross_custom', 'plate_side_side_rotated_hooks',
@@ -81,6 +82,6 @@ if __name__ == '__main__':
         for t in map(float, sys.argv[2:]): cv2.imwrite(f'still_{t:05.1f}.png', frame(t))
         sys.exit()
     f0, f1, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{OW}x{OH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
+    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{OW}x{OH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '12', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
     for k in range(f0, f1): ff.stdin.write(frame(k / FPS).tobytes())
     ff.stdin.close(); ff.wait()
