@@ -51,7 +51,8 @@ pub fn verify_all_twelve_stages() -> Result<(), String> {
         .join("../laika_rs")
         .canonicalize()
         .map_err(|e| e.to_string())?;
-    let (shared_target, host) = (root.join("target"), "x86_64-unknown-linux-gnu");
+    let host_owned = detect_host_triple()?;
+    let (shared_target, host) = (root.join("target"), host_owned.as_str());
     let scratch_root = shared_target.join("stage-verify");
 
     for &(num, slug, n_dirs, n_deps) in STAGES {
@@ -233,6 +234,19 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn detect_host_triple() -> Result<String, String> {
+    let out = Command::new("rustc")
+        .arg("-vV")
+        .output()
+        .map_err(|e| format!("failed to run `rustc -vV`: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("host: ").map(str::trim))
+        .map(str::to_owned)
+        .ok_or_else(|| "could not parse host triple from `rustc -vV`".to_owned())
 }
 
 fn run_cargo(cwd: &Path, shared_target: &Path, args: &[&str]) -> Result<(), String> {

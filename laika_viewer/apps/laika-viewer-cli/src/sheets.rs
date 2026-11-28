@@ -161,7 +161,7 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
                 cards: [
                     card("APP", "Native Desktop App", "eframe::run_native + Renderer::Wgpu", ["Opens .laika, .pb, .json, .obj, .xyz", "Boots showcase CAD scene by default", "Wayland + X11 + Metal + DX12"], DiagramVisual::WebAndDesktopParity),
                     card("CLI", "Batch & Render Subcommands", "exec | mcp | schema | render-tutorials", ["Chains --open, --cmd, --save, --render", "Renders headless 1280x720 PNGs", "Dumps full JSON command catalog"], DiagramVisual::CroppedPickWindow),
-                    card("AUDIT", "Automated Rule Enforcement", "architecture_tests + verify-stages", ["Verifies L0->L6 Cargo.toml DAG", "Enforces <= 420 lines & --8<-- parity", "Compiles Stages 01..=12 on native+wasm"], DiagramVisual::LayeredStack),
+                    card("AUDIT", "Automated Rule Enforcement", "architecture_tests + verify-stages", ["Verifies L0->L6 Cargo.toml DAG", "Enforces <= 280 lines & --8<-- parity", "Compiles Stages 01..=12 on native+wasm"], DiagramVisual::LayeredStack),
                 ],
             },
         ),
@@ -173,7 +173,7 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
                 subtitle: "One Rust codebase compiled to native desktop, CLI/MCP, and browser WebGPU.".to_owned(),
                 cards: [
                     card("WASM", "eframe::WebRunner Entry", "#[wasm_bindgen(start)] pub fn run_web()", ["Mounts full-viewport #canvas", "Parses ?cmd=, ?style=, ?ortho= URLs", "Exports execute_command_json()"], DiagramVisual::WebAndDesktopParity),
-                    card("HTML", "Zero-JS Trunk Shell", "<link data-trunk rel=\"rust\" .../>", ["Zero handwritten .js/.ts in viewer", "Copies NotoSans & stage YAML decks", "Corner link opens /laika/docs/"], DiagramVisual::LayeredStack),
+                    card("HTML", "Zero-JS Trunk Shell", "<link data-trunk rel=\"rust\" .../>", ["Zero handwritten .js/.ts in viewer", "Zero-hook standalone Trunk.toml", "Corner link opens /laika/docs/"], DiagramVisual::LayeredStack),
                     card("CI", "Verified Pages Pipeline", "viewer-check.yml -> viewer-pages.yml", ["wasm32 + xtest + clippy -D warnings", "wasm-opt -O3 + SPA 404.html route", "Verified in Chrome Vulkan WebGPU"], DiagramVisual::DottedCommandBus),
                 ],
             },

@@ -25,6 +25,7 @@ mod web_app {
 
     thread_local! {
         static RUNNER: RefCell<Option<eframe::WebRunner>> = const { RefCell::new(None) };
+        static EGUI_CTX: RefCell<Option<eframe::egui::Context>> = const { RefCell::new(None) };
     }
 
     #[wasm_bindgen(start)]
@@ -63,7 +64,10 @@ mod web_app {
             .start(
                 canvas.clone(),
                 eframe::WebOptions::default(),
-                Box::new(move |cc| Ok(Box::new(LaikaWorkbench::new(cc, doc)))),
+                Box::new(move |cc| {
+                    EGUI_CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
+                    Ok(Box::new(LaikaWorkbench::new(cc, doc)))
+                }),
             )
             .await?;
 
@@ -106,16 +110,24 @@ mod web_app {
             let Some(mut app) = runner.app_mut::<LaikaWorkbench>() else {
                 return json!({ "ok": false, "error": "workbench unavailable" }).to_string();
             };
-            match app.execute_line(line) {
-                Ok(msg) => json!({
-                    "ok": true,
-                    "message": msg,
-                    "objects": app.doc.records.len(),
-                    "revision": app.doc.revision,
-                })
-                .to_string(),
+            let out = match app.execute_line(line) {
+                Ok(msg) => {
+                    EGUI_CTX.with(|c| {
+                        if let Some(ctx) = c.borrow().as_ref() {
+                            ctx.request_repaint();
+                        }
+                    });
+                    json!({
+                        "ok": true,
+                        "message": msg,
+                        "objects": app.doc.records.len(),
+                        "revision": app.doc.revision,
+                    })
+                    .to_string()
+                }
                 Err(err) => json!({ "ok": false, "error": err }).to_string(),
-            }
+            };
+            out
         })
     }
 

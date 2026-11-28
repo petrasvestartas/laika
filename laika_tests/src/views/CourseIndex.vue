@@ -12,7 +12,9 @@
     </p>
     <pre class="setup-code"><code>rustup toolchain install 1.97.1 --component rustfmt clippy
 rustup target add --toolchain 1.97.1 wasm32-unknown-unknown
-cargo +1.97.1 install trunk --version 0.21.14 --locked</code></pre>
+cargo +1.97.1 install trunk --version 0.21.14 --locked
+git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
+mkdir my_viewer &amp;&amp; cd my_viewer</code></pre>
 
     <ol class="tutorial-list">
       <li v-for="t in tutorials" :key="t.id" class="tutorial-item">
