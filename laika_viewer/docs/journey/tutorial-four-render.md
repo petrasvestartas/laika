@@ -2,9 +2,11 @@
 
 ## Goal
 
-Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `pipelines`, `shaders`, `scene_gpu`, and five WGSL passes: `mesh`, `ribbon`, `point`, `grid`, and `gizmo`) with `naga` shader validation, cofactor normal lighting, Arctic clay dome shading, X-Ray translucency, and backface-culled screen-space strokes.
+Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `packet`, `pipelines`, `shaders`, `scene_gpu`, and five WGSL passes: `mesh`, `ribbon`, `point`, `grid`, and `gizmo`) with `naga` shader validation, cofactor normal lighting, Arctic clay dome shading, X-Ray translucency, and backface-culled screen-space strokes.
 
 ![Arctic clay ambient-dome shading over a bicubic NURBS wave canopy, revolved NURBS vessel, and cylindrical BRep columns](../screenshots/tutorials/t04.png)
+
+> **Preview note:** The render above previews the Arctic clay + hidden-line ribbon passes you write in this tutorial; in the very next lesson ([Tutorial 5](tutorial-five-picking.md)) you wire offscreen PNG readback (`target/tutorial-05-pick.png`), and in [Tutorial 9](tutorial-nine-ui.md) you open the live interactive 3D window!
 
 ## How it works
 
@@ -14,52 +16,51 @@ Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `pip
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md). Owns **10 files** in `crates/render/`:
+Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md). Owns **11 files** in `crates/render/` (every file `<= 225` lines):
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
-3. `crates/render/src/pipelines.rs`
-4. `crates/render/src/shaders.rs`
-5. `crates/render/src/shaders/mesh.wgsl`
-6. `crates/render/src/shaders/ribbon.wgsl`
-7. `crates/render/src/shaders/point.wgsl`
-8. `crates/render/src/shaders/grid.wgsl`
-9. `crates/render/src/shaders/gizmo.wgsl`
-10. `crates/render/src/scene_gpu.rs`
+3. `crates/render/src/packet.rs`
+4. `crates/render/src/pipelines.rs`
+5. `crates/render/src/shaders.rs`
+6. `crates/render/src/shaders/mesh.wgsl`
+7. `crates/render/src/shaders/ribbon.wgsl`
+8. `crates/render/src/shaders/point.wgsl`
+9. `crates/render/src/shaders/grid.wgsl`
+10. `crates/render/src/shaders/gizmo.wgsl`
+11. `crates/render/src/scene_gpu.rs`
 
-### Compilable checkpoint slice (`Stage 04`)
+### Append-only checkpoint slice (`Stage 04`)
 
-Add `wgpu`, `png`, `ab_glyph`, `pollster`, and `laika-viewer-render` to root `Cargo.toml`, write the `Stage 04` `crates/render/src/lib.rs` stub below ([Tutorial 5](tutorial-five-picking.md) expands `crates/render/src/lib.rs` with `snapshot`, `pick`, `canvas`, and `diagram`), and re-export `render` in root `src/lib.rs`:
+Append `wgpu`, `png`, `ab_glyph`, `pollster`, and `laika-viewer-render` to root `Cargo.toml`, write the 5-module `Stage 04` `crates/render/src/lib.rs` stub below ([Tutorial 5](tutorial-five-picking.md) expands `crates/render/src/lib.rs` with `snapshot`, `pick`, `canvas`, `visuals`, and `diagram`), and append `pub use laika_viewer_render as render;` to `src/lib.rs`:
 
 ```toml
-# In root Cargo.toml:
-# 1) Append "crates/render" to [workspace].members
-# 2) Append to [workspace.dependencies]:
+# Append to [workspace].members in Cargo.toml:
+    "crates/render",
+
+# Append to [workspace.dependencies]:
 laika-viewer-render = { path = "crates/render" }
 wgpu = "29.0"
 pollster = "0.4"
 png = "0.17"
 ab_glyph = "0.2"
 
-# 3) Append to [dependencies]:
+# Append to [dependencies]:
 laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 6):
+// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 7):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod device;
+pub mod packet;
 pub mod pipelines;
 pub mod scene_gpu;
 pub mod shaders;
 ```
 
 ```rust
-// Root src/lib.rs at Stage 04:
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
-pub use laika_viewer_model as model;
-pub use laika_viewer_geometry as geometry;
-pub use laika_viewer_mesh as mesh;
+// Append to src/lib.rs:
 pub use laika_viewer_render as render;
 ```
 
@@ -103,7 +104,17 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/device.rs"
 ```
 
-### Step 3 · `crates/render/src/pipelines.rs`
+### Step 3 · `crates/render/src/packet.rs`
+
+- **What you're building:** `ScenePacket`, `GizmoDrawState`, GPU VBO/IBO/SSBO upload helpers (`upload_buffers`, `upload_rebased_translations`), and `build_gizmo_segments`.
+- **Key invariant:** Empty scenes upload a minimal non-zero dummy `InstanceRow` / VBO buffer so `wgpu` bind groups and vertex slots remain valid even on blank documents.
+- **Watch out for:** Subtract `anchor_mm` from `gizmo.origin_mm` in `f64` before building the 3 RGB Gumball axis strokes.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/packet.rs"
+```
+
+### Step 4 · `crates/render/src/pipelines.rs`
 
 - **What you're building:** `DEPTH_FORMAT` (`Depth32Float`), VBO attribute layouts (`24 B` vertex, `48 B` stroke instance, `32 B` marker instance), bind-group helpers, and `wgpu::RenderPipeline` constructors.
 - **Key invariant:** Every 3D pipeline uses `CompareFunction::GreaterEqual` against `Depth32Float` cleared to `0.0` (Infinite Reverse-Z), except `gizmo` which uses `CompareFunction::Always` so handles remain visible inside solids.
@@ -113,7 +124,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/pipelines.rs"
 ```
 
-### Step 4 · `crates/render/src/shaders.rs`
+### Step 5 · `crates/render/src/shaders.rs`
 
 - **What you're building:** Compile-time `include_str!` WGSL constants for the five core studio passes plus a `naga` front-end parser test.
 - **Key invariant:** `all_five_studio_wgsl_shaders_parse_cleanly_under_naga` catches WGSL syntax or type errors on every `cargo xtest` run even on headless runners with zero GPU adapter.
@@ -123,7 +134,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/shaders.rs"
 ```
 
-### Step 5 · `crates/render/src/shaders/mesh.wgsl`
+### Step 6 · `crates/render/src/shaders/mesh.wgsl`
 
 - **What you're building:** Solid surface shader with `oct32_decode`, `cofactor_normal`, section-plane discard + backface cut tint, Studio key/fill/rim lighting, Arctic clay dome shading, and gold/cyan selection/hover highlights.
 - **Key invariant:** `!front_facing` flips `n` toward the eye and tints exposed section-cut interiors terracotta (`vec3(0.84, 0.44, 0.34)`) when `frame.cplane_origin.w > 0.5`.
@@ -133,7 +144,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/shaders/mesh.wgsl"
 ```
 
-### Step 6 · `crates/render/src/shaders/ribbon.wgsl`
+### Step 7 · `crates/render/src/shaders/ribbon.wgsl`
 
 - **What you're building:** Screen-space antialiased quad extrusion (`corners 0..6`) + `11 px` directional arrowhead triangles (`corners 6..9`) with `oct16×2` hidden-line culling.
 - **Key invariant:** `edge_dist` interpolates across `[-half_w - 1, +half_w + 1]` in physical pixels so `fs_main` computes smooth `1 px` coverage anti-aliasing without MSAA.
@@ -143,7 +154,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl"
 ```
 
-### Step 7 · `crates/render/src/shaders/point.wgsl`
+### Step 8 · `crates/render/src/shaders/point.wgsl`
 
 - **What you're building:** Dual-mode billboard shader drawing crisp `1.5 px`-ringed CAD reference points (`NO_NORMAL`) and lit spherical `PointCloud` splats (`oct32` normal).
 - **Key invariant:** Reconstructing `z_sphere = sqrt(1 - r^2)` across each circular splat gives dense `.xyz` survey scans true 3D relief even without surface triangulation.
@@ -153,7 +164,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/shaders/point.wgsl"
 ```
 
-### Step 8 · `crates/render/src/shaders/grid.wgsl`
+### Step 9 · `crates/render/src/shaders/grid.wgsl`
 
 - **What you're building:** Procedural `CPlane` reference grid (`100 mm` minor cells, `1,000 mm = 1 m` major lines, red `+X` and green `+Y` axes) with `fwidth` screen-space anti-aliasing.
 - **Key invariant:** Distance fade `exp(-dist_mm / (distance_m * 4500))` prevents Moiré aliasing near the horizon at any SI zoom scale.
@@ -163,7 +174,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/shaders/grid.wgsl"
 ```
 
-### Step 9 · `crates/render/src/shaders/gizmo.wgsl`
+### Step 10 · `crates/render/src/shaders/gizmo.wgsl`
 
 - **What you're building:** Always-on-top RGB Gumball axis & arrowhead shader highlighting hovered/dragged handles (`sub_id != 0`) in warm gold.
 - **Key invariant:** `Gizmo` handle coordinates are already subtracted against `anchor_mm` on the CPU, so `gizmo.wgsl` projects `s.p0` and `s.p1` directly through `frame.view_proj`.
@@ -173,10 +184,10 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/shaders/gizmo.wgsl"
 ```
 
-### Step 10 · `crates/render/src/scene_gpu.rs`
+### Step 11 · `crates/render/src/scene_gpu.rs`
 
-- **What you're building:** `ScenePacket`, `GizmoDrawState`, and `SceneGpu` managing revision-tracked VBO/IBO/SSBO uploads, `AnchorRebase` updates, and the 5-stage Reverse-Z draw sequence.
-- **Key invariant:** `SceneGpu::upload` only re-uploads geometry buffers when `packet.revision != self.uploaded_revision` and only re-uploads `translation_buf` when `revision` or `rebase.anchor_mm` (`50 m` hysteresis) changes!
+- **What you're building:** `SceneGpu` managing revision-tracked GPU buffer synchronization, `AnchorRebase` updates, and the 5-stage Reverse-Z draw sequence.
+- **Key invariant:** `SceneGpu::upload` only re-uploads geometry buffers when `pkt.revision != self.uploaded_revision` and only re-uploads `translation_buf` when `revision` or `rebase.anchor_mm` (`50 m` hysteresis) changes!
 - **Watch out for:** Always draw `grid` -> `solids` -> `ribbons` -> `points` -> `gizmo` so opaque solids populate `Depth32Float` before alpha-blended ribbons and splats test against it.
 
 ```rust

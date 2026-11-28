@@ -2,11 +2,11 @@
 //! and all 12 Wood-style 3-panel technical diagrams (`explain-01..12.png`), using authentic
 //! `laika_rs` BRep, trimmed hole, plane-cut, rational NURBS curve/surface, and `Element` geometry.
 
-use crate::sheets::tutorial_sheets;
-use laika_rs::element::ElementFeature;
-use laika_rs::{
-    Arrowhead, BRep, Element, Line, Plane, Point, PointCloud, Polyline, Primitives, Vector, Xform,
+use crate::scenes::{
+    build_mcp_timber_portal_scene, build_two_bay_colonnade_scene, load_diagram_font,
 };
+use crate::sheets::tutorial_sheets;
+use laika_rs::{BRep, Plane, Point, PointCloud, Primitives, Vector, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_engine::{run_by_id, run_command_line};
 use laika_viewer_geometry::{Gizmo, GizmoAxis, GizmoHandle};
@@ -21,9 +21,7 @@ use std::path::Path;
 pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
     std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
     let viewer_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let font_path = viewer_root.join("assets/text/NotoSans-Regular.ttf");
-    let font_bytes = std::fs::read(&font_path)
-        .map_err(|e| format!("cannot read {}: {e}", font_path.display()))?;
+    let font_bytes = load_diagram_font(&viewer_root)?;
     let tokens = ThemeTokens::wood_light();
     let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
 
@@ -62,6 +60,10 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
     Ok(written)
 }
 
+fn exec(doc: &mut Document, cmd: &str) -> Result<laika_viewer_engine::CommandOutput, String> {
+    run_command_line(doc, cmd).map_err(|e| e.to_string())
+}
+
 fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), String> {
     let mut doc = Document::new();
     let mut gizmo = None;
@@ -70,12 +72,10 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             let timber = doc.create_layer("Timber", Rgba8::rgb(212, 178, 136), None);
             let steel = doc.create_layer("Steel", Rgba8::rgb(138, 174, 196), None);
             doc.active_layer = timber;
-            run_command_line(&mut doc, "solid.box -320,0,0 200 200 420")
-                .map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.box -320,0,0 200 200 420")?;
             doc.active_layer = steel;
-            run_command_line(&mut doc, "solid.block_with_hole 30,0,0 260 260 96 72")
-                .map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "solid.sphere 360,0,120 120").map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.block_with_hole 30,0,0 260 260 96 72")?;
+            exec(&mut doc, "solid.sphere 360,0,120 120")?;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }
@@ -92,10 +92,9 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             let shell = doc.create_layer("Rings", Rgba8::rgb(132, 174, 198), None);
             let crv_layer = doc.create_layer("Spiral", Rgba8::rgb(0, 124, 85), None);
             doc.active_layer = bronze;
-            run_command_line(&mut doc, "solid.block_with_hole -380,0,0 280 280 130 84")
-                .map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.block_with_hole -380,0,0 280 280 130 84")?;
             doc.active_layer = shell;
-            run_command_line(&mut doc, "solid.torus 20,0,80 165 48").map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.torus 20,0,80 165 48")?;
             doc.active_layer = crv_layer;
             let mut spiral = Primitives::spiral(95.0, 95.0, 105.0, 2.5);
             spiral.transform(&Xform::translation(380.0, 0.0, 0.0));
@@ -107,13 +106,11 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
         4 => {
             for sx in [-360.0, 360.0] {
                 for sy in [-320.0, 320.0] {
-                    run_command_line(&mut doc, &format!("solid.cylinder {sx},{sy},0 42 460"))
-                        .map_err(|e| e.to_string())?;
+                    exec(&mut doc, &format!("solid.cylinder {sx},{sy},0 42 460"))?;
                 }
             }
-            run_command_line(&mut doc, "surface.revolve 0,0,0 145 310")
-                .map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "surface.wave 0,0,500 840 85").map_err(|e| e.to_string())?;
+            exec(&mut doc, "surface.revolve 0,0,0 145 310")?;
+            exec(&mut doc, "surface.wave 0,0,500 840 85")?;
             doc.selection.clear();
             doc.display.style = DisplayStyle::Arctic;
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
@@ -123,12 +120,10 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             let warm = doc.create_layer("Assembly", Rgba8::rgb(212, 178, 138), None);
             let cool = doc.create_layer("Core", Rgba8::rgb(126, 170, 198), None);
             doc.active_layer = warm;
-            let main_id = run_command_line(&mut doc, "solid.block_with_hole 0,0,0 440 440 180 135")
-                .map_err(|e| e.to_string())?
-                .created[0];
+            let main_id = exec(&mut doc, "solid.block_with_hole 0,0,0 440 440 180 135")?.created[0];
             doc.active_layer = cool;
-            run_command_line(&mut doc, "solid.cone 0,0,180 120 260").map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "solid.torus 0,0,90 290 36").map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.cone 0,0,180 120 260")?;
+            exec(&mut doc, "solid.torus 0,0,90 290 36")?;
             doc.selection.select_single(main_id, None);
             doc.display.style = DisplayStyle::XRay;
             let bounds = doc.build_scene_packet().map_err(|e| e.to_string())?.1;
@@ -153,9 +148,8 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             doc.add_point_cloud(cloud, "ScanDome")
                 .map_err(|e| e.to_string())?;
             doc.active_layer = solid_layer;
-            run_command_line(&mut doc, "solid.block_with_hole 0,0,0 320 320 64 90")
-                .map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "solid.cone 0,0,64 85 190").map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.block_with_hole 0,0,0 320 320 64 90")?;
+            exec(&mut doc, "solid.cone 0,0,64 85 190")?;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }
@@ -163,20 +157,13 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             let solids = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
             let nurbs = doc.create_layer("NURBS", Rgba8::rgb(132, 174, 198), None);
             doc.active_layer = solids;
-            run_command_line(&mut doc, "solid.box -640,0,0 180 180 280")
-                .map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "solid.block_with_hole -320,0,0 220 220 120 62")
-                .map_err(|e| e.to_string())?;
-            let picked = run_command_line(&mut doc, "solid.cylinder 0,0,0 95 260")
-                .map_err(|e| e.to_string())?
-                .created[0];
+            exec(&mut doc, "solid.box -640,0,0 180 180 280")?;
+            exec(&mut doc, "solid.block_with_hole -320,0,0 220 220 120 62")?;
+            let picked = exec(&mut doc, "solid.cylinder 0,0,0 95 260")?.created[0];
             doc.active_layer = nurbs;
-            run_command_line(&mut doc, "surface.revolve 320,0,0 110 260")
-                .map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "solid.torus 640,0,110 125 38")
-                .map_err(|e| e.to_string())?;
-            run_command_line(&mut doc, "curve.arc -640,0,340 0,0,520 640,0,340")
-                .map_err(|e| e.to_string())?;
+            exec(&mut doc, "surface.revolve 320,0,0 110 260")?;
+            exec(&mut doc, "solid.torus 640,0,110 125 38")?;
+            exec(&mut doc, "curve.arc -640,0,340 0,0,520 640,0,340")?;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
             doc.selection.select_single(picked, None);
@@ -200,21 +187,21 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
 
             let mut box_b = BRep::create_box(220.0, 220.0, 400.0);
             box_b.transform(&Xform::translation(-360.0, 0.0, 200.0));
-            let cut1 = box_b.cut_by_plane(&Plane::from_point_normal(
+            let p1 = Plane::from_point_normal(
                 Point::new(-360.0, 0.0, 270.0),
                 Vector::new(0.32, -0.28, -0.90),
                 Some(true),
-            ));
-            doc.add_brep(cut1, "BevelColumn")
+            );
+            doc.add_brep(box_b.cut_by_plane(&p1), "BevelColumn")
                 .map_err(|e| e.to_string())?;
 
             let pyr_b = BRep::create_pyramid(280.0, 360.0);
-            let cut2 = pyr_b.cut_by_plane(&Plane::from_point_normal(
+            let p2 = Plane::from_point_normal(
                 Point::new(0.0, 0.0, 210.0),
                 Vector::new(-0.18, 0.22, -0.96),
                 Some(true),
-            ));
-            doc.add_brep(cut2, "TruncatedFrustum")
+            );
+            doc.add_brep(pyr_b.cut_by_plane(&p2), "TruncatedFrustum")
                 .map_err(|e| e.to_string())?;
 
             doc.active_layer = shells;
@@ -232,151 +219,4 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
         _ => build_two_bay_colonnade_scene(&mut doc)?,
     }
     Ok((doc, gizmo))
-}
-
-fn build_mcp_timber_portal_scene(doc: &mut Document) -> Result<(), String> {
-    let bases = doc.create_layer("SteelBases", Rgba8::rgb(142, 162, 178), None);
-    let timber = doc.create_layer("TimberFrame", Rgba8::rgb(214, 178, 132), None);
-    let canopy = doc.create_layer("NurbsRoof", Rgba8::rgb(128, 174, 200), None);
-    let notes = doc.create_layer("Vectors", Rgba8::rgb(0, 124, 85), None);
-
-    for sx in [-420.0_f64, 420.0_f64] {
-        for sy in [-280.0_f64, 280.0_f64] {
-            doc.active_layer = bases;
-            let mut plate = BRep::create_block_with_hole(190.0, 190.0, 36.0, 36.0);
-            plate.transform(&Xform::translation(sx, sy, 18.0));
-            doc.add_brep(plate, "AnchorPlate")
-                .map_err(|e| e.to_string())?;
-
-            doc.active_layer = timber;
-            let mut post = Element::from_brep(BRep::create_box(96.0, 96.0, 480.0), "TimberPost");
-            post.place(&Xform::translation(sx, sy, 276.0));
-            doc.add_element(post, "TimberPost");
-        }
-    }
-
-    doc.active_layer = timber;
-    let mut selected_beam = None;
-    for sy in [-280.0_f64, 280.0_f64] {
-        let mut beam = Element::from_brep(BRep::create_box(1_040.0, 96.0, 120.0), "TieBeam");
-        let y_face = if sy < 0.0 { -48.4 } else { 48.4 };
-        let s = if sy < 0.0 { 1.0 } else { -1.0 };
-        let pockets: Vec<Polyline> = [-420.0_f64, 0.0, 420.0]
-            .into_iter()
-            .map(|cx| {
-                Polyline::new(vec![
-                    Point::new(cx - 48.0 * s, y_face, -60.0),
-                    Point::new(cx + 48.0 * s, y_face, -60.0),
-                    Point::new(cx + 48.0 * s, y_face, 10.0),
-                    Point::new(cx - 48.0 * s, y_face, 10.0),
-                    Point::new(cx - 48.0 * s, y_face, -60.0),
-                ])
-            })
-            .collect();
-        beam.features
-            .push(ElementFeature::new("joint", 0, pockets, "mortise_housing"));
-        let id = doc.add_element(beam, "TieBeam");
-        doc.transform_entities(&[id], &Xform::translation(0.0, sy, 576.0));
-        if sy < 0.0 {
-            selected_beam = Some(id);
-        }
-    }
-
-    for sx in [-420.0_f64, 0.0, 420.0] {
-        let mut rafter = Element::from_brep(BRep::create_box(80.0, 680.0, 80.0), "TransverseTie");
-        rafter.place(&Xform::translation(sx, 0.0, 676.0));
-        doc.add_element(rafter, "TransverseTie");
-    }
-
-    doc.active_layer = canopy;
-    let r0 = Primitives::arc(
-        &Point::new(-500.0, -350.0, 722.0),
-        &Point::new(-500.0, 0.0, 865.0),
-        &Point::new(-500.0, 350.0, 722.0),
-    );
-    let r1 = Primitives::arc(
-        &Point::new(0.0, -370.0, 722.0),
-        &Point::new(0.0, 0.0, 920.0),
-        &Point::new(0.0, 370.0, 722.0),
-    );
-    let r2 = Primitives::arc(
-        &Point::new(500.0, -350.0, 722.0),
-        &Point::new(500.0, 0.0, 865.0),
-        &Point::new(500.0, 350.0, 722.0),
-    );
-    doc.add_nurbs_surface(Primitives::create_loft(&[r0, r1, r2], 2), "BarrelShell")
-        .map_err(|e| e.to_string())?;
-
-    doc.active_layer = notes;
-    for sx in [-420.0, 0.0, 420.0] {
-        let z_tip = if sx == 0.0 { 925.0 } else { 870.0 };
-        let mut load = Line::new(sx, 0.0, z_tip + 145.0, sx, 0.0, z_tip + 6.0);
-        load.arrowhead = Arrowhead::END;
-        load.width = 2.4;
-        doc.add_line(load, "PointLoad");
-    }
-
-    doc.selection.clear();
-    let _ = run_by_id(doc, "view.fit", &json!({}));
-    if let Some(id) = selected_beam {
-        doc.selection.select_single(id, None);
-    }
-    Ok(())
-}
-
-fn build_two_bay_colonnade_scene(doc: &mut Document) -> Result<(), String> {
-    let timber = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
-    let shells = doc.create_layer("Vaults", Rgba8::rgb(132, 174, 198), None);
-    let notes = doc.create_layer("Annotations", Rgba8::rgb(0, 124, 85), None);
-
-    doc.active_layer = timber;
-    for sx in [-720.0, 0.0, 720.0] {
-        for sy in [-300.0, 300.0] {
-            let mut col = BRep::create_cylinder(42.0, 500.0);
-            col.transform(&Xform::translation(sx, sy, 0.0));
-            doc.add_brep(col, "Column").map_err(|e| e.to_string())?;
-        }
-    }
-    for sy in [-300.0, 300.0] {
-        let mut beam = BRep::create_box(1_580.0, 92.0, 110.0);
-        beam.transform(&Xform::translation(0.0, sy, 555.0));
-        doc.add_brep(beam, "ContinuousBeam")
-            .map_err(|e| e.to_string())?;
-    }
-    for cx in [-360.0, 360.0] {
-        let mut plinth = BRep::create_block_with_hole(280.0, 280.0, 42.0, 82.0);
-        plinth.transform(&Xform::translation(cx, 0.0, 21.0));
-        doc.add_brep(plinth, "BayPlinth")
-            .map_err(|e| e.to_string())?;
-
-        doc.active_layer = shells;
-        let a0 = Primitives::arc(
-            &Point::new(cx - 340.0, -320.0, 615.0),
-            &Point::new(cx - 340.0, 0.0, 790.0),
-            &Point::new(cx - 340.0, 320.0, 615.0),
-        );
-        let a1 = Primitives::arc(
-            &Point::new(cx, -345.0, 615.0),
-            &Point::new(cx, 0.0, 875.0),
-            &Point::new(cx, 345.0, 615.0),
-        );
-        let a2 = Primitives::arc(
-            &Point::new(cx + 340.0, -320.0, 615.0),
-            &Point::new(cx + 340.0, 0.0, 790.0),
-            &Point::new(cx + 340.0, 320.0, 615.0),
-        );
-        doc.add_nurbs_surface(Primitives::create_loft(&[a0, a1, a2], 2), "BayVault")
-            .map_err(|e| e.to_string())?;
-        doc.active_layer = timber;
-    }
-
-    doc.active_layer = notes;
-    doc.add_nurbs_curve(
-        Primitives::ellipse(0.0, 0.0, 1.5, 920.0, 500.0),
-        "PerimeterEllipse",
-    )
-    .map_err(|e| e.to_string())?;
-    doc.selection.clear();
-    let _ = run_by_id(doc, "view.fit", &json!({}));
-    Ok(())
 }

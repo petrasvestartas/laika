@@ -1,143 +1,52 @@
-//! Analytical `laika_rs::BRep` & `Element` solid commands (`solid.box`, `solid.block_with_hole`,
-//! `solid.cylinder`, `solid.sphere`, `solid.cone`, `solid.torus`, `solid.cut_plane`, `element.box`).
+//! Analytical `laika_rs::BRep` solid commands (`solid.box`, `solid.block_with_hole`,
+//! `solid.cylinder`, `solid.sphere`, `solid.cone`, `solid.torus`, `solid.cut_plane`)
+//! and shared bounded-millimetre argument parsers.
 
 use crate::spec::{CommandOutput, ParamSpec};
-use laika_rs::element::ElementFeature;
-use laika_rs::{BRep, Element, Geometry, Plane, Point, Polyline, Vector, Xform};
+use laika_rs::{BRep, Geometry, Plane, Point, Vector, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{EntityId, Error, Result, VolumeM3, ensure_bounded_mm, ensure_finite};
 use serde_json::{Value, json};
 
 pub const P_BOX: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Base center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "dx",
-        kind: "f64",
-        required: true,
-        description: "Width along X (mm)",
-    },
-    ParamSpec {
-        name: "dy",
-        kind: "f64",
-        required: true,
-        description: "Depth along Y (mm)",
-    },
-    ParamSpec {
-        name: "dz",
-        kind: "f64",
-        required: true,
-        description: "Height along Z (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Base center [x,y,z] mm"),
+    ParamSpec::req("dx", "f64", "Width along X (mm)"),
+    ParamSpec::req("dy", "f64", "Depth along Y (mm)"),
+    ParamSpec::req("dz", "f64", "Height along Z (mm)"),
 ];
 
 pub const P_BLOCK_HOLE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Base center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "dx",
-        kind: "f64",
-        required: true,
-        description: "Width along X (mm)",
-    },
-    ParamSpec {
-        name: "dy",
-        kind: "f64",
-        required: true,
-        description: "Depth along Y (mm)",
-    },
-    ParamSpec {
-        name: "dz",
-        kind: "f64",
-        required: true,
-        description: "Height along Z (mm)",
-    },
-    ParamSpec {
-        name: "hole_radius",
-        kind: "f64",
-        required: true,
-        description: "Through-hole radius (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Base center [x,y,z] mm"),
+    ParamSpec::req("dx", "f64", "Width along X (mm)"),
+    ParamSpec::req("dy", "f64", "Depth along Y (mm)"),
+    ParamSpec::req("dz", "f64", "Height along Z (mm)"),
+    ParamSpec::req("hole_radius", "f64", "Through-hole radius (mm)"),
 ];
 
 pub const P_CYL: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Base center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "radius",
-        kind: "f64",
-        required: true,
-        description: "Radius (mm)",
-    },
-    ParamSpec {
-        name: "height",
-        kind: "f64",
-        required: true,
-        description: "Height along Z (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Base center [x,y,z] mm"),
+    ParamSpec::req("radius", "f64", "Radius (mm)"),
+    ParamSpec::req("height", "f64", "Height along Z (mm)"),
 ];
 
 pub const P_SPHERE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "radius",
-        kind: "f64",
-        required: true,
-        description: "Sphere radius (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Center [x,y,z] mm"),
+    ParamSpec::req("radius", "f64", "Sphere radius (mm)"),
 ];
 
 pub const P_TORUS: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "major_radius",
-        kind: "f64",
-        required: true,
-        description: "Ring radius (mm)",
-    },
-    ParamSpec {
-        name: "minor_radius",
-        kind: "f64",
-        required: true,
-        description: "Tube radius (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Center [x,y,z] mm"),
+    ParamSpec::req("major_radius", "f64", "Ring radius (mm)"),
+    ParamSpec::req("minor_radius", "f64", "Tube radius (mm)"),
 ];
 
 pub const P_CUT_PLANE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: true,
-        description: "Point on cutting plane [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "normal",
-        kind: "vec3",
-        required: true,
-        description: "Plane normal [nx,ny,nz] pointing into kept half-space",
-    },
+    ParamSpec::req("origin", "vec3", "Point on cutting plane [x,y,z] mm"),
+    ParamSpec::req(
+        "normal",
+        "vec3",
+        "Plane normal [nx,ny,nz] into kept half-space",
+    ),
 ];
 
 pub fn cmd_solid_box(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -267,9 +176,8 @@ pub fn cmd_solid_cut_plane(doc: &mut Document, args: &Value) -> Result<CommandOu
     let Some(Geometry::BRep(src_brep)) = doc.session.get_object(&rec.guid).cloned() else {
         return Err(Error::invalid("selected entity is not a BRep solid"));
     };
-    let xf = doc.session.xform(&rec.guid);
     let mut world_brep = (*src_brep).clone();
-    world_brep.transform(&xf);
+    world_brep.transform(&doc.session.xform(&rec.guid));
     let plane = Plane::from_point_normal(
         Point::new(o[0], o[1], o[2]),
         Vector::new(n[0] / len, n[1] / len, n[2] / len),
@@ -287,47 +195,6 @@ pub fn cmd_solid_cut_plane(doc: &mut Document, args: &Value) -> Result<CommandOu
         message: format!("Cut BRep into #{}", new_id.0),
         created: vec![new_id],
         data: json!({ "id": new_id.0 }),
-    })
-}
-
-pub fn cmd_element_box(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let origin = opt_vec3(args, "origin", [0.0, 0.0, 0.0])?;
-    let (dx, dy, dz) = (
-        pos_f64(args, "dx")?,
-        pos_f64(args, "dy")?,
-        pos_f64(args, "dz")?,
-    );
-    let mut elem = Element::from_brep(BRep::create_box(dx, dy, dz), "TimberBeam");
-    let (y_front, pw, pd, z_top) = (-dy * 0.5 - 0.4, dx * 0.16, dz * 0.45, dz * 0.5);
-    let front_pocket = Polyline::new(vec![
-        Point::new(-pw, y_front, z_top - pd),
-        Point::new(pw, y_front, z_top - pd),
-        Point::new(pw, y_front, z_top),
-        Point::new(-pw, y_front, z_top),
-        Point::new(-pw, y_front, z_top - pd),
-    ]);
-    let z_seat = dz * 0.5 + 0.4;
-    let top_seat = Polyline::new(vec![
-        Point::new(-pw, -dy * 0.5, z_seat),
-        Point::new(pw, -dy * 0.5, z_seat),
-        Point::new(pw, dy * 0.5, z_seat),
-        Point::new(-pw, dy * 0.5, z_seat),
-        Point::new(-pw, -dy * 0.5, z_seat),
-    ]);
-    elem.features.push(ElementFeature::new(
-        "joint",
-        0,
-        vec![front_pocket, top_seat],
-        "cross_lap",
-    ));
-    let id = doc.add_element(elem, "TimberBeam");
-    place_origin(doc, id, [origin[0], origin[1], origin[2] + dz * 0.5]);
-    doc.selection.select_single(id, None);
-    Ok(CommandOutput {
-        command_id: "element.box".to_owned(),
-        message: format!("Created Timber Element #{} with cross-lap joinery", id.0),
-        created: vec![id],
-        data: json!({ "id": id.0 }),
     })
 }
 

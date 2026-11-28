@@ -1,4 +1,4 @@
-//! Rigid/scale `transform.*`, `select.*`, `layer.*`, and `doc.{undo,redo,clear}` engine commands.
+//! Rigid/scale `transform.*`, `select.*`, and `layer.*` engine commands.
 
 use crate::commands_solids::{opt_vec3, req_vec3};
 use crate::spec::{CommandOutput, ParamSpec};
@@ -8,62 +8,24 @@ use laika_viewer_geometry::Gizmo;
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ensure_finite};
 use serde_json::{Value, json};
 
-pub const P_MOVE: &[ParamSpec] = &[ParamSpec {
-    name: "delta",
-    kind: "vec3",
-    required: true,
-    description: "Translation [dx,dy,dz] mm",
-}];
+pub const P_MOVE: &[ParamSpec] = &[ParamSpec::req("delta", "vec3", "Translation [dx,dy,dz] mm")];
 
 pub const P_ROTATE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "axis",
-        kind: "vec3",
-        required: false,
-        description: "Rotation axis [x,y,z]",
-    },
-    ParamSpec {
-        name: "angle_deg",
-        kind: "f64",
-        required: true,
-        description: "Angle in degrees",
-    },
+    ParamSpec::opt("axis", "vec3", "Rotation axis [x,y,z]"),
+    ParamSpec::req("angle_deg", "f64", "Angle in degrees"),
 ];
 
-pub const P_SCALE: &[ParamSpec] = &[ParamSpec {
-    name: "factor",
-    kind: "f64",
-    required: true,
-    description: "Uniform scale factor (> 0)",
-}];
-
-pub const P_BY_ID: &[ParamSpec] = &[ParamSpec {
-    name: "id",
-    kind: "u64",
-    required: true,
-    description: "1-based EntityId",
-}];
-
-pub const P_LAYER_CREATE: &[ParamSpec] = &[ParamSpec {
-    name: "name",
-    kind: "string",
-    required: true,
-    description: "New layer name",
-}];
+pub const P_SCALE: &[ParamSpec] = &[ParamSpec::req(
+    "factor",
+    "f64",
+    "Uniform scale factor (> 0)",
+)];
+pub const P_BY_ID: &[ParamSpec] = &[ParamSpec::req("id", "u64", "1-based EntityId")];
+pub const P_LAYER_CREATE: &[ParamSpec] = &[ParamSpec::req("name", "string", "New layer name")];
 
 pub const P_LAYER_VIS: &[ParamSpec] = &[
-    ParamSpec {
-        name: "layer_id",
-        kind: "u64",
-        required: true,
-        description: "LayerId integer",
-    },
-    ParamSpec {
-        name: "visible",
-        kind: "bool",
-        required: true,
-        description: "Layer visibility",
-    },
+    ParamSpec::req("layer_id", "u64", "LayerId integer"),
+    ParamSpec::req("visible", "bool", "Layer visibility"),
 ];
 
 pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -263,46 +225,6 @@ pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<Command
         message: format!("Layer #{} visible={vis}", id.0),
         created: Vec::new(),
         data: json!({ "layer_id": id.0, "visible": vis }),
-    })
-}
-
-pub fn cmd_doc_undo(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    let did = doc.undo()?;
-    Ok(CommandOutput {
-        command_id: "doc.undo".to_owned(),
-        message: if did {
-            "Undid last command"
-        } else {
-            "Nothing to undo"
-        }
-        .to_owned(),
-        created: Vec::new(),
-        data: json!({ "undone": did }),
-    })
-}
-
-pub fn cmd_doc_redo(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    let did = doc.redo()?;
-    Ok(CommandOutput {
-        command_id: "doc.redo".to_owned(),
-        message: if did {
-            "Redid command"
-        } else {
-            "Nothing to redo"
-        }
-        .to_owned(),
-        created: Vec::new(),
-        data: json!({ "redone": did }),
-    })
-}
-
-pub fn cmd_doc_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    doc.load_session(laika_rs::Session::new("laika_document"), LayerId::DEFAULT);
-    Ok(CommandOutput {
-        command_id: "doc.clear".to_owned(),
-        message: "Cleared scene objects".to_owned(),
-        created: Vec::new(),
-        data: json!({}),
     })
 }
 

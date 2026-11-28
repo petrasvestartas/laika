@@ -7,12 +7,14 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod brep_ext;
 pub mod curves;
 pub mod extract;
 pub mod layout;
+pub mod mesh_ext;
+pub mod nurbs_ext;
 pub mod octahedral;
 pub mod rebase;
-pub mod surfaces;
 
 pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
 pub use layout::{

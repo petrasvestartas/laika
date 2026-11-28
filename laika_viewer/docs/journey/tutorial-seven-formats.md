@@ -14,7 +14,7 @@ Every external byte buffer passes through `validate_bytes_len` (`<= 128 MiB`) an
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/`:
+Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/` (every file `<= 177` lines):
 
 1. `crates/io/Cargo.toml`
 2. `crates/io/src/lib.rs`
@@ -23,26 +23,26 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/
 5. `crates/io/src/mesh_cloud.rs`
 6. `crates/io/src/archive.rs`
 
-### Compilable checkpoint slice (`Stage 07`)
+### Append-only checkpoint slice (`Stage 07`)
 
-Add `prost`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and re-export `io` in `src/lib.rs`:
+Append `prost`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and append `pub use laika_viewer_io as io;` to `src/lib.rs`:
 
 ```toml
-# In root Cargo.toml:
-# 1) Append "crates/io" to [workspace].members
-# 2) Append to [workspace.dependencies]:
+# Append to [workspace].members in Cargo.toml:
+    "crates/io",
+
+# Append to [workspace.dependencies]:
 laika-viewer-io = { path = "crates/io" }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
 prost = "0.14"
 
-# 3) In [dependencies]:
+# Append to [dependencies]:
 laika-viewer-io.workspace = true
 ```
 
 ```rust
-// Root src/lib.rs at Stage 07:
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+// Append to src/lib.rs:
 pub use laika_viewer_io as io;
 ```
 

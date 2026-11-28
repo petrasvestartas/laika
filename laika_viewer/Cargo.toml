@@ -10,8 +10,8 @@ members = [
     "crates/io",
     "crates/engine",
     "crates/ui-egui",
-    "crates/mcp",
     "apps/laika-viewer",
+    "crates/mcp",
     "apps/laika-viewer-cli",
 ]
 default-members = ["."]

@@ -145,6 +145,20 @@ const enhanceArticle = () => {
   coreCount.value = Math.max(0, allStepH3.length - catStepH3.length);
 
   let longCount = 0;
+  const pathRe = /((?:\.cargo\/|(?:crates|apps|src|docs)\/)?[A-Za-z0-9_./-]+\.(?:rs|wgsl|toml|html|md)(?::\d+:\d+)?)/;
+  const findNearestFileLabel = (box: HTMLElement): string => {
+    let cur: Element | null = box.previousElementSibling;
+    while (cur) {
+      if (cur.tagName === 'H2') return '';
+      if (cur.tagName === 'H3') {
+        const m = (cur.textContent || '').match(pathRe);
+        return m ? m[1] : '';
+      }
+      cur = cur.previousElementSibling;
+    }
+    return '';
+  };
+
   const codeBlocks = el.querySelectorAll<HTMLElement>('.code');
   codeBlocks.forEach((box) => {
     if (box.dataset.enhanced === '1') return;
@@ -161,7 +175,17 @@ const enhanceArticle = () => {
     bar.className = 'code-bar';
     const info = document.createElement('span');
     info.className = 'code-lines';
-    info.textContent = `${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    const fileLabel = findNearestFileLabel(box);
+    const lineLabel = `${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    if (fileLabel) {
+      const pathEl = document.createElement('code');
+      pathEl.className = 'code-path';
+      pathEl.textContent = fileLabel;
+      info.appendChild(pathEl);
+      info.appendChild(document.createTextNode(` · ${lineLabel}`));
+    } else {
+      info.textContent = lineLabel;
+    }
     bar.appendChild(info);
 
     const actions = document.createElement('div');
@@ -734,6 +758,13 @@ const onClick = (e: MouseEvent) => {
 
 .doc :deep(.code-lines) {
   font-variant-numeric: tabular-nums;
+}
+
+.doc :deep(.code-path) {
+  font-weight: 500;
+  color: var(--fg);
+  background: transparent;
+  padding: 0;
 }
 
 .doc :deep(.code-bar-actions) {

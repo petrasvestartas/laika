@@ -3,13 +3,8 @@ release = true
 no_sri = true
 public_url = "./"
 
-[[hooks]]
-stage = "pre_build"
-command = "node"
-command_arguments = ["../laika_tests/scripts/build-viewer-docs.cjs"]
-
 [watch]
-watch = ["src", "crates", "apps", "Cargo.toml", "index.html", "assets/view_local.yaml", "assets/text", "../laika_rs/src", "docs", "../laika_tests/src", "../laika_tests/plugins"]
+watch = ["src", "crates", "apps", "Cargo.toml", "index.html"]
 enable_cooldown = true
 
 [serve]

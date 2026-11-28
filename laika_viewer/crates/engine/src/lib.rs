@@ -8,6 +8,7 @@
 
 pub mod commands_edit;
 pub mod commands_nurbs;
+pub mod commands_scene;
 pub mod commands_solids;
 pub mod commands_view;
 pub mod parse;

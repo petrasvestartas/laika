@@ -4,9 +4,13 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::device::{DisplayStyle, RenderDevice};
 #[cfg(not(target_arch = "wasm32"))]
+use crate::packet::{GizmoDrawState, ScenePacket};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::pick::map_buffer_sync;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::pipelines::DEPTH_FORMAT;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::scene_gpu::{GizmoDrawState, SceneGpu, ScenePacket};
+use crate::scene_gpu::SceneGpu;
 #[cfg(not(target_arch = "wasm32"))]
 use laika_viewer_geometry::{CPlane, OrbitCamera};
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,17 +50,13 @@ pub fn render_scene_rgba8(
         gizmo,
     );
 
-    let color_tex = create_tex_2d(
-        &rd.device,
-        "offscreen-rgba8",
-        w,
-        h,
-        format,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-    );
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+    let color_tex = create_tex_2d(&rd.device, "offscreen-rgba8", w, h, format, usage);
     let depth_tex = create_depth_texture(&rd.device, w, h);
-    let color_view = color_tex.create_view(&Default::default());
-    let depth_view = depth_tex.create_view(&Default::default());
+    let (color_view, depth_view) = (
+        color_tex.create_view(&Default::default()),
+        depth_tex.create_view(&Default::default()),
+    );
 
     let padded_bpr = (w * 4).div_ceil(256) * 256;
     let readback = rd.device.create_buffer(&wgpu::BufferDescriptor {
@@ -67,6 +67,12 @@ pub fn render_scene_rgba8(
     });
 
     let bg_f = bg.to_f32_array();
+    let clear = wgpu::Color {
+        r: f64::from(bg_f[0]),
+        g: f64::from(bg_f[1]),
+        b: f64::from(bg_f[2]),
+        a: 1.0,
+    };
     let mut enc = rd.device.create_command_encoder(&Default::default());
     {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -76,12 +82,7 @@ pub fn render_scene_rgba8(
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: f64::from(bg_f[0]),
-                        g: f64::from(bg_f[1]),
-                        b: f64::from(bg_f[2]),
-                        a: 1.0,
-                    }),
+                    load: wgpu::LoadOp::Clear(clear),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -135,10 +136,11 @@ pub fn render_scene_rgba8(
 
 /// Encode `RGBA8` pixels into PNG bytes in memory.
 pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
-    let expected = (width as usize)
-        .saturating_mul(height as usize)
-        .saturating_mul(4);
-    if rgba.len() != expected {
+    if rgba.len()
+        != (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4)
+    {
         return Err(Error::invalid(
             "RGBA8 buffer length does not match width*height*4",
         ));
@@ -150,10 +152,10 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> 
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder
             .write_header()
-            .map_err(|e| Error::io(format!("PNG header error: {e}")))?;
+            .map_err(|e| Error::io(format!("PNG header: {e}")))?;
         writer
             .write_image_data(rgba)
-            .map_err(|e| Error::io(format!("PNG write error: {e}")))?;
+            .map_err(|e| Error::io(format!("PNG write: {e}")))?;
     }
     Ok(out)
 }
@@ -195,22 +197,83 @@ pub(crate) fn create_tex_2d(
     })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn map_buffer_sync(dev: &wgpu::Device, buf: &wgpu::Buffer) -> Result<Vec<u8>> {
-    let slice = buf.slice(..);
-    let flag = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
-    let flag_cb = std::sync::Arc::clone(&flag);
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        flag_cb.store(
-            if res.is_ok() { 1 } else { 2 },
-            std::sync::atomic::Ordering::Release,
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::pick::pick_id_at;
+    use laika_viewer_geometry::laika_rs::{BRep, Geometry};
+    use laika_viewer_mesh::{ExtractLimits, InstanceRow, extract_geometry};
+    use laika_viewer_model::{EntityId, ThemeTokens};
+    use std::path::{Path, PathBuf};
+    use std::rc::Rc;
+
+    #[test]
+    fn offscreen_render_and_cropped_rg32uint_pick_identify_brep_and_write_png() {
+        let Ok(rd) = RenderDevice::open_headless() else {
+            return;
+        };
+        let brep = Geometry::BRep(Rc::new(BRep::create_box(220.0, 220.0, 220.0)));
+        let b = extract_geometry(
+            &brep,
+            0,
+            [0.84, 0.72, 0.56, 1.0],
+            [0.12; 4],
+            ExtractLimits::default(),
+        )
+        .unwrap();
+        let row = InstanceRow {
+            entity_slot: EntityId(7).to_pick_slot(),
+            ..InstanceRow::default()
+        };
+        let pkt = ScenePacket {
+            revision: 1,
+            vertices: b.vertices,
+            indices: b.indices,
+            strokes: b.strokes,
+            markers: b.markers,
+            instances: vec![row],
+            world_translations_mm: vec![[0.0; 3]],
+        };
+        let (mut cam, cplane, s) = (
+            OrbitCamera::default(),
+            CPlane::world_xy(),
+            DisplayStyle::ShadedEdges,
         );
-    });
-    let _ = dev.poll(wgpu::PollType::wait_indefinitely());
-    if flag.load(std::sync::atomic::Ordering::Acquire) != 1 {
-        return Err(Error::gpu("failed to map GPU readback buffer"));
+        cam.fit_bounds(&b.local_bounds, 640.0 / 360.0).unwrap();
+        let rgba = render_scene_rgba8(
+            &rd,
+            &pkt,
+            &cam,
+            &cplane,
+            640,
+            360,
+            ThemeTokens::wood_light().viewport_bg,
+            s,
+            1.0,
+            None,
+            None,
+            true,
+        )
+        .unwrap();
+        let out = std::env::var_os("CARGO_TARGET_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(
+            out.join("tutorial-05-pick.png"),
+            encode_rgba_png(640, 360, &rgba).unwrap(),
+        )
+        .unwrap();
+
+        let mut gpu = SceneGpu::new(&rd, wgpu::TextureFormat::Rgba8Unorm);
+        gpu.upload(&rd, &pkt, cam.target_mm());
+        gpu.prepare_frame(&rd, &cam, &cplane, 640, 360, s, 1.0, None, None);
+        assert_eq!(
+            pick_id_at(&rd, &gpu, 640, 360, 320, 180)
+                .unwrap()
+                .map(|h| h.entity),
+            Some(EntityId(7))
+        );
+        assert_eq!(pick_id_at(&rd, &gpu, 640, 360, 8, 8).unwrap(), None);
     }
-    let data = slice.get_mapped_range().to_vec();
-    buf.unmap();
-    Ok(data)
 }

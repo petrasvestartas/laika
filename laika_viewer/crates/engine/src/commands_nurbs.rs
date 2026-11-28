@@ -1,140 +1,49 @@
-//! Rational NURBS curve & surface commands (`curve.*`, `surface.*`) and the multi-layer
-//! `doc.demo_scene` showcase pavilion built with `laika_rs::Primitives`.
+//! Rational NURBS curve & surface commands (`curve.*`, `surface.*`) built on
+//! `laika_rs::Primitives` (`arc`, `circle`, `create_extrusion`, `wave_surface`, `create_revolve`).
 
-use crate::commands_solids::{opt_vec3, place_origin, pos_f64, req_vec3, val_to_vec3};
+use crate::commands_solids::{opt_vec3, pos_f64, req_vec3, val_to_vec3};
 use crate::spec::{CommandOutput, ParamSpec};
-use laika_rs::element::ElementFeature;
-use laika_rs::{Arrowhead, BRep, Element, Line, Point, Polyline, Primitives, Vector, Xform};
+use laika_rs::{Arrowhead, Line, Point, Polyline, Primitives, Vector, Xform};
 use laika_viewer_doc::Document;
-use laika_viewer_model::{Error, Result, Rgba8, ensure_finite};
+use laika_viewer_model::{Error, Result, ensure_finite};
 use serde_json::{Value, json};
 
-pub const P_POINT: &[ParamSpec] = &[ParamSpec {
-    name: "p",
-    kind: "vec3",
-    required: true,
-    description: "Point [x,y,z] mm",
-}];
+pub const P_POINT: &[ParamSpec] = &[ParamSpec::req("p", "vec3", "Point [x,y,z] mm")];
 
 pub const P_LINE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "start",
-        kind: "vec3",
-        required: true,
-        description: "Start [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "end",
-        kind: "vec3",
-        required: true,
-        description: "End [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "arrow",
-        kind: "bool",
-        required: false,
-        description: "Draw end arrowhead",
-    },
+    ParamSpec::req("start", "vec3", "Start [x,y,z] mm"),
+    ParamSpec::req("end", "vec3", "End [x,y,z] mm"),
+    ParamSpec::opt("arrow", "bool", "Draw end arrowhead"),
 ];
 
 pub const P_ARC: &[ParamSpec] = &[
-    ParamSpec {
-        name: "start",
-        kind: "vec3",
-        required: true,
-        description: "Arc start [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "mid",
-        kind: "vec3",
-        required: true,
-        description: "Arc interior point [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "end",
-        kind: "vec3",
-        required: true,
-        description: "Arc end [x,y,z] mm",
-    },
+    ParamSpec::req("start", "vec3", "Arc start [x,y,z] mm"),
+    ParamSpec::req("mid", "vec3", "Arc interior point [x,y,z] mm"),
+    ParamSpec::req("end", "vec3", "Arc end [x,y,z] mm"),
 ];
 
-pub const P_POLY: &[ParamSpec] = &[ParamSpec {
-    name: "points",
-    kind: "points",
-    required: true,
-    description: "Array of [x,y,z] vertices in mm",
-}];
+pub const P_POLY: &[ParamSpec] = &[ParamSpec::req("points", "points", "Array of [x,y,z] mm")];
 
 pub const P_CIRCLE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "center",
-        kind: "vec3",
-        required: false,
-        description: "Center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "radius",
-        kind: "f64",
-        required: true,
-        description: "Radius (mm)",
-    },
+    ParamSpec::opt("center", "vec3", "Center [x,y,z] mm"),
+    ParamSpec::req("radius", "f64", "Radius (mm)"),
 ];
 
 pub const P_EXTRUDE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "radius",
-        kind: "f64",
-        required: false,
-        description: "Profile radius (mm)",
-    },
-    ParamSpec {
-        name: "direction",
-        kind: "vec3",
-        required: true,
-        description: "Extrusion vector [dx,dy,dz] mm",
-    },
+    ParamSpec::opt("radius", "f64", "Profile radius (mm)"),
+    ParamSpec::req("direction", "vec3", "Extrusion vector [dx,dy,dz] mm"),
 ];
 
 pub const P_WAVE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "size",
-        kind: "f64",
-        required: true,
-        description: "Plan span (mm)",
-    },
-    ParamSpec {
-        name: "amplitude",
-        kind: "f64",
-        required: true,
-        description: "Wave amplitude (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Center [x,y,z] mm"),
+    ParamSpec::req("size", "f64", "Plan span (mm)"),
+    ParamSpec::req("amplitude", "f64", "Wave amplitude (mm)"),
 ];
 
 pub const P_REVOLVE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "origin",
-        kind: "vec3",
-        required: false,
-        description: "Base center [x,y,z] mm",
-    },
-    ParamSpec {
-        name: "radius",
-        kind: "f64",
-        required: true,
-        description: "Outer profile radius (mm)",
-    },
-    ParamSpec {
-        name: "height",
-        kind: "f64",
-        required: true,
-        description: "Height along Z (mm)",
-    },
+    ParamSpec::opt("origin", "vec3", "Base center [x,y,z] mm"),
+    ParamSpec::req("radius", "f64", "Outer profile radius (mm)"),
+    ParamSpec::req("height", "f64", "Height along Z (mm)"),
 ];
 
 pub fn cmd_curve_point(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -283,92 +192,5 @@ pub fn cmd_surface_revolve(doc: &mut Document, args: &Value) -> Result<CommandOu
         message: format!("Created Revolved NURBS Surface #{}", id.0),
         created: vec![id],
         data: json!({ "id": id.0 }),
-    })
-}
-
-/// Populate a structurally coherent architectural showcase pavilion demonstrating `laika_rs`
-/// BReps (cylinders + perforated plinth), timber `Element` beams with face-mounted joinery,
-/// a double-curved NURBS arch-lofted vault canopy, and directional annotations.
-pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    *doc = Document::new();
-    let solids_layer = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
-    let surfaces_layer = doc.create_layer("Surfaces", Rgba8::rgb(132, 174, 198), None);
-    let curves_layer = doc.create_layer("Annotations", Rgba8::rgb(0, 124, 85), None);
-
-    let mut created = Vec::new();
-    doc.active_layer = solids_layer;
-    for sx in [-450.0, 450.0] {
-        for sy in [-320.0, 320.0] {
-            let col = doc.add_brep(BRep::create_cylinder(44.0, 520.0), "Column")?;
-            place_origin(doc, col, [sx, sy, 0.0]);
-            created.push(col);
-        }
-    }
-    for sy in [-320.0_f64, 320.0_f64] {
-        let mut beam = Element::from_brep(BRep::create_box(1_060.0, 96.0, 120.0), "PrimaryBeam");
-        let y_out = if sy < 0.0 { -48.4 } else { 48.4 };
-        let x_sign = if sy < 0.0 { 1.0 } else { -1.0 };
-        let notch = Polyline::new(vec![
-            Point::new(-75.0 * x_sign, y_out, 0.0),
-            Point::new(75.0 * x_sign, y_out, 0.0),
-            Point::new(75.0 * x_sign, y_out, 60.0),
-            Point::new(-75.0 * x_sign, y_out, 60.0),
-            Point::new(-75.0 * x_sign, y_out, 0.0),
-        ]);
-        beam.features
-            .push(ElementFeature::new("joint", 0, vec![notch], "cross_lap"));
-        let id = doc.add_element(beam, "PrimaryBeam");
-        place_origin(doc, id, [0.0, sy, 580.0]);
-        created.push(id);
-    }
-
-    let plinth = doc.add_brep(
-        BRep::create_block_with_hole(340.0, 340.0, 46.0, 95.0),
-        "OculusPlinth",
-    )?;
-    place_origin(doc, plinth, [0.0, 0.0, 23.0]);
-    created.push(plinth);
-
-    doc.active_layer = surfaces_layer;
-    let arch_w = Primitives::arc(
-        &Point::new(-500.0, -355.0, 645.0),
-        &Point::new(-500.0, 0.0, 825.0),
-        &Point::new(-500.0, 355.0, 645.0),
-    );
-    let arch_m = Primitives::arc(
-        &Point::new(0.0, -385.0, 650.0),
-        &Point::new(0.0, 0.0, 915.0),
-        &Point::new(0.0, 385.0, 650.0),
-    );
-    let arch_e = Primitives::arc(
-        &Point::new(500.0, -355.0, 645.0),
-        &Point::new(500.0, 0.0, 825.0),
-        &Point::new(500.0, 355.0, 645.0),
-    );
-    let vault = Primitives::create_loft(&[arch_w, arch_m, arch_e], 2);
-    created.push(doc.add_nurbs_surface(vault, "VaultCanopy")?);
-
-    doc.active_layer = curves_layer;
-    created.push(doc.add_nurbs_curve(Primitives::circle(0.0, 0.0, 1.5, 660.0), "PlanCircle")?);
-    let mut load_vec = Line::new(0.0, 0.0, 1_095.0, 0.0, 0.0, 925.0);
-    load_vec.arrowhead = Arrowhead::END;
-    load_vec.width = 2.6;
-    created.push(doc.add_line(load_vec, "LoadVector"));
-
-    let bounds = doc.selection_or_scene_bounds();
-    if bounds.is_valid() {
-        let _ = doc.camera.fit_bounds(&bounds, 16.0 / 9.0);
-    }
-    if let Some(&primary) = created.get(4) {
-        doc.selection.select_single(primary, None);
-    }
-    Ok(CommandOutput {
-        command_id: "doc.demo_scene".to_owned(),
-        message: format!(
-            "Built showcase CAD scene ({} objects across 3 layers)",
-            created.len()
-        ),
-        created,
-        data: json!({ "layers": doc.layers.len() }),
     })
 }

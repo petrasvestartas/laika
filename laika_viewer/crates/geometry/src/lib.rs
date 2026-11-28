@@ -1,6 +1,6 @@
-//! L1 `laika-viewer-geometry`: Z-up CAD camera (`OrbitCamera`), construction planes
-//! (`CPlane`), CAD coordinate parser (`coords`), 6-tier `OSnap`, and 13-handle 3D
-//! Gumball (`gizmo`) built on `laika_rs`.
+//! L1 `laika-viewer-geometry`: Z-up CAD camera (`OrbitCamera`), Infinite Reverse-Z
+//! projection (`projection`), construction planes (`CPlane`), CAD coordinate parser
+//! (`coords`), 6-tier `OSnap`, and 13-handle 3D Gumball (`gizmo`) built on `laika_rs`.
 //!
 //! Layer boundary (`AGENTS.md`): zero dependencies on `wgpu`, `egui`, `eframe`,
 //! `winit`, or `rfd`; builds cleanly for `wasm32-unknown-unknown`.
@@ -11,6 +11,7 @@ pub mod camera;
 pub mod coords;
 pub mod cplane;
 pub mod gizmo;
+pub mod projection;
 pub mod snap;
 
 pub use camera::{OrbitCamera, StandardView};

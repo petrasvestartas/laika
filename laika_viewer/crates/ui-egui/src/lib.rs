@@ -4,6 +4,8 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod panels;
+pub mod picking;
 pub mod state;
 pub mod theme;
 pub mod viewport;

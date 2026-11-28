@@ -11,8 +11,10 @@ pub mod document;
 pub mod layer;
 pub mod selection;
 pub mod sync;
+pub mod undo;
 
 pub use display::DisplaySettings;
-pub use document::{Document, EntityRecord, MAX_UNDO_STEPS};
+pub use document::{Document, EntityRecord};
 pub use layer::Layer;
 pub use selection::{SelectionMode, SelectionState};
+pub use undo::MAX_UNDO_STEPS;

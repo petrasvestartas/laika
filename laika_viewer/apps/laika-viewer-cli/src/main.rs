@@ -5,7 +5,11 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 #[cfg(not(target_arch = "wasm32"))]
+mod audit;
+#[cfg(not(target_arch = "wasm32"))]
 mod gallery;
+#[cfg(not(target_arch = "wasm32"))]
+mod scenes;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheets;
 #[cfg(not(target_arch = "wasm32"))]
@@ -71,9 +75,7 @@ mod cli {
     fn run_exec(args: &[String]) -> Result<(), String> {
         let mut doc = Document::new();
         let mut cmds: Vec<String> = Vec::new();
-        let mut save_path: Option<String> = None;
-        let mut obj_path: Option<String> = None;
-        let mut png_path: Option<String> = None;
+        let (mut save_path, mut obj_path, mut png_path) = (None, None, None);
         let (mut width, mut height) = (1_280_u32, 720_u32);
 
         let mut i = 0;
@@ -116,7 +118,7 @@ mod cli {
                         .get(i)
                         .ok_or("missing width")?
                         .parse()
-                        .map_err(|_| "invalid --width")?;
+                        .map_err(|_| "bad --width")?;
                 }
                 "--height" => {
                     i += 1;
@@ -124,7 +126,7 @@ mod cli {
                         .get(i)
                         .ok_or("missing height")?
                         .parse()
-                        .map_err(|_| "invalid --height")?;
+                        .map_err(|_| "bad --height")?;
                 }
                 other => return Err(format!("unknown exec flag `{other}`")),
             }
@@ -179,10 +181,9 @@ mod cli {
         let mut stdout = io::stdout().lock();
         for line in stdin.lock().lines() {
             let line = line.map_err(|e| e.to_string())?;
-            if line.trim().is_empty() {
-                continue;
-            }
-            if let Some(reply) = srv.handle_line(&line) {
+            if !line.trim().is_empty()
+                && let Some(reply) = srv.handle_line(&line)
+            {
                 writeln!(stdout, "{reply}").map_err(|e| e.to_string())?;
                 stdout.flush().map_err(|e| e.to_string())?;
             }
@@ -193,133 +194,12 @@ mod cli {
     fn run_schema() -> Result<(), String> {
         let list: Vec<_> = COMMANDS
             .iter()
-            .map(|c| {
-                json!({
-                    "id": c.id,
-                    "label": c.label,
-                    "summary": c.summary,
-                    "schema": c.json_schema(),
-                })
-            })
+            .map(|c| json!({ "id": c.id, "label": c.label, "summary": c.summary, "schema": c.json_schema() }))
             .collect();
         println!(
             "{}",
             serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?
         );
         Ok(())
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod architecture_tests {
-    use std::path::Path;
-
-    #[test]
-    fn lower_crates_never_depend_on_higher_layers_or_ui_toolkits() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let rules: &[(&str, &[&str])] = &[
-            (
-                "crates/model/Cargo.toml",
-                &[
-                    "laika_rs",
-                    "wgpu",
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-",
-                ],
-            ),
-            (
-                "crates/geometry/Cargo.toml",
-                &[
-                    "wgpu",
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-mesh",
-                    "laika-viewer-render",
-                    "laika-viewer-doc",
-                    "laika-viewer-io",
-                    "laika-viewer-engine",
-                    "laika-viewer-ui",
-                ],
-            ),
-            (
-                "crates/mesh/Cargo.toml",
-                &[
-                    "wgpu",
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-geometry",
-                    "laika-viewer-render",
-                    "laika-viewer-doc",
-                ],
-            ),
-            (
-                "crates/render/Cargo.toml",
-                &[
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-doc",
-                    "laika-viewer-io",
-                    "laika-viewer-engine",
-                    "laika-viewer-ui",
-                ],
-            ),
-            (
-                "crates/doc/Cargo.toml",
-                &[
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-io",
-                    "laika-viewer-engine",
-                    "laika-viewer-ui",
-                ],
-            ),
-            (
-                "crates/io/Cargo.toml",
-                &[
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-engine",
-                    "laika-viewer-ui",
-                ],
-            ),
-            (
-                "crates/engine/Cargo.toml",
-                &[
-                    "egui",
-                    "eframe",
-                    "winit",
-                    "rfd",
-                    "laika-viewer-ui",
-                    "laika-viewer-mcp",
-                ],
-            ),
-        ];
-        for (manifest_rel, forbidden) in rules {
-            let content = std::fs::read_to_string(root.join(manifest_rel)).unwrap();
-            let after_deps = content.split("[dependencies]").nth(1).unwrap_or("");
-            let deps_section = after_deps
-                .split("[dev-dependencies]")
-                .next()
-                .unwrap_or(after_deps);
-            for bad in *forbidden {
-                assert!(
-                    !deps_section.contains(bad),
-                    "{manifest_rel} violates AGENTS.md layer boundary by referencing `{bad}`"
-                );
-            }
-        }
     }
 }
