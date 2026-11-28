@@ -40,10 +40,24 @@ impl Document {
                 .cloned()
                 .unwrap_or_else(Xform::identity);
             let (model, world_trans) = split_world_xform(&xform);
-            let layer_rgba = layer_colors
-                .get(&rec.layer)
-                .copied()
-                .unwrap_or(default_tint);
+            let node_rgba = self
+                .session
+                .get_node(&rec.guid)
+                .and_then(|n| n.borrow().color.clone())
+                .map(|c| {
+                    [
+                        c.r.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.g.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.b.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.a.clamp(0.0, 1.0),
+                    ]
+                });
+            let layer_rgba = node_rgba.unwrap_or_else(|| {
+                layer_colors
+                    .get(&rec.layer)
+                    .copied()
+                    .unwrap_or(default_tint)
+            });
             let batch = extract_geometry(
                 geo,
                 row_idx as u32,

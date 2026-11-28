@@ -9,6 +9,8 @@ mod audit;
 #[cfg(not(target_arch = "wasm32"))]
 mod gallery;
 #[cfg(not(target_arch = "wasm32"))]
+mod render_pb;
+#[cfg(not(target_arch = "wasm32"))]
 mod scenes;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheets;
@@ -56,11 +58,13 @@ mod cli {
                 println!("Rendered {} tutorial figures into {out}", written.len());
                 Ok(())
             }
+            Some("render-pb") => crate::render_pb::run_render_pb(&args[1..]),
             Some("verify-stages") => crate::verify::verify_all_twelve_stages(),
             Some("-h" | "--help" | "help") | None => {
                 println!(
                     "Usage:\n  \
                      laika-viewer-cli exec [--open <file>] [--cmd <line>]... [--save <out.laika>] [--export-obj <out.obj>] [--render <out.png>]\n  \
+                     laika-viewer-cli render-pb <out.png|out.ppm> <in.pb>\n  \
                      laika-viewer-cli mcp\n  \
                      laika-viewer-cli schema\n  \
                      laika-viewer-cli render-tutorials [out_dir]\n  \

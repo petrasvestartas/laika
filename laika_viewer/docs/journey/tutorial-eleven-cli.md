@@ -19,7 +19,7 @@ Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, a
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md). Owns **7 files** in `apps/laika-viewer-cli/` (every file `<= 270` lines):
+Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md). Owns **8 files** in `apps/laika-viewer-cli/` (every file `<= 270` lines):
 
 1. `apps/laika-viewer-cli/Cargo.toml`
 2. `apps/laika-viewer-cli/src/main.rs`
@@ -28,6 +28,7 @@ Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md
 5. `apps/laika-viewer-cli/src/gallery.rs`
 6. `apps/laika-viewer-cli/src/audit.rs`
 7. `apps/laika-viewer-cli/src/verify.rs`
+8. `apps/laika-viewer-cli/src/render_pb.rs`
 
 ### Append-only checkpoint slice (`Stage 11`)
 
@@ -118,6 +119,16 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs"
+```
+
+### Step 8 · `apps/laika-viewer-cli/src/render_pb.rs`
+
+- **What you're building:** Headless `.pb` session renderer (`render-pb <out.png|out.ppm> <in.pb>`) supporting environment-driven view presets, orthographic framing, opacity/X-Ray passes, and PNG/PPM output for Wood documentation stills and assembly GIFs.
+- **Key invariant:** Fits orthographic camera bounds using the output image's exact `width / height` aspect ratio before applying any optional `VIEWER_TARGET` override in millimetres.
+- **Watch out for:** Convert `VIEWER_TARGET` millimetres to SI metres (`/ 1_000.0`) when assigning `doc.camera.target_m`.
+
+```rust
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs"
 ```
 
 ## Run and observe
