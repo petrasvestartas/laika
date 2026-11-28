@@ -129,13 +129,13 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
         (
             "09-ui",
             TechnicalSheet {
-                kicker: "TUTORIAL 09 · L6 LAIKA-VIEWER-UI-EGUI".to_owned(),
-                heading: "Data-Driven egui Workbench and Offscreen Reverse-Z Viewport".to_owned(),
-                subtitle: "Serde UiState, ThemeTokens styling, and register_native_texture 3D integration.".to_owned(),
+                kicker: "TUTORIAL 09 · L6 UI-EGUI & APPS/LAIKA-VIEWER".to_owned(),
+                heading: "Data-Driven egui Workbench and Live Desktop 3D Window".to_owned(),
+                subtitle: "Serde UiState, ThemeTokens styling, and live interactive wgpu desktop window.".to_owned(),
                 cards: [
                     card("STATE", "Serializable UiState", "Serialize + Deserialize pure view", ["Panel toggles, dock draft & log", "Zero hidden widget geometry state", "Readable & drivable from CLI/MCP"], DiagramVisual::LayeredStack),
                     card("VIEW", "Offscreen Rgba8 + Depth32F", "Clear(0.0) + Compare::GreaterEqual", ["Registered as egui::TextureId", "Identical on Vulkan, Metal & WebGPU", "Live Gumball drag + slab ray pick"], DiagramVisual::CroppedPickWindow),
-                    card("DOCK", "Toolbar, Panels & Dock", "Every button invokes engine::run_by_id", ["Layers visibility & object browser", "SI camera readout & quick primitives", "Interactive completion pills"], DiagramVisual::DottedCommandBus),
+                    card("APP", "Desktop Window & Command Dock", "eframe::run_native + run_by_id", ["80-line native wgpu desktop shell", "Opens .laika, .pb, .json, .obj, .xyz", "Interactive completion pills"], DiagramVisual::WebAndDesktopParity),
                 ],
             },
         ),
@@ -155,13 +155,13 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
         (
             "11-cli",
             TechnicalSheet {
-                kicker: "TUTORIAL 11 · APPS/LAIKA-VIEWER & LAIKA-VIEWER-CLI".to_owned(),
-                heading: "Native Desktop Window, Headless CLI, and Layer-Boundary Linter".to_owned(),
-                subtitle: "Local wgpu desktop workbench plus batch scripting, PNG rendering, and stage verifier.".to_owned(),
+                kicker: "TUTORIAL 11 · APPS/LAIKA-VIEWER-CLI".to_owned(),
+                heading: "Headless CLI, Diagram Generator, and 12-Stage Verifier".to_owned(),
+                subtitle: "Zero-window CAD batch execution, .pb renderer, gallery, and <= 280-line gate.".to_owned(),
                 cards: [
-                    card("APP", "Native Desktop App", "eframe::run_native + Renderer::Wgpu", ["Opens .laika, .pb, .json, .obj, .xyz", "Boots showcase CAD scene by default", "Wayland + X11 + Metal + DX12"], DiagramVisual::WebAndDesktopParity),
-                    card("CLI", "Batch & Render Subcommands", "exec | mcp | schema | render-tutorials", ["Chains --open, --cmd, --save, --render", "Renders headless 1280x720 PNGs", "Dumps full JSON command catalog"], DiagramVisual::CroppedPickWindow),
-                    card("AUDIT", "Automated Rule Enforcement", "architecture_tests + verify-stages", ["Verifies L0->L6 Cargo.toml DAG", "Enforces <= 280 lines & --8<-- parity", "Compiles Stages 01..=12 on native+wasm"], DiagramVisual::LayeredStack),
+                    card("CLI", "Batch & Render Subcommands", "exec | render-pb | mcp | schema", ["Chains --open, --cmd, --save, --render", "Renders headless PNG & PPM stills", "Dumps full JSON command catalog"], DiagramVisual::CroppedPickWindow),
+                    card("SCENES", "Graceful Font & Gallery", "load_diagram_font + 24 PNGs", ["Falls back to system Noto/DejaVu", "12 wgpu scenes + 12 Wood sheets", "Zero X11/Wayland/egui required"], DiagramVisual::NurbsAndBrepPatch),
+                    card("AUDIT", "Automated Rule Enforcement", "audit + verify-stages (01..=12)", ["Verifies L0->L6 Cargo.toml DAG", "Enforces <= 280 lines & --8<-- parity", "Standalone Stage 12 trunk build"], DiagramVisual::LayeredStack),
                 ],
             },
         ),

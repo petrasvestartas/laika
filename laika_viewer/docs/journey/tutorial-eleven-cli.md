@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, and `verify`) providing headless CAD automation (`exec`), stdio MCP serving (`mcp`), JSON Schema export (`schema`), graceful-font tutorial figure generation (`render-tutorials`), `<= 280`-line & `L0..L6` architecture audits, and the isolated 12-stage Student-Simulator (`verify-stages`).
+Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `verify`, and `render_pb`) providing headless CAD automation (`exec`, `render-pb`), stdio MCP serving (`mcp`), JSON Schema export (`schema`), graceful-font tutorial figure generation (`render-tutorials`), `<= 280`-line & `L0..L6` architecture audits, and the isolated 12-stage Student-Simulator (`verify-stages`).
 
 ![Analytical BRep::cut_by_plane bevelled column and truncated pyramid alongside an extruded rational NURBS arc wall rendered headlessly at 1280x720](../screenshots/tutorials/t11.png)
 
@@ -13,7 +13,7 @@ Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, a
 - **`exec` (`main.rs`):** Runs batch `--cmd` pipelines and writes `.laika`, `.obj`, and headless `1280×720` `.png` snapshots on any SSH server or CI runner.
 - **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `38` command JSON Schemas.
 - **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `12` Wood-style technical diagrams (`explain-01..12.png`), and renders all `12` real `wgpu` viewport scenes (`t01..t12.png`).
-- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `93` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=12` (including a standalone zero-hook `trunk build` in `Stage 12`!).
+- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `94` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=12` (including a standalone zero-hook `trunk build` in `Stage 12`!).
 
 ![Native wgpu desktop binary, headless CLI subcommands, and automated 12-stage compiler verifier](../screenshots/tutorials/explain-11-cli.png)
 

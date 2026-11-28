@@ -39,9 +39,9 @@ jobs:
           workspaces: laika_viewer
           shared-key: viewer
       - name: Check wasm (the shipping target)
-        run: cd laika_viewer && cargo check --target wasm32-unknown-unknown --lib
-      - name: Check native, all targets
-        run: cd laika_viewer && cargo check --target x86_64-unknown-linux-gnu --all-targets
+        run: cd laika_viewer && cargo check --workspace --target wasm32-unknown-unknown
+      - name: Lint native workspace (clippy -D warnings)
+        run: cd laika_viewer && cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
       - name: Test native
         shell: bash
         run: |

@@ -2,7 +2,7 @@
 
 Reconstruct the complete **Laika Viewer** from an empty Rust folder to the full `L0`–`L6` layered CAD application (`laika_rs` `BRep` & rational `NURBS` kernel integration, `wgpu` 29 Reverse-Z renderer, `38` dotted `<area>.<thing>` engine commands, data-driven `egui`/`eframe` desktop & WebAssembly workbench, headless CLI, and pure-Rust MCP server).
 
-Every single one of the **`93` workspace files** is compact (`<= 280` lines), panic-free (`#![deny(clippy::unwrap_used, clippy::expect_used, unsafe_code)]`), included **in full once** via its own `### Step` `--8<--` snippet, and **compiled stage-by-stage (`Stage 01` → `Stage 12`, including a standalone zero-hook `trunk build`)** by `laika-viewer-cli verify-stages`.
+Every single one of the **`94` workspace files** is compact (`<= 280` lines), panic-free (`#![deny(clippy::unwrap_used, clippy::expect_used, unsafe_code)]`), included **in full once** via its own `### Step` `--8<--` snippet, and **compiled stage-by-stage (`Stage 01` → `Stage 12`, including a standalone zero-hook `trunk build`)** by `laika-viewer-cli verify-stages`.
 
 ## Toolchain & Sibling Kernel Checkout
 
@@ -29,5 +29,5 @@ mkdir -p laika_viewer/src && cd laika_viewer
 8. **[Tutorial 8 · Dotted lowercase engine commands and dual shorthand/JSON parser](journey/tutorial-eight-commands.md)** — `L5` `crates/engine` (`10` files): `38` `<area>.<thing>` BRep/NURBS/Element/view/measure commands with JSON Schema generation and `CPlane`-aware shorthand parsing (`target/tutorial-08-commands.png`).
 9. **[Tutorial 9 · Data-driven egui workbench and live desktop 3D window](journey/tutorial-nine-ui.md)** — `L6` `crates/ui-egui` + `apps/laika-viewer` (`10` files): `serde` `UiState`, `ThemeTokens` styling, offscreen Reverse-Z viewport, and **live interactive desktop CAD window**!
 10. **[Tutorial 10 · Pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server](journey/tutorial-ten-mcp.md)** — `L6` `crates/mcp` (`3` files): zero-Python/JS MCP server auto-generated from all `38` `COMMANDS` and `UiState`.
-11. **[Tutorial 11 · Headless CLI, diagram generator and 12-stage compiler verifier](journey/tutorial-eleven-cli.md)** — `apps/laika-viewer-cli` (`7` files): batch `exec --render` CLI, pure-Rust tutorial gallery, `<= 280`-line audit, and automated `12`-stage student verifier.
+11. **[Tutorial 11 · Headless CLI, diagram generator and 12-stage compiler verifier](journey/tutorial-eleven-cli.md)** — `apps/laika-viewer-cli` (`8` files): batch `exec --render` & `render-pb` CLI, pure-Rust tutorial gallery, `<= 280`-line audit, and automated `12`-stage student verifier.
 12. **[Tutorial 12 · Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU](journey/tutorial-twelve-web.md)** — Root `laika_viewer` WASM target (`6` files): standalone zero-hook `Trunk.toml`, zero-JS `index.html`, URL parameters, and Chrome WebGPU verification.

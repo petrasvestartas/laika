@@ -109,10 +109,11 @@ mod tests {
         run_command_line(&mut doc, "doc.demo_scene").unwrap();
         run_command_line(&mut doc, "layer.create CutSolids").unwrap();
         run_command_line(&mut doc, "layer.create WarmStone").unwrap();
-        run_command_line(&mut doc, "solid.box 580,-520,0 180 180 300").unwrap();
-        run_command_line(&mut doc, "solid.cut_plane 580,-520,200 0.28,-0.22,-0.93").unwrap();
+        run_command_line(&mut doc, "solid.box 520,-260,0 180 180 300").unwrap();
+        run_command_line(&mut doc, "solid.cut_plane 520,-260,200 0.28,-0.22,-0.93").unwrap();
         run_command_line(&mut doc, "select.clear").unwrap();
         run_command_line(&mut doc, "view.fit").unwrap();
+        doc.camera.distance_m *= 1.10;
 
         let Ok(rd) = RenderDevice::open_headless() else {
             println!("no GPU adapter; skipped");

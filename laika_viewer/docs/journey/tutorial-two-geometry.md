@@ -50,6 +50,14 @@ pub use laika_viewer_geometry as geometry;
 
 ## Core code walkthrough
 
+### Anchored Infinite Reverse-Z & scale-matched Ortho matrix (`crates/geometry/src/projection.rs:10:53`)
+
+```rust
+--8<-- "laika_viewer/crates/geometry/src/projection.rs:10:53"
+```
+
+`view_proj_anchored` subtracts `anchor_mm` from `self.eye_mm()` in `f64` before forming the column-major view matrix, and pairs perspective (`z_ndc = z_near / -z_cam`) with scale-matched orthographic projection (`hh = ortho_half_height_mm()`).
+
 ### Skew-ray closest-point solver and pivot conjugation (`crates/geometry/src/gizmo.rs:95:160`)
 
 ```rust

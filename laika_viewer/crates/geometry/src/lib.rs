@@ -2,8 +2,14 @@
 //! projection (`projection`), construction planes (`CPlane`), CAD coordinate parser
 //! (`coords`), 6-tier `OSnap`, and 13-handle 3D Gumball (`gizmo`) built on `laika_rs`.
 //!
-//! Layer boundary (`AGENTS.md`): zero dependencies on `wgpu`, `egui`, `eframe`,
-//! `winit`, or `rfd`; builds cleanly for `wasm32-unknown-unknown`.
+//! ```rust
+//! use laika_viewer_geometry::{CPlane, OrbitCamera, parse_coord, resolve_coord};
+//! let cam = OrbitCamera::default();
+//! assert_eq!(cam.view_proj_anchored(16.0 / 9.0, [0.0; 3]).len(), 16);
+//! let xyz = resolve_coord(parse_coord("120,240")?, &CPlane::world_xy(), None)?;
+//! assert_eq!(xyz, [120.0, 240.0, 0.0]);
+//! # Ok::<(), laika_viewer_model::Error>(())
+//! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

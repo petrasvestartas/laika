@@ -13,6 +13,7 @@ use serde_json::json;
 pub struct LaikaWorkbench {
     pub doc: Document,
     pub ui_state: UiState,
+    ctx: Option<egui::Context>,
     viewport: Option<ViewportTarget>,
     theme_applied: bool,
 }
@@ -24,13 +25,14 @@ impl LaikaWorkbench {
         Self {
             doc,
             ui_state: UiState::default(),
+            ctx: Some(cc.egui_ctx.clone()),
             viewport,
             theme_applied: true,
         }
     }
 
     pub fn execute_line(&mut self, line: &str) -> Result<String, String> {
-        match run_command_line(&mut self.doc, line) {
+        let res = match run_command_line(&mut self.doc, line) {
             Ok(out) => {
                 let entry = format!("{} -> {}", out.command_id, out.message);
                 self.ui_state.push_log(entry.clone());
@@ -41,7 +43,11 @@ impl LaikaWorkbench {
                 self.ui_state.push_log(msg.clone());
                 Err(msg)
             }
+        };
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
         }
+        res
     }
 
     pub(crate) fn invoke(&mut self, id: &str, params: serde_json::Value) {
@@ -86,6 +92,9 @@ impl eframe::App for LaikaWorkbench {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if self.ctx.is_none() {
+            self.ctx = Some(ui.ctx().clone());
+        }
         if !self.theme_applied {
             apply_theme_tokens(ui.ctx(), &self.doc.theme);
             self.theme_applied = true;

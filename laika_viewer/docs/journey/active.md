@@ -1,6 +1,6 @@
 # Active 12-stage Craft course
 
-Build **Laika Viewer** across **12 strictly additive, individually compiled tutorials** (`Stage 01` → `Stage 12`, `93` verified files, every file `<= 280` lines) following the Craft layered architecture (`L0` → `L6` + `apps`).
+Build **Laika Viewer** across **12 strictly additive, individually compiled tutorials** (`Stage 01` → `Stage 12`, `94` verified files, every file `<= 280` lines) following the Craft layered architecture (`L0` → `L6` + `apps`).
 
 ![Zero-JS WebAssembly viewer, native desktop parity, and GitHub Pages pipeline](../screenshots/tutorials/explain-12-web.png)
 
@@ -18,7 +18,7 @@ Build **Laika Viewer** across **12 strictly additive, individually compiled tuto
 | `08` | `L5` | `crates/engine` | `10` | [Dotted `<area>.<thing>` command engine](tutorial-eight-commands.md) | `38` commands, shorthand + JSON parser, `tutorial-08-commands.png` |
 | `09` | `L6` + `app` | `ui-egui` + `laika-viewer` | `10` | [Data-driven `egui` workbench & live 3D window](tutorial-nine-ui.md) | `serde` `UiState`, `ThemeTokens`, live desktop `wgpu` window |
 | `10` | `L6` | `crates/mcp` | `3` | [Pure-Rust MCP JSON-RPC 2.0 server](tutorial-ten-mcp.md) | Zero-drift `38`-tool `tools/list`, `tools/call`, `laika://` resources |
-| `11` | `apps` | `apps/laika-viewer-cli` | `7` | [Headless CLI, gallery & stage verifier](tutorial-eleven-cli.md) | `exec --render`, graceful font discovery, `verify-stages` |
+| `11` | `apps` | `apps/laika-viewer-cli` | `8` | [Headless CLI, gallery & stage verifier](tutorial-eleven-cli.md) | `exec --render`, `render-pb`, `verify-stages` |
 | `12` | `web` | `laika_viewer` (`.`) | `6` | [Zero-JS WebAssembly & Chrome WebGPU](tutorial-twelve-web.md) | Standalone `trunk build`, `eframe::WebRunner`, Chrome WebGPU |
 
 ## Verify all 12 stages in one command

@@ -2,7 +2,12 @@
 //! hierarchical `Layer`s, `SelectionState`, `OrbitCamera`, `CPlane`, `DisplaySettings`,
 //! and a bounded `64`-step lossless `UndoStack`.
 //!
-//! Layer boundary (`AGENTS.md`): zero dependencies on `egui`, `eframe`, `winit`, or `rfd`.
+//! ```rust
+//! use laika_viewer_doc::Document;
+//! let mut doc = Document::new();
+//! doc.snapshot_for_undo();
+//! assert_eq!(doc.layers.len(), 1);
+//! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

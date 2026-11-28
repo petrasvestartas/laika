@@ -14,7 +14,7 @@ In `src/lib.rs`, `#[wasm_bindgen(start)] pub fn run_web()` starts automatically 
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md). Owns the **6 root files** completing `100%` workspace closure (`93` total files across Stages `01..=12`, every file `<= 279` lines):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md). Owns the **6 root files** completing `100%` workspace closure (`94` total files across Stages `01..=12`, every file `<= 280` lines):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
@@ -29,10 +29,10 @@ Append the `wasm32` browser dependencies (`log`, `wasm-bindgen`, `wasm-bindgen-f
 
 ## Core code walkthrough
 
-### Automatic `#[wasm_bindgen(start)]` WebGPU bootstrap (`src/lib.rs:30:76`)
+### Automatic `#[wasm_bindgen(start)]` WebGPU bootstrap (`src/lib.rs:31:80`)
 
 ```rust
---8<-- "laika_viewer/src/lib.rs:30:76"
+--8<-- "laika_viewer/src/lib.rs:31:80"
 ```
 
 If browser WebGPU adapter creation fails (for instance on an unflagged headless browser), `run_web` records the diagnostic string on `#canvas[data-laika-error]` instead of panicking; on success, `start_on_canvas` sets `data-laika-ready="1"` and stores the `WebRunner` in thread-local storage so `execute_command_json` can drive the live canvas.
@@ -129,4 +129,4 @@ Open `http://127.0.0.1:8770/?style=arctic&ortho=1&cmd=solid.block_with_hole+0,0,
 
 ## Validation
 
-Verified end-to-end via `laika-viewer-cli verify-stages` (`<= 280`-line retypeability cap, `100%` `--8<--` ownership across `93` files, monotonic stage manifests, and `12/12` stages passing `clippy -- -D warnings`, `cargo test`, `wasm32-unknown-unknown`, and standalone `trunk build`), `trunk build --release`, Vite documentation build in `laika_tests`, and headless Google Chrome Vulkan WebGPU execution (`#canvas[data-laika-ready="1"]`).
+Verified end-to-end via `laika-viewer-cli verify-stages` (`<= 280`-line retypeability cap, `100%` `--8<--` ownership across `94` files, monotonic stage manifests, and `12/12` stages passing `clippy -- -D warnings`, `cargo test`, `wasm32-unknown-unknown`, and standalone `trunk build`), `trunk build --release`, Vite documentation build in `laika_tests`, and headless Google Chrome Vulkan WebGPU execution (`#canvas[data-laika-ready="1"]`).

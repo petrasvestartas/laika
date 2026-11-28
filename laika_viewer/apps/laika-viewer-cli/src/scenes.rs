@@ -114,6 +114,7 @@ pub fn build_mcp_timber_portal_scene(doc: &mut Document) -> Result<(), String> {
 
     doc.selection.clear();
     let _ = run_by_id(doc, "view.fit", &json!({}));
+    doc.camera.distance_m *= 1.12;
     if let Some(id) = selected_beam {
         doc.selection.select_single(id, None);
     }
