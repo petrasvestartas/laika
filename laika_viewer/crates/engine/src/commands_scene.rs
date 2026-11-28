@@ -53,7 +53,15 @@ pub fn cmd_element_box(doc: &mut Document, args: &Value) -> Result<CommandOutput
 /// Populate an architectural showcase pavilion uniting `laika_rs` BReps, jointed timber
 /// `Element` beams, a double-curved NURBS lofted vault canopy, and directional annotations.
 pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    *doc = Document::new();
+    let fresh = Document::new();
+    doc.session = fresh.session;
+    doc.records = fresh.records;
+    doc.layers = fresh.layers;
+    doc.active_layer = fresh.active_layer;
+    doc.selection = fresh.selection;
+    doc.camera = fresh.camera;
+    doc.cplane = fresh.cplane;
+    doc.display = fresh.display;
     let solids_layer = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
     let surfaces_layer = doc.create_layer("Surfaces", Rgba8::rgb(132, 174, 198), None);
     let curves_layer = doc.create_layer("Annotations", Rgba8::rgb(0, 124, 85), None);

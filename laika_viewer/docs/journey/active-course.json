@@ -29,7 +29,7 @@
     },
     {
       "id": "render",
-      "title": "WGPU 29 Reverse-Z studio passes, Arctic mode and hidden-line ribbons",
+      "title": "WGPU 29 Reverse-Z passes, Rhino3D CPlane grid and GTAO Arctic shadows",
       "page": "journey/tutorial-four-render.md",
       "prerequisites": ["geometry", "mesh"],
       "chapters": [],

@@ -1,4 +1,4 @@
-//! Authoritative table of all `38` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `45` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_edit as ce;
 use crate::commands_nurbs as cn;
@@ -40,21 +40,28 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "select.all" | "Select All" | "Select all visible unlocked objects" | &[] => false, ce::cmd_select_all;
     "select.by_id" | "Select By ID" | "Select a single object by its 1-based EntityId" | ce::P_BY_ID => false, ce::cmd_select_by_id;
     "select.clear" | "Clear Selection" | "Deselect all objects" | &[] => false, ce::cmd_select_clear;
-    "select.mode" | "Selection Mode" | "Set selection granularity (object | edge | face)" | &[] => false, ce::cmd_select_mode;
+    "select.mode" | "Selection Mode" | "Set selection granularity (object | edge | face)" | ce::P_SELECT_MODE => false, ce::cmd_select_mode;
+    "select.hide" | "Hide Selection" | "Hide selected objects (H shortcut)" | &[] => true, ce::cmd_select_hide;
+    "select.show" | "Show Hidden" | "Restore all hidden objects (S shortcut)" | &[] => true, ce::cmd_select_show;
     "layer.create" | "Create Layer" | "Create and activate a named CAD layer" | ce::P_LAYER_CREATE => true, ce::cmd_layer_create;
     "layer.set_visible" | "Set Layer Visibility" | "Show or hide a layer by LayerId" | ce::P_LAYER_VIS => false, ce::cmd_layer_set_visible;
     "view.fit" | "Fit View" | "Frame camera to selected objects or entire scene" | &[] => false, cv::cmd_view_fit;
     "view.standard" | "Standard View" | "Snap camera to Isometric, Top, Front, Right, Back, or Left" | cv::P_VIEW_STD => false, cv::cmd_view_standard;
     "view.projection" | "Toggle Projection" | "Switch between Perspective and scale-matched Orthographic" | cv::P_VIEW_PROJ => false, cv::cmd_view_projection;
     "view.display_mode" | "Display Mode" | "Switch shading (shaded_edges, shaded, wireframe, arctic, xray)" | cv::P_VIEW_STYLE => false, cv::cmd_view_display_mode;
+    "view.arctic" | "Arctic Shadows" | "Toggle McNeel Rhino3D-style Arctic GTAO and ground contact shadows" | cv::P_OPT_BOOL => false, cv::cmd_view_arctic;
+    "view.shadows" | "Contact Shadows" | "Toggle GTAO and ground contact shadows in any display mode" | cv::P_OPT_BOOL => false, cv::cmd_view_shadows;
+    "view.opacity" | "Surface Opacity" | "Set solid face translucency in [0.05, 1.0]" | cv::P_OPACITY => false, cv::cmd_view_opacity;
+    "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
     "view.section_plane" | "Section Plane" | "Enable or disable horizontal Z section clipping" | cv::P_SECTION => false, cv::cmd_view_section_plane;
-    "view.cplane" | "Construction Plane" | "Set active construction plane (xy, xz, yz)" | &[] => false, cv::cmd_view_cplane;
+    "view.cplane" | "Construction Plane" | "Set active construction plane (xy, xz, yz)" | cv::P_CPLANE => false, cv::cmd_view_cplane;
     "measure.distance" | "Measure Distance" | "Compute Euclidean distance in mm and SI metres" | cv::P_DIST => false, cv::cmd_measure_distance;
     "measure.volume" | "Measure Volume" | "Compute exact solid volume in SI m^3 and mm^3" | &[] => false, cv::cmd_measure_volume;
+    "measure.bounding_box" | "Bounding Box" | "Compute world-space AABB dimensions [dx, dy, dz] in mm and SI m" | &[] => false, cv::cmd_measure_bounding_box;
     "doc.undo" | "Undo" | "Restore the previous document snapshot" | &[] => false, sc::cmd_doc_undo;
     "doc.redo" | "Redo" | "Reapply an undone document snapshot" | &[] => false, sc::cmd_doc_redo;
     "doc.clear" | "Clear Document" | "Remove all objects from the active document" | &[] => true, sc::cmd_doc_clear;
-    "doc.demo_scene" | "Load Showcase Scene" | "Populate columns, jointed elements, NURBS vault, and annotations" | &[] => false, sc::cmd_doc_demo_scene;
+    "doc.demo_scene" | "Load Showcase Scene" | "Populate columns, jointed elements, NURBS vault, and annotations" | &[] => true, sc::cmd_doc_demo_scene;
 };
 
 pub fn find_command(id: &str) -> Option<&'static CommandSpec> {
@@ -63,15 +70,26 @@ pub fn find_command(id: &str) -> Option<&'static CommandSpec> {
 
 /// Prefix/substring completion for the interactive Command Dock.
 pub fn matching_commands(query: &str) -> Vec<&'static CommandSpec> {
-    let q = query.trim().to_ascii_lowercase();
+    let q = query
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if q.is_empty() {
         return COMMANDS.iter().take(8).collect();
     }
     let mut out: Vec<&'static CommandSpec> = COMMANDS
         .iter()
-        .filter(|c| c.id.contains(&q) || c.label.to_ascii_lowercase().contains(&q))
+        .filter(|c| {
+            c.id.contains(&q)
+                || c.label.to_ascii_lowercase().contains(&q)
+                || c.summary.to_ascii_lowercase().contains(&q)
+        })
         .collect();
-    out.sort_by_key(|c| (!c.id.starts_with(&q), c.id));
+    out.sort_by_key(|c| {
+        let short = c.id.split('.').nth(1).unwrap_or(c.id);
+        (!short.starts_with(&q) && !c.id.starts_with(&q), c.id)
+    });
     out
 }
 
@@ -92,7 +110,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 38);
+        assert_eq!(COMMANDS.len(), 45);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

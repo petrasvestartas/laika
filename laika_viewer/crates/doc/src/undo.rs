@@ -106,6 +106,7 @@ impl Document {
                     name,
                     kind,
                     layer,
+                    visible: geo.is_visible(),
                 });
             }
         }

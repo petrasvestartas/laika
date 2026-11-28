@@ -13,6 +13,10 @@ use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ThemeTokens};
 use serde::{Deserialize, Serialize};
 
+fn default_true() -> bool {
+    true
+}
+
 /// Metadata associating a monotonic `EntityId` with its `laika_rs::Session` GUID and `LayerId`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntityRecord {
@@ -21,6 +25,8 @@ pub struct EntityRecord {
     pub name: String,
     pub kind: String,
     pub layer: LayerId,
+    #[serde(default = "default_true")]
+    pub visible: bool,
 }
 
 /// Complete CAD document shared across desktop UI, web WASM, CLI, and MCP.
@@ -98,22 +104,18 @@ impl Document {
     pub fn layer(&self, id: LayerId) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
     }
-
     pub fn layer_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
         self.layers.iter_mut().find(|l| l.id == id)
     }
-
     pub fn record(&self, id: EntityId) -> Option<&EntityRecord> {
         self.records.iter().find(|r| r.id == id)
     }
-
     pub fn add_point(&mut self, mut pt: Point, name: &str) -> EntityId {
         pt.name = name.to_owned();
         let guid = pt.guid().to_owned();
         self.session.add_point(pt, None);
         self.register_object(guid, name, "Point")
     }
-
     pub fn add_line(&mut self, mut line: Line, name: &str) -> EntityId {
         line.name = name.to_owned();
         let guid = line.guid().to_owned();
@@ -203,6 +205,7 @@ impl Document {
             name: label,
             kind: kind.to_owned(),
             layer: self.active_layer,
+            visible: true,
         });
         self.bump_revision();
         id

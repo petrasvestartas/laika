@@ -87,7 +87,7 @@ pub fn pick_id_at(
         mapped_at_creation: false,
     });
 
-    let (bg, vbo, ibo, idx_cnt, sbo, str_cnt) = gpu.buffers_for_pick();
+    let (bg, [vbo, ibo, sbo], [idx_cnt, str_cnt]) = gpu.buffers_for_pick();
     let mut enc = rd.device.create_command_encoder(&Default::default());
     {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {

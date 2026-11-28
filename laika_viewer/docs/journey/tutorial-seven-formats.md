@@ -14,7 +14,7 @@ Every external byte buffer passes through `validate_bytes_len` (`<= 128 MiB`) an
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/` (every file `<= 177` lines):
+Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/` (every file `<= 181` lines):
 
 1. `crates/io/Cargo.toml`
 2. `crates/io/src/lib.rs`
@@ -47,10 +47,10 @@ pub use laika_viewer_io as io;
 
 ## Core code walkthrough
 
-### Versioned `.laika` project envelope (`crates/io/src/archive.rs:11:77`)
+### Versioned `.laika` project envelope (`crates/io/src/archive.rs:11:78`)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/archive.rs:11:77"
+--8<-- "laika_viewer/crates/io/src/archive.rs:11:78"
 ```
 
 `save_laika_archive` embeds `encode_session_pb(&mut doc.session)` as hex inside `LaikaArchive`, while `load_laika_archive` checks `format == "laika-viewer-project"` and `version == 1`, decodes and validates the `Session`, and restores each entity's authored name and `LayerId` by matching its persistent `Session` GUID.
@@ -109,9 +109,9 @@ pub use laika_viewer_io as io;
 
 ### Step 6 · `crates/io/src/archive.rs`
 
-- **What you're building:** Versioned `.laika` project archive (`save_laika_archive`, `load_laika_archive`) and `StageManifest` YAML parser.
+- **What you're building:** Versioned `.laika` project archive (`save_laika_archive`, `load_laika_archive`), `SceneManifest` (`parse_scene_manifest`), and `StageSlideSummary` (`parse_stage_deck_summary`) YAML parsers.
 - **Key invariant:** Hex-encoding `session_pb` inside UTF-8 JSON keeps `.laika` files human-inspectable in Git diffs while preserving bit-exact `BRep` and rational `NURBS` weights.
-- **Watch out for:** Reject odd-length or non-hex `session_pb_hex` strings cleanly in `from_hex` without `unwrap()`.
+- **Watch out for:** Reject odd-length or non-hex `session_pb_hex` strings cleanly in `decode_hex` without `unwrap()`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/archive.rs"

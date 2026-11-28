@@ -92,6 +92,11 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
 
+    if let Some(parent) = std::path::Path::new(out_path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     if out_path.ends_with(".ppm") {
         let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
         ppm.reserve((width as usize) * (height as usize) * 3);

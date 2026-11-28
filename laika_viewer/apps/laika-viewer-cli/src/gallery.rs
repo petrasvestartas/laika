@@ -106,15 +106,17 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
         4 => {
             for sx in [-360.0, 360.0] {
                 for sy in [-320.0, 320.0] {
-                    exec(&mut doc, &format!("solid.cylinder {sx},{sy},0 42 460"))?;
+                    exec(&mut doc, &format!("solid.cylinder {sx},{sy},0 46 460"))?;
                 }
             }
-            exec(&mut doc, "surface.revolve 0,0,0 145 310")?;
-            exec(&mut doc, "surface.wave 0,0,500 840 85")?;
+            exec(&mut doc, "solid.block_with_hole 0,0,0 380 380 48 95")?;
+            exec(&mut doc, "surface.revolve 0,0,48 135 280")?;
+            exec(&mut doc, "surface.wave 0,0,545 860 72")?;
             doc.selection.clear();
-            doc.display.style = DisplayStyle::Arctic;
+            exec(&mut doc, "arctic")?;
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
-            doc.camera.pitch_rad = 0.34;
+            doc.camera.pitch_rad = 0.40;
+            doc.camera.distance_m *= 1.06;
         }
         5 => {
             let warm = doc.create_layer("Assembly", Rgba8::rgb(212, 178, 138), None);

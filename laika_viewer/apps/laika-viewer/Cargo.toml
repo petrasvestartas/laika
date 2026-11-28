@@ -8,6 +8,11 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "laika-viewer"
+path = "src/main.rs"
+doc = false
+
 [dependencies]
 laika-viewer-model.workspace = true
 laika-viewer-doc.workspace = true

@@ -11,9 +11,9 @@ Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `
 `apps/laika-viewer-cli` drives the exact same `L0..L6` crates as `apps/laika-viewer` without linking `egui`, `eframe`, or `winit`:
 
 - **`exec` (`main.rs`):** Runs batch `--cmd` pipelines and writes `.laika`, `.obj`, and headless `1280×720` `.png` snapshots on any SSH server or CI runner.
-- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `38` command JSON Schemas.
+- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `45` command JSON Schemas.
 - **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `12` Wood-style technical diagrams (`explain-01..12.png`), and renders all `12` real `wgpu` viewport scenes (`t01..t12.png`).
-- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `94` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=12` (including a standalone zero-hook `trunk build` in `Stage 12`!).
+- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `96` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=12` (including a standalone zero-hook `trunk build` in `Stage 12`!).
 
 ![Native wgpu desktop binary, headless CLI subcommands, and automated 12-stage compiler verifier](../screenshots/tutorials/explain-11-cli.png)
 
@@ -63,7 +63,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 2 · `apps/laika-viewer-cli/src/main.rs`
 
-- **What you're building:** Subcommand router (`exec`, `mcp`, `schema`, `render-tutorials`, `verify-stages`).
+- **What you're building:** Subcommand router (`exec`, `render-pb`, `mcp`, `schema`, `render-tutorials`, `verify-stages`) with multi-format `--open` (`.laika`, `.pb`, `.json`, `.obj`, `.xyz`) and automatic output parent-directory creation.
 - **Key invariant:** `render-tutorials` defaults `out_dir` to `"docs/screenshots/tutorials"` when omitted so `laika-viewer-cli render-tutorials` works zero-config from `laika_viewer/`.
 - **Watch out for:** Flush `stdout` after every MCP JSON-RPC response line so stdio agent clients never deadlock on buffered pipes!
 
@@ -123,7 +123,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 8 · `apps/laika-viewer-cli/src/render_pb.rs`
 
-- **What you're building:** Headless `.pb` session renderer (`render-pb <out.png|out.ppm> <in.pb>`) supporting environment-driven view presets, orthographic framing, opacity/X-Ray passes, and PNG/PPM output for Wood documentation stills and assembly GIFs.
+- **What you're building:** Headless `.pb` session renderer (`render-pb <out.png|out.ppm> <in.pb>`) supporting environment-driven `VIEWER_VIEW` presets (`iso`, `top`, `bottom`, `front`, `back`, `left`, `right`, and perspective `eye`), opacity/X-Ray passes, and PNG/PPM output for Wood documentation stills and assembly GIFs.
 - **Key invariant:** Fits orthographic camera bounds using the output image's exact `width / height` aspect ratio before applying any optional `VIEWER_TARGET` override in millimetres.
 - **Watch out for:** Convert `VIEWER_TARGET` millimetres to SI metres (`/ 1_000.0`) when assigning `doc.camera.target_m`.
 

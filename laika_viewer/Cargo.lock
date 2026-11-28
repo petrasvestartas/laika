@@ -1469,7 +1469,6 @@ dependencies = [
  "laika-viewer-doc",
  "laika-viewer-engine",
  "laika-viewer-geometry",
- "laika-viewer-io",
  "laika-viewer-mesh",
  "laika-viewer-model",
  "laika-viewer-render",

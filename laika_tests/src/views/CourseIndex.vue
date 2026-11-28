@@ -8,16 +8,18 @@
       <a class="wood-btn main" :href="viewerHref">Viewer</a>
     </div>
     <p class="lead">
-      Build the Laika Viewer from scratch in Rust and WebGPU across {{ checkpointCount.toLocaleString('en-US') }} cumulative stages, from the L0 SI/millimetre foundation and analytic <code>laika_rs</code> NURBS &amp; BRep tessellation to WGPU 29 Reverse-Z passes, dotted engine commands, MCP JSON-RPC, native desktop, and browser WebAssembly. Install Rust <code>1.97.1</code>, the browser target and Trunk <code>0.21.14</code>, then follow the {{ tutorials.length }} tutorials step by step:
+      Build the Laika Viewer from scratch in Rust and WebGPU across {{ checkpointCount.toLocaleString('en-US') }} cumulative stages, from the L0 SI/millimetre foundation and analytic <code>laika_rs</code> NURBS &amp; BRep tessellation to the finite McNeel Rhino3D <code>CPlane</code> grid, GTAO &amp; ground-contact <code>arctic</code> shadows, dotted engine commands, MCP JSON-RPC, native desktop, and browser WebAssembly. Install stable Rust (<code>&gt;= 1.88</code>), the browser target and Trunk <code>0.21.14</code>, clone sibling <code>laika_rs</code>, then follow the {{ tutorials.length }} tutorials step by step:
     </p>
-    <pre class="setup-code"><code>rustup toolchain install 1.97.1 --component rustfmt clippy
-rustup target add --toolchain 1.97.1 wasm32-unknown-unknown
-cargo +1.97.1 install trunk --version 0.21.14 --locked
-git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
-mkdir my_viewer &amp;&amp; cd my_viewer</code></pre>
+    <div class="setup-box">
+      <div class="setup-bar">
+        <span class="setup-label">Bootstrap workspace · 6 lines</span>
+        <button type="button" class="copy-setup" @click="copySetup">{{ copied ? 'Copied' : 'Copy' }}</button>
+      </div>
+      <pre class="setup-code"><code>{{ setupText }}</code></pre>
+    </div>
 
     <ol class="tutorial-list">
-      <li v-for="t in tutorials" :key="t.id" class="tutorial-item">
+      <li v-for="(t, idx) in tutorials" :key="t.id" class="tutorial-item">
         <div class="tutorial-card">
           <div class="tutorial-body">
             <router-link :to="'/course/' + t.slug" class="tutorial-link">
@@ -46,7 +48,7 @@ mkdir my_viewer &amp;&amp; cd my_viewer</code></pre>
             class="tutorial-thumb-link"
             tabindex="-1"
             aria-hidden="true">
-            <img :src="t.heroImg" alt="" loading="lazy" decoding="async" class="tutorial-thumb" />
+            <img :src="t.heroImg" alt="" :loading="idx < 4 ? 'eager' : 'lazy'" decoding="async" class="tutorial-thumb" />
           </router-link>
         </div>
       </li>
@@ -55,8 +57,23 @@ mkdir my_viewer &amp;&amp; cd my_viewer</code></pre>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { checkpointCount, tutorials } from 'virtual:course';
+
+const setupText = `rustup toolchain install stable --component rustfmt clippy
+rustup target add wasm32-unknown-unknown
+cargo install trunk --version 0.21.14 --locked
+mkdir -p laika-course && cd laika-course
+git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
+mkdir -p laika_viewer/src && cd laika_viewer`;
+
+const copied = ref(false);
+const copySetup = () => {
+  navigator.clipboard?.writeText(setupText).then(() => {
+    copied.value = true;
+    setTimeout(() => (copied.value = false), 1200);
+  });
+};
 
 const totalFiles = computed(() =>
   tutorials.reduce((sum, t) => sum + (t.fileCount || 0), 0),
@@ -135,11 +152,47 @@ h1 {
   padding: 0.08em 0.3em;
 }
 
-.setup-code {
+.setup-box {
   margin: 0 0 2.2rem;
-  padding: 16px 20px;
   border: 1px solid var(--rule);
   background: var(--code-bg);
+}
+
+.setup-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 0.75rem;
+  background: #ffffff;
+  border-bottom: 1px solid var(--rule);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.setup-label {
+  font-family: var(--mono);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.copy-setup {
+  padding: 0.12rem 0.5rem;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: #ffffff;
+  border: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+.copy-setup:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.setup-code {
+  margin: 0;
+  padding: 14px 20px;
   overflow-x: auto;
   font-size: 13px;
   line-height: 1.55;

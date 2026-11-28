@@ -140,6 +140,9 @@ pub fn cmd_surface_extrude(doc: &mut Document, args: &Value) -> Result<CommandOu
         return Err(Error::invalid("radius must be positive"));
     }
     let dir = req_vec3(args, "direction")?;
+    if (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt() <= 1.0e-9 {
+        return Err(Error::invalid("extrusion `direction` cannot be zero"));
+    }
     let profile = Primitives::circle(0.0, 0.0, 0.0, r);
     let srf = Primitives::create_extrusion(&profile, &Vector::new(dir[0], dir[1], dir[2]));
     let id = doc.add_nurbs_surface(srf, "ExtrudedSurface")?;

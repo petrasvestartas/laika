@@ -61,9 +61,12 @@ impl LaikaWorkbench {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let (fit, del, undo, redo, sel_all) = ui.input(|i| {
+        let (fit, arctic, hide, show, del, undo, redo, sel_all) = ui.input(|i| {
             (
                 i.key_pressed(Key::F),
+                !i.modifiers.command && i.key_pressed(Key::G),
+                !i.modifiers.command && i.key_pressed(Key::H),
+                !i.modifiers.command && i.key_pressed(Key::S),
                 i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
                 i.modifiers.command && i.key_pressed(Key::Z) && !i.modifiers.shift,
                 (i.modifiers.command && i.key_pressed(Key::Y))
@@ -73,6 +76,12 @@ impl LaikaWorkbench {
         });
         if fit {
             self.invoke("view.fit", json!({}));
+        } else if arctic {
+            self.invoke("view.arctic", json!({}));
+        } else if hide {
+            self.invoke("select.hide", json!({}));
+        } else if show {
+            self.invoke("select.show", json!({}));
         } else if del {
             self.invoke("transform.delete", json!({}));
         } else if undo {

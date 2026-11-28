@@ -5,6 +5,8 @@ struct FrameUniform {
     viewport_px: vec4<f32>,
     section_plane: vec4<f32>,
     cplane_origin: vec4<f32>,
+    cplane_x: vec4<f32>,
+    cplane_y: vec4<f32>,
 };
 
 struct InstanceRow {
@@ -174,6 +176,8 @@ fn vs_main(s: SegIn) -> VsOut {
         col = vec4<f32>(0.84, 0.48, 0.06, 1.0);
     } else if ((inst.flags & 2u) != 0u) {
         col = vec4<f32>(0.08, 0.54, 0.72, 1.0);
+    } else if (abs(style - 3.0) < 0.25 && s.facing_oct != NO_FACING) {
+        col = vec4<f32>(col.rgb, col.a * 0.46);
     }
     out.clip_pos = clip;
     out.world_rel = world_p;

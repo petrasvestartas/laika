@@ -8,9 +8,11 @@ use crate::packet::{GizmoDrawState, ScenePacket};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pick::map_buffer_sync;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::pipelines::DEPTH_FORMAT;
+use crate::pipelines::{DEPTH_FORMAT, begin_cad_pass};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::scene_gpu::SceneGpu;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ssao::SsaoPass;
 #[cfg(not(target_arch = "wasm32"))]
 use laika_viewer_geometry::{CPlane, OrbitCamera};
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,38 +24,52 @@ use laika_viewer_model::{Error, Result};
 #[allow(clippy::too_many_arguments)]
 pub fn render_scene_rgba8(
     rd: &RenderDevice,
-    packet: &ScenePacket,
-    camera: &OrbitCamera,
-    cplane: &CPlane,
+    pkt: &ScenePacket,
+    cam: &OrbitCamera,
+    cp: &CPlane,
+    w: u32,
+    h: u32,
+    bg: Rgba8,
+    style: DisplayStyle,
+    opacity: f32,
+    sec: Option<[f64; 4]>,
+    gizmo: Option<&GizmoDrawState>,
+    grid: bool,
+) -> Result<Vec<u8>> {
+    let ao = style == DisplayStyle::Arctic;
+    render_scene_rgba8_ao(
+        rd, pkt, cam, cp, w, h, bg, style, opacity, sec, gizmo, grid, ao,
+    )
+}
+
+/// Render a `ScenePacket` offscreen with explicit control over GTAO + ground contact shadows.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
+pub fn render_scene_rgba8_ao(
+    rd: &RenderDevice,
+    pkt: &ScenePacket,
+    cam: &OrbitCamera,
+    cp: &CPlane,
     width: u32,
     height: u32,
     bg: Rgba8,
     style: DisplayStyle,
     opacity: f32,
-    section_world: Option<[f64; 4]>,
+    sec: Option<[f64; 4]>,
     gizmo: Option<&GizmoDrawState>,
     show_grid: bool,
+    enable_ao: bool,
 ) -> Result<Vec<u8>> {
     let (w, h) = (width.clamp(1, 4_096), height.clamp(1, 4_096));
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut gpu = SceneGpu::new(rd, format);
-    gpu.upload(rd, packet, camera.target_mm());
-    gpu.prepare_frame(
-        rd,
-        camera,
-        cplane,
-        w,
-        h,
-        style,
-        opacity,
-        section_world,
-        gizmo,
-    );
+    let fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let mut gpu = SceneGpu::new(rd, fmt);
+    gpu.upload(rd, pkt, cam.target_mm());
+    gpu.prepare_frame(rd, cam, cp, w, h, style, opacity, sec, gizmo);
 
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
-    let color_tex = create_tex_2d(&rd.device, "offscreen-rgba8", w, h, format, usage);
+    let color_tex = create_tex_2d(&rd.device, "offscreen-rgba8", w, h, fmt, usage);
     let depth_tex = create_depth_texture(&rd.device, w, h);
-    let (color_view, depth_view) = (
+    let (color_v, depth_v) = (
         color_tex.create_view(&Default::default()),
         depth_tex.create_view(&Default::default()),
     );
@@ -66,39 +82,40 @@ pub fn render_scene_rgba8(
         mapped_at_creation: false,
     });
 
-    let bg_f = bg.to_f32_array();
+    let bg_f = if style == DisplayStyle::Arctic {
+        [0.949, 0.949, 0.941, 1.0]
+    } else {
+        bg.to_f32_array()
+    };
     let clear = wgpu::Color {
         r: f64::from(bg_f[0]),
         g: f64::from(bg_f[1]),
         b: f64::from(bg_f[2]),
         a: 1.0,
     };
+    let mut ssao = enable_ao.then(|| SsaoPass::new(rd, fmt));
     let mut enc = rd.device.create_command_encoder(&Default::default());
     {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("offscreen-cad-pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &color_view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        gpu.draw_into_pass(&mut pass, style, show_grid);
+        let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, Some(clear));
+        gpu.draw_base_pass(&mut pass, style, opacity, show_grid);
+    }
+    if let Some(ao) = &mut ssao {
+        let anc = gpu.rebase.anchor_mm;
+        ao.encode(
+            rd,
+            &mut enc,
+            &depth_v,
+            &color_v,
+            cam,
+            cp,
+            anc,
+            [w, h],
+            style,
+        );
+    }
+    {
+        let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, None);
+        gpu.draw_overlay_pass(&mut pass, style);
     }
     enc.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
@@ -136,14 +153,11 @@ pub fn render_scene_rgba8(
 
 /// Encode `RGBA8` pixels into PNG bytes in memory.
 pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
-    if rgba.len()
-        != (width as usize)
-            .saturating_mul(height as usize)
-            .saturating_mul(4)
-    {
-        return Err(Error::invalid(
-            "RGBA8 buffer length does not match width*height*4",
-        ));
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    if rgba.len() != expected {
+        return Err(Error::invalid("RGBA8 buffer length mismatch"));
     }
     let mut out = Vec::new();
     {
@@ -162,14 +176,8 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> 
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn create_depth_texture(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
-    create_tex_2d(
-        dev,
-        "depth32f",
-        w,
-        h,
-        DEPTH_FORMAT,
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-    )
+    let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    create_tex_2d(dev, "depth32f", w, h, DEPTH_FORMAT, u)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -208,19 +216,13 @@ mod tests {
     use std::rc::Rc;
 
     #[test]
-    fn offscreen_render_and_cropped_rg32uint_pick_identify_brep_and_write_png() {
+    fn offscreen_render_arctic_shadows_and_cropped_rg32uint_pick_verify_png() {
         let Ok(rd) = RenderDevice::open_headless() else {
             return;
         };
         let brep = Geometry::BRep(Rc::new(BRep::create_box(220.0, 220.0, 220.0)));
-        let b = extract_geometry(
-            &brep,
-            0,
-            [0.84, 0.72, 0.56, 1.0],
-            [0.12; 4],
-            ExtractLimits::default(),
-        )
-        .unwrap();
+        let lim = ExtractLimits::default();
+        let b = extract_geometry(&brep, 0, [0.84, 0.72, 0.56, 1.0], [0.12; 4], lim).unwrap();
         let row = InstanceRow {
             entity_slot: EntityId(7).to_pick_slot(),
             ..InstanceRow::default()
@@ -232,48 +234,31 @@ mod tests {
             strokes: b.strokes,
             markers: b.markers,
             instances: vec![row],
-            world_translations_mm: vec![[0.0; 3]],
+            world_translations_mm: vec![[0.0, 0.0, 110.0]],
         };
-        let (mut cam, cplane, s) = (
-            OrbitCamera::default(),
-            CPlane::world_xy(),
-            DisplayStyle::ShadedEdges,
-        );
-        cam.fit_bounds(&b.local_bounds, 640.0 / 360.0).unwrap();
+        let (mut cam, cp) = (OrbitCamera::default(), CPlane::world_xy());
+        cam.target_m = [0.0, 0.0, 0.11];
+        cam.distance_m = 0.75;
+        let bg = ThemeTokens::wood_light().viewport_bg;
+        let st = DisplayStyle::Arctic;
         let rgba = render_scene_rgba8(
-            &rd,
-            &pkt,
-            &cam,
-            &cplane,
-            640,
-            360,
-            ThemeTokens::wood_light().viewport_bg,
-            s,
-            1.0,
-            None,
-            None,
-            true,
+            &rd, &pkt, &cam, &cp, 640, 360, bg, st, 1.0, None, None, false,
         )
         .unwrap();
+        // Floor pixel directly beneath the box must be darkened by Arctic contact shadow!
+        assert!(rgba[(295 * 640 + 320) * 4] + 10 < rgba[(12 * 640 + 12) * 4]);
         let out = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
         std::fs::create_dir_all(&out).unwrap();
-        std::fs::write(
-            out.join("tutorial-05-pick.png"),
-            encode_rgba_png(640, 360, &rgba).unwrap(),
-        )
-        .unwrap();
+        let png = encode_rgba_png(640, 360, &rgba).unwrap();
+        std::fs::write(out.join("tutorial-05-pick.png"), png).unwrap();
 
         let mut gpu = SceneGpu::new(&rd, wgpu::TextureFormat::Rgba8Unorm);
         gpu.upload(&rd, &pkt, cam.target_mm());
-        gpu.prepare_frame(&rd, &cam, &cplane, 640, 360, s, 1.0, None, None);
-        assert_eq!(
-            pick_id_at(&rd, &gpu, 640, 360, 320, 180)
-                .unwrap()
-                .map(|h| h.entity),
-            Some(EntityId(7))
-        );
+        gpu.prepare_frame(&rd, &cam, &cp, 640, 360, st, 1.0, None, None);
+        let hit = pick_id_at(&rd, &gpu, 640, 360, 320, 180).unwrap();
+        assert_eq!(hit.map(|h| h.entity), Some(EntityId(7)));
         assert_eq!(pick_id_at(&rd, &gpu, 640, 360, 8, 8).unwrap(), None);
     }
 }

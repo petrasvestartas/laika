@@ -126,6 +126,7 @@ fn materialize_stage(
                 "packet.rs",
                 "pipelines.rs",
                 "shaders.rs",
+                "ssao.rs",
                 "scene_gpu.rs",
             ] {
                 copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
@@ -136,13 +137,14 @@ fn materialize_stage(
                 "point.wgsl",
                 "grid.wgsl",
                 "gizmo.wgsl",
+                "ssao.wgsl",
             ] {
                 copy_file(
                     root.join("crates/render/src/shaders").join(f),
                     r_dir.join("shaders").join(f),
                 )?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;
@@ -190,7 +192,7 @@ fn materialize_stage(
         .and_then(|s| s.split("[package]").next())
         .ok_or("bad Cargo.toml")?;
     let manifest = format!(
-        "[workspace]\nresolver = \"3\"\nmembers = [\n    \".\",\n{members}\n]\ndefault-members = [\".\"]\n\n[workspace.package]{ws_body}[package]\nname = \"laika_viewer\"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\nrepository.workspace = true\n\n[lints]\nworkspace = true\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\ngetrandom.workspace = true\n{dep_lines}\n"
+        "[workspace]\nresolver = \"3\"\nmembers = [\n    \".\",\n{members}\n]\ndefault-members = [\".\"]\n\n[workspace.package]{ws_body}[package]\nname = \"laika_viewer\"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\nrepository.workspace = true\n\n[lints]\nworkspace = true\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\ngetrandom.workspace = true\n{dep_lines}\n\n[profile.dev.package.\"*\"]\nopt-level = 2\n\n[profile.release]\nlto = \"thin\"\ncodegen-units = 1\n"
     );
     std::fs::write(dir.join("Cargo.toml"), manifest).map_err(|e| e.to_string())?;
     let lib_src = format!(
@@ -213,6 +215,7 @@ fn verify_standalone_trunk_if_installed(
     let st = Command::new("trunk")
         .current_dir(stage_dir)
         .env("CARGO_TARGET_DIR", shared_target)
+        .env("CARGO_INCREMENTAL", "0")
         .arg("build")
         .status()
         .map_err(|e| e.to_string())?;
@@ -253,6 +256,7 @@ fn run_cargo(cwd: &Path, shared_target: &Path, args: &[&str]) -> Result<(), Stri
     let st = Command::new("cargo")
         .current_dir(cwd)
         .env("CARGO_TARGET_DIR", shared_target)
+        .env("CARGO_INCREMENTAL", "0")
         .args(args)
         .status()
         .map_err(|e| e.to_string())?;

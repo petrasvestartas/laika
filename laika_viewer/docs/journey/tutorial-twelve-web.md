@@ -14,7 +14,7 @@ In `src/lib.rs`, `#[wasm_bindgen(start)] pub fn run_web()` starts automatically 
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md). Owns the **6 root files** completing `100%` workspace closure (`94` total files across Stages `01..=12`, every file `<= 280` lines):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md). Owns the **6 root files** completing `100%` workspace closure (`96` total files across Stages `01..=12`, every file `<= 280` lines):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
@@ -113,9 +113,9 @@ Serve `dist/` (`trunk serve --port 8770`) and open Google Chrome with WebGPU ena
 
 ## Predict and try
 
-Open `http://127.0.0.1:8770/?style=arctic&ortho=1&cmd=solid.block_with_hole+0,0,920+220+220+60+65` in Chrome WebGPU and predict the DOM attributes on `#canvas` once `start_on_canvas` finishes:
+Open `http://127.0.0.1:8770/?cmd=arctic&ortho=1&cmd=solid.block_with_hole+0,0,920+220+220+60+65` in Chrome WebGPU and predict the DOM attributes on `#canvas` once `start_on_canvas` finishes:
 
-- `apply_url_params` switches `DisplayStyle` to `Arctic`, enables scale-matched `Orthographic` projection, and executes `solid.block_with_hole` above the vault canopy.
+- `apply_url_params` executes `arctic` (toggling GTAO + ground contact shadows ON over the finite Rhino3D `CPlane` grid), enables scale-matched `Orthographic` projection, and places `solid.block_with_hole` above the vault canopy.
 - Inspect `#canvas` in Chrome DevTools Elements: `data-laika-ready="1"` and `data-laika-objects="11"` (`10` showcase pavilion objects + `1` perforated BRep block)!
 
 ## Question and answer
@@ -129,4 +129,4 @@ Open `http://127.0.0.1:8770/?style=arctic&ortho=1&cmd=solid.block_with_hole+0,0,
 
 ## Validation
 
-Verified end-to-end via `laika-viewer-cli verify-stages` (`<= 280`-line retypeability cap, `100%` `--8<--` ownership across `94` files, monotonic stage manifests, and `12/12` stages passing `clippy -- -D warnings`, `cargo test`, `wasm32-unknown-unknown`, and standalone `trunk build`), `trunk build --release`, Vite documentation build in `laika_tests`, and headless Google Chrome Vulkan WebGPU execution (`#canvas[data-laika-ready="1"]`).
+Verified end-to-end via `laika-viewer-cli verify-stages` (`<= 280`-line retypeability cap, `100%` `--8<--` ownership across `96` files, monotonic stage manifests, and `12/12` stages passing `clippy -- -D warnings`, `cargo test`, `wasm32-unknown-unknown`, and standalone `trunk build`), `trunk build --release`, Vite documentation build in `laika_tests`, and headless Google Chrome Vulkan WebGPU execution (`#canvas[data-laika-ready="1"]`).

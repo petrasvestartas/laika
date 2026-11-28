@@ -2,18 +2,21 @@
 //! `egui::TextureId`, handling orbit, pan, cursor-pinned zoom, click picking, and
 //! 13-handle Gumball axis drags identically on desktop and browser WebGPU.
 
-use crate::picking::{alloc_targets, compute_selection_gizmo, pointer_ray, ray_pick_entity};
+use crate::picking::{alloc_targets, compute_selection_gizmo, pointer_ray, ray_pick_packet};
 use crate::state::UiState;
 use eframe::egui::{self, PointerButton, Sense};
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
-use laika_viewer_render::{GizmoDrawState, RenderDevice, SceneGpu, ScenePacket};
+use laika_viewer_render::{
+    DisplayStyle, GizmoDrawState, RenderDevice, SceneGpu, ScenePacket, SsaoPass, begin_cad_pass,
+};
 
 /// Live GPU target and pointer-drag state for the central 3D viewport.
 pub struct ViewportTarget {
     rd: RenderDevice,
     scene_gpu: SceneGpu,
+    ssao: SsaoPass,
     color_tex: wgpu::Texture,
     depth_tex: wgpu::Texture,
     texture_id: egui::TextureId,
@@ -27,7 +30,9 @@ pub struct ViewportTarget {
 impl ViewportTarget {
     pub fn new(render_state: &RenderState) -> Self {
         let rd = RenderDevice::from_parts(render_state.device.clone(), render_state.queue.clone());
-        let scene_gpu = SceneGpu::new(&rd, wgpu::TextureFormat::Rgba8Unorm);
+        let fmt = wgpu::TextureFormat::Rgba8Unorm;
+        let scene_gpu = SceneGpu::new(&rd, fmt);
+        let ssao = SsaoPass::new(&rd, fmt);
         let (color_tex, color_view, depth_tex) = alloc_targets(&rd.device, 64, 64);
         let texture_id = render_state.renderer.write().register_native_texture(
             &rd.device,
@@ -37,6 +42,7 @@ impl ViewportTarget {
         Self {
             rd,
             scene_gpu,
+            ssao,
             color_tex,
             depth_tex,
             texture_id,
@@ -77,7 +83,13 @@ impl ViewportTarget {
         }
 
         let (rect, response) = ui.allocate_exact_size(avail, Sense::click_and_drag());
-        let active_gizmo = compute_selection_gizmo(doc, state.show_gizmo);
+        if doc.revision != self.cached_revision
+            && let Ok((pkt, _, _)) = doc.build_scene_packet()
+        {
+            self.cached_packet = pkt;
+            self.cached_revision = doc.revision;
+        }
+        let mut active_gizmo = compute_selection_gizmo(doc, state.show_gizmo);
         self.handle_input(ui, &rect, &response, doc, state, active_gizmo.as_ref());
 
         if doc.revision != self.cached_revision
@@ -85,6 +97,7 @@ impl ViewportTarget {
         {
             self.cached_packet = pkt;
             self.cached_revision = doc.revision;
+            active_gizmo = compute_selection_gizmo(doc, state.show_gizmo);
         }
         self.scene_gpu
             .upload(&self.rd, &self.cached_packet, doc.camera.target_mm());
@@ -107,7 +120,11 @@ impl ViewportTarget {
 
         let color_view = self.color_tex.create_view(&Default::default());
         let depth_view = self.depth_tex.create_view(&Default::default());
-        let bg = doc.theme.viewport_bg.to_f32_array();
+        let bg = if doc.display.style == DisplayStyle::Arctic {
+            [0.949, 0.949, 0.941, 1.0]
+        } else {
+            doc.theme.viewport_bg.to_f32_array()
+        };
         let clear = wgpu::Color {
             r: f64::from(bg[0]),
             g: f64::from(bg[1]),
@@ -116,31 +133,31 @@ impl ViewportTarget {
         };
         let mut enc = self.rd.device.create_command_encoder(&Default::default());
         {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("laika-ui-viewport"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &color_view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = begin_cad_pass(&mut enc, &color_view, &depth_view, Some(clear));
+            self.scene_gpu.draw_base_pass(
+                &mut pass,
+                doc.display.style,
+                doc.display.opacity,
+                doc.display.show_grid,
+            );
+        }
+        if doc.display.uses_ao() {
+            self.ssao.encode(
+                &self.rd,
+                &mut enc,
+                &depth_view,
+                &color_view,
+                &doc.camera,
+                &doc.cplane,
+                self.scene_gpu.rebase.anchor_mm,
+                [pw, ph],
+                doc.display.style,
+            );
+        }
+        {
+            let mut pass = begin_cad_pass(&mut enc, &color_view, &depth_view, None);
             self.scene_gpu
-                .draw_into_pass(&mut pass, doc.display.style, doc.display.show_grid);
+                .draw_overlay_pass(&mut pass, doc.display.style);
         }
         self.rd.queue.submit(Some(enc.finish()));
         state.frames_rendered = state.frames_rendered.saturating_add(1);
@@ -238,7 +255,11 @@ impl ViewportTarget {
             && let Some(pos) = response.interact_pointer_pos()
         {
             let ray = pointer_ray(doc, rect, pos, vw, vh, aspect);
-            match (ray_pick_entity(doc, ray.0, ray.1), mods.shift) {
+            let tol_mm = ((2.0 * doc.camera.ortho_half_height_mm()) / vh) * 9.0;
+            match (
+                ray_pick_packet(doc, &self.cached_packet, ray.0, ray.1, tol_mm),
+                mods.shift,
+            ) {
                 (Some(id), true) => doc.selection.toggle(id),
                 (Some(id), false) => doc.selection.select_single(id, None),
                 (None, false) => doc.selection.clear(),

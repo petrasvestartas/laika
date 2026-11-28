@@ -35,16 +35,13 @@ impl LaikaWorkbench {
                     self.invoke("view.standard", json!({ "preset": preset }));
                 }
             }
-            let proj_lbl = if self.doc.camera.orthographic {
-                "Ortho"
-            } else {
-                "Persp"
-            };
-            if ui.button(proj_lbl).clicked() {
-                self.invoke(
-                    "view.projection",
-                    json!({ "orthographic": !self.doc.camera.orthographic }),
-                );
+            for (lbl, is_ortho) in [("Persp", false), ("Ortho", true)] {
+                if ui
+                    .selectable_label(self.doc.camera.orthographic == is_ortho, lbl)
+                    .clicked()
+                {
+                    self.invoke("view.projection", json!({ "orthographic": is_ortho }));
+                }
             }
             ui.separator();
             for (lbl, style, name) in [
@@ -67,6 +64,12 @@ impl LaikaWorkbench {
                     "view.section_plane",
                     json!({ "enabled": !sec_on, "z_mm": 360.0 }),
                 );
+            }
+            if ui
+                .selectable_label(self.doc.display.shadows, "Shadows")
+                .clicked()
+            {
+                self.invoke("view.shadows", json!({}));
             }
             ui.separator();
             ui.checkbox(&mut self.ui_state.show_layers_panel, "Layers");
@@ -126,11 +129,23 @@ impl LaikaWorkbench {
                     json!({ "dx": 180.0, "dy": 180.0, "dz": 320.0 }),
                 );
             }
+            if ui.button("+ Perf Block").clicked() {
+                self.invoke(
+                    "solid.block_with_hole",
+                    json!({ "dx": 240.0, "dy": 240.0, "dz": 80.0, "hole_radius": 65.0 }),
+                );
+            }
             if ui.button("+ Cylinder").clicked() {
                 self.invoke("solid.cylinder", json!({ "radius": 80.0, "height": 340.0 }));
             }
             if ui.button("+ Sphere").clicked() {
                 self.invoke("solid.sphere", json!({ "radius": 120.0 }));
+            }
+            if ui.button("+ Wave NURBS").clicked() {
+                self.invoke(
+                    "surface.wave",
+                    json!({ "origin": [0.0, 0.0, 260.0], "size": 460.0, "amplitude": 50.0 }),
+                );
             }
             if ui.button("+ Element").clicked() {
                 self.invoke(
@@ -163,6 +178,15 @@ impl LaikaWorkbench {
             if ui.button("Volume").clicked() {
                 self.invoke("measure.volume", json!({}));
             }
+            if ui.button("BBox").clicked() {
+                self.invoke("measure.bounding_box", json!({}));
+            }
+            if ui.button("Hide").clicked() {
+                self.invoke("select.hide", json!({}));
+            }
+            if ui.button("Show").clicked() {
+                self.invoke("select.show", json!({}));
+            }
             if ui.button("Delete").clicked() {
                 self.invoke("transform.delete", json!({}));
             }
@@ -170,8 +194,11 @@ impl LaikaWorkbench {
         ui.separator();
         ui.label(RichText::new("CPlane & SI Camera").strong());
         ui.horizontal(|ui| {
-            for cp in ["xy", "xz", "yz"] {
-                if ui.button(cp.to_uppercase()).clicked() {
+            for (cp, full) in [("xy", "WorldXY"), ("xz", "WorldXZ"), ("yz", "WorldYZ")] {
+                if ui
+                    .selectable_label(self.doc.cplane.name == full, cp.to_uppercase())
+                    .clicked()
+                {
                     self.invoke("view.cplane", json!({ "plane": cp }));
                 }
             }
@@ -191,7 +218,9 @@ impl LaikaWorkbench {
             ui.label(RichText::new("Command >").strong());
             let edit = egui::TextEdit::singleline(&mut self.ui_state.command_input)
                 .desired_width(420.0)
-                .hint_text("solid.box 120 240 600 | view.display_mode arctic | measure.volume");
+                .hint_text(
+                    "arctic | shadows | box 120 240 600 | opacity 0.5 | bbox | measure.volume",
+                );
             let resp = ui.add(edit);
             if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                 run_now = true;

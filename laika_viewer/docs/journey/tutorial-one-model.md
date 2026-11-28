@@ -85,6 +85,13 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 getrandom.workspace = true
 laika-viewer-model.workspace = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
 ```
 
 ```rust

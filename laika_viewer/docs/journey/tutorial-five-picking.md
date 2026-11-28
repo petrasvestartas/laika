@@ -14,7 +14,7 @@ Reading back a full `4K` ID texture on hover would stall PCIe/UMA bandwidth. Ins
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). Completes `crates/render/` with **7 files** (every file `<= 279` lines):
+Requires [Tutorial 4](tutorial-four-render.md). Completes `crates/render/` with **7 files** (every file `<= 280` lines):
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/snapshot.rs`
@@ -30,10 +30,10 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 
 ## Core code walkthrough
 
-### `Rg32Uint` solid + curve pick shader with section parity (`crates/render/src/shaders/pick.wgsl:39:122`)
+### `Rg32Uint` solid + curve pick shader with section parity (`crates/render/src/shaders/pick.wgsl:41:124`)
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:39:122"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:41:124"
 ```
 
 `vs_mesh` writes `(inst.entity_slot, 0u)` for solid faces while `vs_stroke` inflates thin curves to at least `4 px` half-width (`max(s.width_px, 4.0)`) so `1.4 px` NURBS curves remain effortless to click. `fs_pick` applies the exact same section-plane `discard` as `mesh.wgsl`, ensuring sliced-away geometry never intercepts clicks!

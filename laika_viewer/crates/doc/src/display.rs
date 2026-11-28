@@ -10,6 +10,15 @@ pub struct DisplaySettings {
     pub opacity: f32,
     pub show_grid: bool,
     pub section_plane: Option<[f64; 4]>,
+    #[serde(default)]
+    pub shadows: bool,
+}
+
+impl DisplaySettings {
+    /// Whether screen-space GTAO and ground contact shadows are active.
+    pub const fn uses_ao(&self) -> bool {
+        matches!(self.style, DisplayStyle::Arctic) || self.shadows
+    }
 }
 
 impl Default for DisplaySettings {
@@ -19,6 +28,7 @@ impl Default for DisplaySettings {
             opacity: 1.0,
             show_grid: true,
             section_plane: None,
+            shadows: false,
         }
     }
 }

@@ -14,7 +14,7 @@ Build the `L6` `laika-viewer-ui-egui` crate (`state`, `theme`, `picking`, `viewp
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **10 files** across `crates/ui-egui/` and `apps/laika-viewer/` (every file `<= 250` lines):
+Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **10 files** across `crates/ui-egui/` and `apps/laika-viewer/` (every file `<= 280` lines):
 
 1. `crates/ui-egui/Cargo.toml`
 2. `crates/ui-egui/src/lib.rs`
@@ -53,10 +53,10 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### Offscreen Reverse-Z texture target registered in `egui_wgpu` (`crates/ui-egui/src/viewport.rs:28:151`)
+### Offscreen Reverse-Z + `SsaoPass` target registered in `egui_wgpu` (`crates/ui-egui/src/viewport.rs:31:168`)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:28:151"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:31:168"
 ```
 
 Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `ViewportTarget::draw` reallocates `color_tex` (`Rgba8Unorm`) and `depth_tex` (`Depth32Float`) and updates `self.texture_id` in place via `update_egui_texture_from_wgpu_texture`, allowing `egui` tooltips, resize splitters, and popups to composite cleanly over the 3D CAD pass on both native desktop and WebAssembly.
@@ -113,9 +113,9 @@ Notice how `desktop::run()` contains zero custom UI or shader code—it construc
 
 ### Step 5 · `crates/ui-egui/src/picking.rs`
 
-- **What you're building:** `pointer_ray`, `compute_selection_gizmo`, cross-platform slab `ray_pick_entity` (`intersect_ray_aabb`), and `(Rgba8Unorm, Depth32Float)` target allocation (`alloc_targets`).
-- **Key invariant:** `ray_pick_entity` skips hidden layers (`!doc.is_layer_visible(rec.layer)`) and picks the closest world `AABB` hit along the unprojected cursor ray on both desktop and WebAssembly.
-- **Watch out for:** Pad `AABB` bounds by `±4 mm` in `intersect_ray_aabb` so planar curves and thin sheets remain easy to click.
+- **What you're building:** `pointer_ray`, `compute_selection_gizmo`, exact Möller–Trumbore `ScenePacket` triangle/curve/point picker (`ray_pick_packet`), and `(Rgba8Unorm, Depth32Float)` target allocation (`alloc_targets`).
+- **Key invariant:** `ray_pick_packet` skips hidden layers (`FLAG_HIDDEN`), tests exact world triangles and segments rather than coarse AABBs (so clicking through the cylindrical bore of `BRep::create_block_with_hole` passes cleanly through!), and enforces `section_plane` half-space parity on both desktop and WebAssembly.
+- **Watch out for:** Scale `tol_mm` proportionally to `camera.ortho_half_height_mm() / viewport_height_px` (`9 px` screen tolerance) so thin NURBS curves remain effortless to click at any zoom scale.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/picking.rs"
@@ -133,9 +133,9 @@ Notice how `desktop::run()` contains zero custom UI or shader code—it construc
 
 ### Step 7 · `crates/ui-egui/src/panels.rs`
 
-- **What you're building:** `top_toolbar`, `left_layers_panel`, `right_inspector_panel`, and `bottom_command_dock` (with live `matching_commands` autocomplete pills).
-- **Key invariant:** Every UI button (`Demo Scene`, `Arctic`, `Section Cut`, `+ Box`, `Move +100Z`, `Volume`) invokes `self.invoke("<area>.<thing>", json!(...))`—zero duplicated CAD logic in widgets!
-- **Watch out for:** Keep foco inside the Command Dock `TextEdit` (`resp.request_focus()`) when pressing `Enter` so users can type rapid command sequences hands-free.
+- **What you're building:** `top_toolbar` (with highlighted `Persp`/`Ortho` and display-mode toggles), `left_layers_panel`, `right_inspector_panel` (`+ Box`, `+ Perf Block`, `+ Cylinder`, `+ Sphere`, `+ Wave NURBS`, `+ Element`, and highlighted `XY`/`XZ`/`YZ` `CPlane` toggles), and `bottom_command_dock` (with live `matching_commands` autocomplete pills).
+- **Key invariant:** Every UI button (`Demo Scene`, `Arctic`, `Section Cut`, `+ Perf Block`, `+ Wave NURBS`, `Volume`) invokes `self.invoke("<area>.<thing>", json!(...))`—zero duplicated CAD logic in widgets!
+- **Watch out for:** Keep focus inside the Command Dock `TextEdit` (`resp.request_focus()`) when pressing `Enter` so users can type rapid command sequences hands-free.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/panels.rs"
@@ -184,7 +184,7 @@ cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unkn
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu
 ```
 
-Right-drag to orbit the pavilion, scroll anywhere off-center to verify cursor-pinned zoom, drag the RGB Gumball arrows on the selected `PrimaryBeam`, click `Arctic` or `Section Cut` in the top bar, and type `solid.block_with_hole 0,0,920 220 220 60 65` into `Command >`!
+Right-drag to orbit the pavilion, scroll anywhere off-center to verify cursor-pinned zoom, drag the RGB Gumball arrows on the selected `PrimaryBeam`, press `G` or type **`arctic`** into `Command >` to toggle real-time GTAO & ground-contact shadows over the finite Rhino3D `CPlane` grid, and try `shadows`, `opacity 0.5`, `bbox`, `hide`/`show`, or `solid.block_with_hole 0,0,920 220 220 60 65`!
 
 ## Predict and try
 
@@ -207,4 +207,4 @@ cargo xtest -p laika-viewer-ui-egui -- ui_state_round_trips --nocapture
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-ui-egui -p laika-viewer -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-ui-egui` (`1/1` passed), `cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 09`).
+Verified via `cargo clippy -p laika-viewer-ui-egui -p laika-viewer -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-ui-egui` (`2/2` passed), `cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 09`).

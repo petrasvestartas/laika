@@ -81,7 +81,11 @@ pub fn export_document_obj(doc: &Document) -> String {
             Geometry::Mesh(m) => Some((**m).clone()),
             Geometry::BRep(b) => Some(b.mesh()),
             Geometry::NurbsSurface(s) => Some(s.mesh()),
-            Geometry::Element(e) => Some(e.element_geometry_brep().mesh()),
+            Geometry::Element(e) => match e.geometry() {
+                laika_rs::element::ElementGeometry::Mesh(m) => Some(m.clone()),
+                laika_rs::element::ElementGeometry::BRep(b) => Some(b.mesh()),
+                laika_rs::element::ElementGeometry::None => None,
+            },
             _ => None,
         };
         let Some(mut m) = mesh_opt else {

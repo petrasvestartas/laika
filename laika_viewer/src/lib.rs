@@ -87,6 +87,18 @@ mod web_app {
                     "style" => {
                         let _ = run_by_id(doc, "view.display_mode", &json!({ "style": val }));
                     }
+                    "arctic" => {
+                        let on = val == "1"
+                            || val.eq_ignore_ascii_case("true")
+                            || val.eq_ignore_ascii_case("on");
+                        let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": on }));
+                    }
+                    "shadows" => {
+                        let on = val == "1"
+                            || val.eq_ignore_ascii_case("true")
+                            || val.eq_ignore_ascii_case("on");
+                        let _ = run_by_id(doc, "view.shadows", &json!({ "enabled": on }));
+                    }
                     "ortho" if val == "1" || val == "true" => {
                         let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": true }));
                     }

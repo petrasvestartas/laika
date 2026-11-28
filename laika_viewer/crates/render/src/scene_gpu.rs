@@ -1,7 +1,7 @@
 //! `SceneGpu`: manages `wgpu` uniform/storage/vertex buffers, camera-rebased `[f32; 4]`
-//! translations, and Reverse-Z CAD passes (`grid` -> `solids` -> `ribbons` -> `points` -> `gizmo`).
+//! translations, and Reverse-Z CAD passes (`grid` -> `solids` -> `[ssao]` -> `ribbons` -> `points` -> `gizmo`).
 
-use crate::device::{DisplayStyle, FrameUniform, RenderDevice};
+use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice};
 pub use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::packet::{build_gizmo_segments, upload_rebased_translations};
 pub use crate::pipelines::DEPTH_FORMAT;
@@ -29,6 +29,7 @@ pub struct SceneGpu {
     bind_group: wgpu::BindGroup,
     grid_pipe: wgpu::RenderPipeline,
     mesh_pipe: wgpu::RenderPipeline,
+    translucent_pipe: wgpu::RenderPipeline,
     xray_pipe: wgpu::RenderPipeline,
     ribbon_pipe: wgpu::RenderPipeline,
     point_pipe: wgpu::RenderPipeline,
@@ -70,11 +71,8 @@ impl SceneGpu {
             })
         };
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        let frame_buf = init(
-            "frame-ubo",
-            bytemuck::bytes_of(&zero_ubo),
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        );
+        let ubo_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+        let frame_buf = init("frame-ubo", bytemuck::bytes_of(&zero_ubo), ubo_usage);
         let instance_buf = init(
             "instances-ssbo",
             bytemuck::cast_slice(&[InstanceRow::default()]),
@@ -92,7 +90,12 @@ impl SceneGpu {
             &instance_buf,
             &translation_buf,
         );
-        let (vbo, mv) = (wgpu::BufferUsages::VERTEX, [mesh_vbo_layout()]);
+        let (vbo, mv, sv, pv) = (
+            wgpu::BufferUsages::VERTEX,
+            [mesh_vbo_layout()],
+            [stroke_vbo_layout()],
+            [marker_vbo_layout()],
+        );
 
         Self {
             target_format: fmt,
@@ -108,27 +111,10 @@ impl SceneGpu {
             bind_group,
             grid_pipe: build_pipeline(dev, &pl, "grid", GRID_WGSL, &[], fmt, false, true),
             mesh_pipe: build_pipeline(dev, &pl, "mesh", MESH_WGSL, &mv, fmt, true, false),
+            translucent_pipe: build_pipeline(dev, &pl, "trans", MESH_WGSL, &mv, fmt, true, true),
             xray_pipe: build_pipeline(dev, &pl, "xray", MESH_WGSL, &mv, fmt, false, true),
-            ribbon_pipe: build_pipeline(
-                dev,
-                &pl,
-                "ribbon",
-                RIBBON_WGSL,
-                &[stroke_vbo_layout()],
-                fmt,
-                false,
-                true,
-            ),
-            point_pipe: build_pipeline(
-                dev,
-                &pl,
-                "point",
-                POINT_WGSL,
-                &[marker_vbo_layout()],
-                fmt,
-                false,
-                true,
-            ),
+            ribbon_pipe: build_pipeline(dev, &pl, "ribbon", RIBBON_WGSL, &sv, fmt, false, true),
+            point_pipe: build_pipeline(dev, &pl, "point", POINT_WGSL, &pv, fmt, false, true),
             gizmo_pipe: build_gizmo_pipeline(dev, &pl, fmt),
             index_count: 0,
             stroke_count: 0,
@@ -215,28 +201,37 @@ impl SceneGpu {
         }
     }
 
-    /// Record all CAD draw calls into an open `wgpu::RenderPass` (paired with `Depth32Float`).
-    pub fn draw_into_pass<'a>(
+    /// Draw the finite Rhino3D `CPlane` grid and solid surfaces (populating `Depth32Float`).
+    pub fn draw_base_pass<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         style: DisplayStyle,
+        opacity: f32,
         show_grid: bool,
     ) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         if show_grid {
             pass.set_pipeline(&self.grid_pipe);
-            pass.draw(0..6, 0..1);
+            pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
         }
         if style.draws_solids() && self.index_count > 0 {
-            pass.set_pipeline(if style == DisplayStyle::XRay {
+            let pipe = if style == DisplayStyle::XRay {
                 &self.xray_pipe
+            } else if opacity < 0.999 {
+                &self.translucent_pipe
             } else {
                 &self.mesh_pipe
-            });
+            };
+            pass.set_pipeline(pipe);
             pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
             pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.index_count, 0, 0..1);
         }
+    }
+
+    /// Draw crisp silhouette/crease ribbons, point glyphs, and always-on-top Gumball handles.
+    pub fn draw_overlay_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, style: DisplayStyle) {
+        pass.set_bind_group(0, &self.bind_group, &[]);
         if (style.draws_edges() || self.index_count == 0) && self.stroke_count > 0 {
             pass.set_pipeline(&self.ribbon_pipe);
             pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
@@ -254,23 +249,22 @@ impl SceneGpu {
         }
     }
 
-    pub fn buffers_for_pick(
-        &self,
-    ) -> (
-        &wgpu::BindGroup,
-        &wgpu::Buffer,
-        &wgpu::Buffer,
-        u32,
-        &wgpu::Buffer,
-        u32,
+    /// Convenience single-pass recorder when screen-space AO is not interleaved.
+    pub fn draw_into_pass<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        style: DisplayStyle,
+        show_grid: bool,
     ) {
+        self.draw_base_pass(pass, style, 1.0, show_grid);
+        self.draw_overlay_pass(pass, style);
+    }
+
+    pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 3], [u32; 2]) {
         (
             &self.bind_group,
-            &self.vertex_buf,
-            &self.index_buf,
-            self.index_count,
-            &self.stroke_buf,
-            self.stroke_count,
+            [&self.vertex_buf, &self.index_buf, &self.stroke_buf],
+            [self.index_count, self.stroke_count],
         )
     }
 

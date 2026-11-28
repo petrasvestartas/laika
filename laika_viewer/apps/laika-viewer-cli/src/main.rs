@@ -34,11 +34,12 @@ mod cli {
     use laika_viewer_doc::Document;
     use laika_viewer_engine::{COMMANDS, run_by_id, run_command_line};
     use laika_viewer_io::{
-        decode_session_pb, export_document_obj, load_laika_archive, save_laika_archive,
+        decode_session_json, decode_session_pb, export_document_obj, import_obj_str,
+        import_xyz_str, load_laika_archive, save_laika_archive,
     };
     use laika_viewer_mcp::McpServer;
     use laika_viewer_model::LayerId;
-    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8};
+    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8_ao};
     use serde_json::json;
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -88,13 +89,7 @@ mod cli {
                 "--open" => {
                     i += 1;
                     let p = args.get(i).ok_or("missing path after --open")?;
-                    let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
-                    if p.ends_with(".laika") {
-                        doc = load_laika_archive(&bytes).map_err(|e| e.to_string())?;
-                    } else {
-                        let s = decode_session_pb(&bytes).map_err(|e| e.to_string())?;
-                        doc.load_session(s, LayerId::DEFAULT);
-                    }
+                    load_cli_input(&mut doc, p)?;
                 }
                 "--cmd" => {
                     i += 1;
@@ -147,10 +142,10 @@ mod cli {
 
         if let Some(p) = save_path {
             let bytes = save_laika_archive(&mut doc).map_err(|e| e.to_string())?;
-            std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+            write_with_dirs(&p, &bytes)?;
         }
         if let Some(p) = obj_path {
-            std::fs::write(&p, export_document_obj(&doc)).map_err(|e| e.to_string())?;
+            write_with_dirs(&p, export_document_obj(&doc).as_bytes())?;
         }
         if let Some(p) = png_path {
             if doc.records.is_empty() {
@@ -158,7 +153,7 @@ mod cli {
             }
             let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
             let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
-            let rgba = render_scene_rgba8(
+            let rgba = render_scene_rgba8_ao(
                 &rd,
                 &pkt,
                 &doc.camera,
@@ -171,10 +166,50 @@ mod cli {
                 doc.display.section_plane,
                 None,
                 doc.display.show_grid,
+                doc.display.uses_ao(),
             )
             .map_err(|e| e.to_string())?;
             let png = encode_rgba_png(width, height, &rgba).map_err(|e| e.to_string())?;
-            std::fs::write(&p, png).map_err(|e| e.to_string())?;
+            write_with_dirs(&p, &png)?;
+        }
+        Ok(())
+    }
+
+    fn write_with_dirs(path: &str, bytes: &[u8]) -> Result<(), String> {
+        if let Some(parent) = Path::new(path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(path, bytes).map_err(|e| e.to_string())
+    }
+
+    fn load_cli_input(doc: &mut Document, path: &str) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("cannot read `{path}`: {e}"))?;
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".laika") {
+            *doc = load_laika_archive(&bytes).map_err(|e| e.to_string())?;
+        } else if lower.ends_with(".pb") {
+            doc.load_session(
+                decode_session_pb(&bytes).map_err(|e| e.to_string())?,
+                LayerId::DEFAULT,
+            );
+        } else if lower.ends_with(".json") {
+            let txt = core::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+            doc.load_session(
+                decode_session_json(txt).map_err(|e| e.to_string())?,
+                LayerId::DEFAULT,
+            );
+        } else if lower.ends_with(".obj") {
+            let txt = core::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+            doc.add_mesh(import_obj_str(txt).map_err(|e| e.to_string())?, "Mesh")
+                .map_err(|e| e.to_string())?;
+        } else if lower.ends_with(".xyz") {
+            let txt = core::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+            doc.add_point_cloud(import_xyz_str(txt).map_err(|e| e.to_string())?, "Cloud")
+                .map_err(|e| e.to_string())?;
+        } else {
+            return Err(format!("unsupported file extension on `{path}`"));
         }
         Ok(())
     }

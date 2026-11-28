@@ -7,7 +7,7 @@
 //! use laika_viewer_engine::{COMMANDS, run_command_line};
 //! let mut doc = Document::new();
 //! let out = run_command_line(&mut doc, "solid.box 100 200 300")?;
-//! assert_eq!(COMMANDS.len(), 38);
+//! assert_eq!(COMMANDS.len(), 45);
 //! assert_eq!(out.created.len(), 1);
 //! # Ok::<(), laika_viewer_model::Error>(())
 //! ```

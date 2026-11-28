@@ -14,7 +14,7 @@ Create the `L3` `laika-viewer-doc` crate (`layer`, `selection`, `display`, `docu
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **8 files** in `crates/doc/` (every file `<= 274` lines):
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **8 files** in `crates/doc/` (every file `<= 280` lines):
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`

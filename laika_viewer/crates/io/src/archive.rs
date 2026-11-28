@@ -70,6 +70,7 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
         if let Some(saved) = archive.records.iter().find(|s| s.guid == rec.guid) {
             rec.name.clone_from(&saved.name);
             rec.layer = saved.layer;
+            rec.visible = saved.visible;
         }
     }
     doc.bump_revision();
