@@ -21,7 +21,7 @@
     },
     {
       "id": "mesh",
-      "title": "Octahedral normals, f64 rebasing and 25-degree crease extraction",
+      "title": "Octahedral normals, f64 rebasing and analytic NURBS/BRep extraction",
       "page": "journey/tutorial-three-mesh.md",
       "prerequisites": ["model"],
       "chapters": [],
@@ -29,7 +29,7 @@
     },
     {
       "id": "render",
-      "title": "WGPU 29 Reverse-Z studio passes, Arctic mode and ribbons",
+      "title": "WGPU 29 Reverse-Z studio passes, Arctic mode and hidden-line ribbons",
       "page": "journey/tutorial-four-render.md",
       "prerequisites": ["geometry", "mesh"],
       "chapters": [],

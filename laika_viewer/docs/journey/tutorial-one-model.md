@@ -4,34 +4,41 @@
 
 Create the `L0` `laika-viewer-model` foundation crate (`error`, `units`, `id`, and `theme`) with strict panic-free workspace lints, SI/millimetre boundary types (`Z` is up), validated `<area>.<thing>` command IDs, and Wood-style `ThemeTokens`.
 
-![Laika Viewer BRep box framed on the Z-up millimetre floor grid](../screenshots/tutorials/t01.png)
+![SI/millimetre calibrated BRep triad — timber box, perforated steel block-with-hole, and exact NURBS sphere on the Z-up floor grid](../screenshots/tutorials/t01.png)
 
 ## How it works
 
-Every crate in `laika_viewer` sits on a strict acyclic ladder (`L0` through `L6` plus `apps`). `L0` (`crates/model`) has zero dependencies on `laika_rs`, `wgpu`, `egui`, `eframe`, `winit`, or `rfd`: it defines recoverable `Result<T>` errors, converts SI `Metres` (`1 m = 1,000 mm`) at CAD boundaries while rejecting `NaN`/`Inf` and survey coordinates beyond `10^10 mm`, validates dotted lowercase `CommandId` strings, and centralizes every colour, stroke width, radius, and spacing token in `ThemeTokens`.
+Every crate in `laika_viewer` sits on a strict acyclic Craft ladder (`L0` through `L6` plus `apps`). `L0` (`crates/model`) has zero dependencies on `laika_rs`, `wgpu`, `egui`, `eframe`, `winit`, or `rfd`: it defines recoverable `Result<T>` errors, converts SI `Metres` (`1 m = 1,000 mm`, `1 m^3 = 10^9 mm^3`) at CAD boundaries while rejecting `NaN`/`Inf` and survey coordinates beyond `10^10 mm` (`10,000 km`), validates dotted lowercase `CommandId` strings, and centralizes every colour, stroke width, radius, and spacing token in `ThemeTokens`.
 
 ![L0-L6 acyclic crate stack, SI metres to CAD millimetres boundary guards, and dotted command IDs](../screenshots/tutorials/explain-01-model.png)
 
 ## Prerequisites and owned files
 
-None — this first stage initializes the Cargo workspace and owns **7 files**:
+None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files**:
 
-1. `AGENTS.md`
-2. `.cargo/config.toml`
-3. `crates/model/Cargo.toml`
-4. `crates/model/src/lib.rs`
-5. `crates/model/src/error.rs`
-6. `crates/model/src/units.rs`
-7. `crates/model/src/id.rs` and `crates/model/src/theme.rs`
+1. `.cargo/config.toml`
+2. `crates/model/Cargo.toml`
+3. `crates/model/src/lib.rs`
+4. `crates/model/src/error.rs`
+5. `crates/model/src/units.rs`
+6. `crates/model/src/id.rs`
+7. `crates/model/src/theme.rs`
 
-### Compilable checkpoint slice (`Stage 01`)
+### Empty-folder workspace bootstrap (`Stage 01`)
 
-When typing from an empty `laika_viewer/` directory, start with `members = [".", "crates/model"]` in `Cargo.toml` and `pub use laika_viewer_model as model;` in `src/lib.rs` so `Stage 01` compiles standalone before higher crates exist:
+Create a new `laika_viewer/` folder next to your `laika_rs` checkout (`mkdir -p laika_viewer/src`) and write this complete `Stage 01` root `Cargo.toml` and `src/lib.rs` so Cargo compiles `crates/model` standalone before higher crates exist ([Tutorial 12](tutorial-twelve-web.md) completes the full `12`-member WebAssembly root):
 
 ```toml
 [workspace]
 resolver = "3"
 members = [".", "crates/model"]
+default-members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/petrasvestartas/laika"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -43,6 +50,33 @@ panic = "deny"
 todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
+
+[workspace.dependencies]
+laika-viewer-model = { path = "crates/model" }
+serde = { version = "1.0", features = ["derive"] }
+getrandom = { version = "0.2", features = ["js"] }
+
+[package]
+name = "laika_viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+getrandom.workspace = true
+laika-viewer-model.workspace = true
+```
+
+```rust
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+pub use laika_viewer_model as model;
 ```
 
 ## Core code walkthrough
@@ -67,7 +101,9 @@ unreachable = "deny"
 
 ### Step 1 · `.cargo/config.toml`
 
-Type `.cargo/config.toml` to set `wasm32-unknown-unknown` as Trunk's default target (`4 GiB` max linear memory) and alias `cargo xtest` to the native host target.
+- **What you're building:** Workspace Cargo defaults targeting `wasm32-unknown-unknown` (`4 GiB` max linear memory) plus the `cargo xtest` native test alias.
+- **Key invariant:** `[env]` caps `RUST_TEST_THREADS = "4"` so parallel headless `wgpu` unit tests never exhaust Vulkan device handles.
+- **Watch out for:** Replace `x86_64-unknown-linux-gnu` in `xtest` with your host triple (`aarch64-apple-darwin` or `x86_64-pc-windows-msvc`) if building outside Linux x86_64.
 
 ```toml
 --8<-- "laika_viewer/.cargo/config.toml"
@@ -75,7 +111,9 @@ Type `.cargo/config.toml` to set `wasm32-unknown-unknown` as Trunk's default tar
 
 ### Step 2 · `crates/model/Cargo.toml`
 
-Create `crates/model/Cargo.toml` inheriting `[workspace.lints]` and depending only on `serde`.
+- **What you're building:** The `L0` crate manifest inheriting `[workspace.lints]` with `serde` as its sole dependency.
+- **Key invariant:** Zero references to `laika_rs`, `wgpu`, `egui`, `eframe`, `winit`, or `rfd`—verified automatically in [Tutorial 11](tutorial-eleven-cli.md).
+- **Watch out for:** `[lints] workspace = true` is mandatory so `unwrap_used = "deny"` and `unsafe_code = "deny"` apply to every module in `L0`.
 
 ```toml
 --8<-- "laika_viewer/crates/model/Cargo.toml"
@@ -83,7 +121,9 @@ Create `crates/model/Cargo.toml` inheriting `[workspace.lints]` and depending on
 
 ### Step 3 · `crates/model/src/lib.rs`
 
-Type `crates/model/src/lib.rs` to export `error`, `id`, `theme`, and `units` while allowing `unwrap` inside `#[cfg(test)]` unit tests only.
+- **What you're building:** Public module root re-exporting `Error`, `Result`, IDs, `ThemeTokens`, and SI/millimetre unit wrappers.
+- **Key invariant:** `#![cfg_attr(test, allow(clippy::unwrap_used, ...))]` restricts `unwrap()` strictly to `#[cfg(test)]` blocks while production code stays `100%` panic-free.
+- **Watch out for:** Keep `L0` exports flat and dependency-free so every crate `L1..L6` can import `laika_viewer_model::Result`.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/lib.rs"
@@ -91,7 +131,9 @@ Type `crates/model/src/lib.rs` to export `error`, `id`, `theme`, and `units` whi
 
 ### Step 4 · `crates/model/src/error.rs`
 
-Type `crates/model/src/error.rs` to represent invalid parameters, non-finite numbers, iteration caps, IO failures, and unfinished features as `Result<T>` values.
+- **What you're building:** Structured `ErrorKind` + `Error` value type covering invalid parameters, non-finite floats, out-of-bounds caps, IO, GPU, and unfinished features.
+- **Key invariant:** `Error::not_supported(feature)` formats an explicit `"<feature> is not supported yet"` message rather than crashing with `todo!()` or `unimplemented!()`.
+- **Watch out for:** Implementing `std::error::Error` and `Display` lets CLI and MCP callers surface human-readable diagnostics directly.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/error.rs"
@@ -99,7 +141,9 @@ Type `crates/model/src/error.rs` to represent invalid parameters, non-finite num
 
 ### Step 5 · `crates/model/src/units.rs`
 
-Type `crates/model/src/units.rs` to implement `Metres`, `Millimetres`, `VolumeM3`, and hostile-input bounds predicates.
+- **What you're building:** `Metres`, `Millimetres`, `VolumeM3`, `ensure_finite`, and `ensure_bounded_mm`.
+- **Key invariant:** `MAX_COORD_MM = 1.0e10` (`10,000 km`) bounds every coordinate so `(x^2 + y^2 + z^2) <= 3e20 << f64::MAX`.
+- **Watch out for:** `VolumeM3::from_mm3` divides cubic millimetres by `1.0e9` (`1,000^3`), not `1,000`.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/units.rs"
@@ -107,7 +151,9 @@ Type `crates/model/src/units.rs` to implement `Metres`, `Millimetres`, `VolumeM3
 
 ### Step 6 · `crates/model/src/id.rs`
 
-Type `crates/model/src/id.rs` for 1-based `EntityId` GPU pick slots, `LayerId`, and `CommandId`.
+- **What you're building:** `EntityId` (`1`-based GPU pick slot), `LayerId`, and validated `CommandId`.
+- **Key invariant:** `EntityId::from_pick_slot(0)` returns `None` because our `Rg32Uint` GPU pick framebuffer clears background pixels to `(0, 0)`.
+- **Watch out for:** `CommandId::parse` rejects uppercase letters, spaces, leading/trailing dots, and single-word names (`"box"` -> `Err`).
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/id.rs"
@@ -115,7 +161,9 @@ Type `crates/model/src/id.rs` for 1-based `EntityId` GPU pick slots, `LayerId`, 
 
 ### Step 7 · `crates/model/src/theme.rs`
 
-Type `crates/model/src/theme.rs` to define serializable `Rgba8` and `ThemeTokens::wood_light()` tokens shared by `ui-egui`, `render`, and technical sheet diagrams.
+- **What you're building:** Serializable `Rgba8` colour helper and `ThemeTokens::wood_light()` drafting palette.
+- **Key invariant:** Every UI panel (`ui-egui`), 3D viewport clear colour (`render`), and technical diagram sheet (`diagram`) reads colours and stroke widths from `ThemeTokens`—zero hard-coded hex literals in widgets.
+- **Watch out for:** `to_f32_array()` normalizes `[0..255]` channels into `[0.0..1.0]` linear floats for `wgpu::Color` and WGSL uniforms.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/theme.rs"
@@ -123,7 +171,7 @@ Type `crates/model/src/theme.rs` to define serializable `Rgba8` and `ThemeTokens
 
 ## Run and observe
 
-From `laika_viewer/`, check both targets and run the `L0` unit tests:
+From `laika_viewer/`, lint, run the native `L0` unit suite, and verify `wasm32` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-model --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -131,11 +179,18 @@ cargo xtest -p laika-viewer-model
 cargo check -p laika-viewer-model --target wasm32-unknown-unknown
 ```
 
-All unit tests (`unfinished_feature_uses_explicit_not_supported_message`, `si_metres_and_millimetres_round_trip_and_reject_hostile_floats`, `command_id_enforces_dotted_lowercase_grammar`, and `theme_tokens_provide_high_contrast_drafting_defaults`) pass with zero warnings.
+All `4` unit tests (`unfinished_feature_uses_explicit_not_supported_message`, `si_metres_and_millimetres_round_trip_and_reject_hostile_floats`, `command_id_enforces_dotted_lowercase_grammar`, and `theme_tokens_provide_high_contrast_drafting_defaults`) pass with zero warnings.
 
 ## Predict and try
 
-Predict what `EntityId::from_pick_slot(0)` returns versus `EntityId::from_pick_slot(1)` before inspecting `id.rs`. Because the GPU `Rg32Uint` pick framebuffer clears to `(0, 0)`, slot `0` must decode to `None` (empty background), whereas `EntityId(1)` maps to `Some(EntityId(1))`. Verify by adding `assert_eq!(EntityId::from_pick_slot(0), None);` to `id.rs` and re-running `cargo xtest -p laika-viewer-model`.
+Before running a single-test filter, predict what `VolumeM3::from_mm3(240.0 * 240.0 * 4_800.0)` and `CommandId::parse("Solid.Box")` return:
+
+```sh
+cargo xtest -p laika-viewer-model -- command_id_enforces --nocapture
+```
+
+- `240 × 240 × 4,800 mm = 276,480,000 mm^3`, which divides by `MM3_PER_M3` (`10^9`) to `Ok(VolumeM3(0.27648))` m^3.
+- `CommandId::parse("Solid.Box")` returns `Err(ErrorKind::InvalidInput)` because uppercase ASCII characters violate `<area>.<thing>`. Try adding `assert!(CommandId::parse("solid.block_with_hole").is_ok());` to `id.rs` and re-running `cargo xtest -p laika-viewer-model`!
 
 ## Question and answer
 

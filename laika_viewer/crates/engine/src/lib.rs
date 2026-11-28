@@ -6,8 +6,10 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-pub mod commands_create;
 pub mod commands_edit;
+pub mod commands_nurbs;
+pub mod commands_solids;
+pub mod commands_view;
 pub mod parse;
 pub mod registry;
 pub mod spec;

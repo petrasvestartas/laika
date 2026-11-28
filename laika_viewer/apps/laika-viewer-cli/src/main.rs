@@ -7,6 +7,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod gallery;
 #[cfg(not(target_arch = "wasm32"))]
+mod sheets;
+#[cfg(not(target_arch = "wasm32"))]
 mod verify;
 
 #[cfg(target_arch = "wasm32")]
@@ -72,8 +74,7 @@ mod cli {
         let mut save_path: Option<String> = None;
         let mut obj_path: Option<String> = None;
         let mut png_path: Option<String> = None;
-        let mut width = 1_280_u32;
-        let mut height = 720_u32;
+        let (mut width, mut height) = (1_280_u32, 720_u32);
 
         let mut i = 0;
         while i < args.len() {

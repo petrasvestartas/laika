@@ -6,7 +6,7 @@
     <template v-else-if="page">
       <div v-if="activeMeta" class="tut-banner">
         <div class="tut-banner-left">
-          <span class="tut-eyebrow">Tutorial {{ activeMeta.number }} of 17</span>
+          <span class="tut-eyebrow">Tutorial {{ activeMeta.number }} of {{ tutorials.length }}</span>
           <span v-if="catalogCount > 0" class="tut-count">{{ coreCount }} core files to type · {{ catalogCount }} reference &amp; test files (folded)</span>
           <span v-else-if="activeMeta.fileCount" class="tut-count">{{ activeMeta.fileCount }} source files</span>
         </div>

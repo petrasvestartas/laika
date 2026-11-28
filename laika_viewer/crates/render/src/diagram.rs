@@ -2,8 +2,9 @@
 //! styled exclusively from `ThemeTokens` (`#ffffff` ground, `#f4f4f2` matte cells,
 //! `1 px` `#d4d4d0` rules, `#16181a` ink, `#007c55` wood green).
 
-use crate::pick::encode_rgba_png;
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+use crate::canvas::{Canvas, Painter};
+use crate::snapshot::encode_rgba_png;
+use ab_glyph::FontRef;
 use laika_viewer_model::{Error, Result, Rgba8, ThemeTokens};
 
 /// Single column card inside a 3-panel architectural technical sheet.
@@ -25,11 +26,13 @@ pub enum DiagramVisual {
     SkewRayGizmo,
     OctahedralSphere,
     AnchorRebasePrecision,
+    NurbsAndBrepPatch,
     StudioShadingLobes,
     CroppedPickWindow,
     UndoSnapshotRing,
     WireEnvelopeGuard,
     DottedCommandBus,
+    McpJsonRpcSchema,
     WebAndDesktopParity,
 }
 
@@ -50,11 +53,9 @@ pub fn render_technical_sheet_png(
 ) -> Result<Vec<u8>> {
     let font = FontRef::try_from_slice(font_bytes)
         .map_err(|e| Error::io(format!("invalid TrueType font data: {e}")))?;
-    let w = 1_440_u32;
-    let h = 560_u32;
+    let (w, h) = (1_440_u32, 560_u32);
     let mut canvas = Canvas::new(w, h, tokens.panel_bg);
 
-    // Outer 1 px technical border + top header band.
     canvas.stroke_rect(16, 16, w - 32, h - 32, tokens.border_hairline);
     canvas.draw_text(
         &font,
@@ -68,16 +69,11 @@ pub fn render_technical_sheet_png(
     canvas.draw_text(&font, 38.0, 88.0, 15.0, tokens.ink_muted, &sheet.subtitle);
     canvas.fill_rect(38, 116, w - 76, 1, tokens.border_hairline);
 
-    let card_w = 438_u32;
-    let card_h = 404_u32;
-    let gap = 24_u32;
+    let (card_w, card_h, gap) = (438_u32, 404_u32, 24_u32);
     for (idx, card) in sheet.cards.iter().enumerate() {
-        let cx = 38 + (idx as u32) * (card_w + gap);
-        let cy = 132_u32;
+        let (cx, cy) = (38 + (idx as u32) * (card_w + gap), 132_u32);
         canvas.fill_rect(cx, cy, card_w, card_h, tokens.cell_bg);
         canvas.stroke_rect(cx, cy, card_w, card_h, tokens.border_hairline);
-
-        // Card header strip
         canvas.fill_rect(cx + 14, cy + 14, 58, 22, tokens.accent_primary);
         canvas.draw_text(
             &font,
@@ -96,16 +92,11 @@ pub fn render_technical_sheet_png(
             &card.title,
         );
 
-        // Clean white technical drawing viewport inside the card
-        let vx = cx + 14;
-        let vy = cy + 46;
-        let vw = card_w - 28;
-        let vh = 196_u32;
+        let (vx, vy, vw, vh) = (cx + 14, cy + 46, card_w - 28, 196_u32);
         canvas.fill_rect(vx, vy, vw, vh, tokens.panel_bg);
         canvas.stroke_rect(vx, vy, vw, vh, tokens.border_hairline);
         draw_visual(&mut canvas, &font, tokens, [vx, vy, vw, vh], card.kind);
 
-        // Formula pill
         let fy = vy + vh + 12;
         canvas.fill_rect(vx, fy, vw, 30, tokens.panel_bg);
         canvas.stroke_rect(vx, fy, vw, 30, tokens.border_hairline);
@@ -118,9 +109,8 @@ pub fn render_technical_sheet_png(
             &card.formula,
         );
 
-        // Concise technical callout bullets (guaranteed non-overlapping line stride)
-        let mut by = fy + 42;
-        for b in card.bullets.iter().take(4) {
+        for (bi, b) in card.bullets.iter().take(4).enumerate() {
+            let by = fy + 42 + (bi as u32) * 24;
             canvas.fill_rect(vx + 2, by + 7, 5, 5, tokens.selection_gold);
             canvas.draw_text(
                 &font,
@@ -130,10 +120,8 @@ pub fn render_technical_sheet_png(
                 tokens.ink_primary,
                 b,
             );
-            by += 24;
         }
     }
-
     encode_rgba_png(w, h, &canvas.rgba)
 }
 
@@ -144,296 +132,183 @@ fn draw_visual(
     [vx, vy, vw, vh]: [u32; 4],
     kind: DiagramVisual,
 ) {
-    let x0 = vx as f32;
-    let y0 = vy as f32;
-    let w = vw as f32;
-    let h = vh as f32;
-    // Subtle 24 px technical drafting grid inside every visual cell.
+    let grid_col = Rgba8::rgb(245, 245, 243);
     for gx in (24..vw).step_by(24) {
-        c.fill_rect(vx + gx, vy + 1, 1, vh - 2, Rgba8::rgb(245, 245, 243));
+        c.fill_rect(vx + gx, vy + 1, 1, vh - 2, grid_col);
     }
     for gy in (24..vh).step_by(24) {
-        c.fill_rect(vx + 1, vy + gy, vw - 2, 1, Rgba8::rgb(245, 245, 243));
+        c.fill_rect(vx + 1, vy + gy, vw - 2, 1, grid_col);
     }
+    let (w, h) = (vw as f32, vh as f32);
+    let mut p = Painter { c, font, vx, vy };
 
     match kind {
         DiagramVisual::LayeredStack => {
-            let labels = [
+            let rows = [
                 ("apps · desktop / cli / web", t.selection_gold),
                 ("L6 · ui-egui + mcp", t.accent_primary),
                 ("L5 · engine (<area>.<thing>)", t.accent_primary),
                 ("L3-L4 · doc + io (.laika / .pb)", t.hover_cyan),
                 ("L0-L1 · model + geometry + mesh + render", t.ink_primary),
             ];
-            for (i, (lbl, col)) in labels.iter().enumerate() {
-                let ry = vy + 12 + (i as u32) * 35;
-                c.fill_rect(vx + 24, ry, vw - 48, 28, t.cell_bg);
-                c.stroke_rect(vx + 24, ry, vw - 48, 28, *col);
-                c.draw_text(font, x0 + 36.0, ry as f32 + 5.0, 13.0, t.ink_primary, lbl);
+            for (i, (lbl, col)) in rows.iter().enumerate() {
+                let ry = 12 + (i as u32) * 35;
+                p.framed(24, ry, vw - 48, 28, Some(t.cell_bg), *col);
+                p.txt(36.0, ry as f32 + 5.0, 13.0, t.ink_primary, lbl);
             }
         }
         DiagramVisual::UnitScaleAndBounds => {
-            c.draw_line(
-                x0 + 30.0,
-                y0 + h * 0.62,
-                x0 + w - 30.0,
-                y0 + h * 0.62,
-                2.0,
-                t.ink_primary,
-            );
+            p.seg(30.0, h * 0.62, w - 30.0, h * 0.62, 2.0, t.ink_primary);
             for (i, lbl) in ["0.001 m (1 mm)", "1.0 m (1000 mm)", "10^4 km cap"]
                 .iter()
                 .enumerate()
             {
-                let tx = x0 + 52.0 + (i as f32) * 142.0;
-                c.draw_line(tx, y0 + h * 0.55, tx, y0 + h * 0.69, 2.0, t.accent_primary);
-                c.draw_text(font, tx - 28.0, y0 + h * 0.72, 12.5, t.ink_primary, lbl);
+                let tx = 52.0 + (i as f32) * 142.0;
+                p.seg(tx, h * 0.55, tx, h * 0.69, 2.0, t.accent_primary);
+                p.txt(tx - 28.0, h * 0.72, 12.5, t.ink_primary, lbl);
             }
-            c.stroke_rect(vx + 80, vy + 24, 250, 56, t.selection_gold);
-            c.draw_text(
-                font,
-                x0 + 96.0,
-                y0 + 42.0,
+            p.framed(80, 24, 250, 56, None, t.selection_gold);
+            p.txt(
+                96.0,
+                42.0,
                 14.0,
                 t.ink_primary,
                 "SI Metres <-> CAD Millimetres (Z up)",
             );
         }
         DiagramVisual::ReverseZFrustum => {
-            let eye = (x0 + 38.0, y0 + h * 0.52);
-            c.draw_line(eye.0, eye.1, x0 + w - 36.0, y0 + 26.0, 1.6, t.ink_muted);
-            c.draw_line(eye.0, eye.1, x0 + w - 36.0, y0 + h - 26.0, 1.6, t.ink_muted);
-            c.draw_line(
-                x0 + 115.0,
-                y0 + 62.0,
-                x0 + 115.0,
-                y0 + h - 62.0,
-                2.5,
-                t.accent_primary,
-            );
-            c.draw_line(
-                x0 + 250.0,
-                y0 + 42.0,
-                x0 + 250.0,
-                y0 + h - 42.0,
-                2.0,
-                t.selection_gold,
-            );
-            c.draw_line(
-                x0 + w - 42.0,
-                y0 + 28.0,
-                x0 + w - 42.0,
-                y0 + h - 28.0,
-                2.0,
-                t.axis_z,
-            );
-            c.draw_text(
-                font,
-                x0 + 92.0,
-                y0 + 22.0,
-                12.5,
-                t.accent_primary,
-                "z_ndc = 1.0",
-            );
-            c.draw_text(
-                font,
-                x0 + 220.0,
-                y0 + 18.0,
-                12.5,
-                t.selection_gold,
-                "target h=d*tan",
-            );
-            c.draw_text(
-                font,
-                x0 + w - 104.0,
-                y0 + 10.0,
-                12.5,
-                t.axis_z,
-                "z_ndc -> 0.0",
-            );
+            p.seg(38.0, h * 0.52, w - 36.0, 26.0, 1.6, t.ink_muted);
+            p.seg(38.0, h * 0.52, w - 36.0, h - 26.0, 1.6, t.ink_muted);
+            p.seg(115.0, 62.0, 115.0, h - 62.0, 2.5, t.accent_primary);
+            p.seg(250.0, 42.0, 250.0, h - 42.0, 2.0, t.selection_gold);
+            p.seg(w - 42.0, 28.0, w - 42.0, h - 28.0, 2.0, t.axis_z);
+            p.txt(92.0, 22.0, 12.5, t.accent_primary, "z_ndc = 1.0");
+            p.txt(220.0, 18.0, 12.5, t.selection_gold, "target h=d*tan");
+            p.txt(w - 104.0, 10.0, 12.5, t.axis_z, "z_ndc -> 0.0");
         }
         DiagramVisual::SkewRayGizmo => {
-            let o = (x0 + 145.0, y0 + 138.0);
-            c.draw_line(o.0, o.1, o.0 + 150.0, o.1, 3.0, t.axis_x);
-            c.draw_line(o.0, o.1, o.0 + 56.0, o.1 - 68.0, 3.0, t.axis_y);
-            c.draw_line(o.0, o.1, o.0, o.1 - 102.0, 3.0, t.axis_z);
-            c.draw_line(
-                x0 + 260.0,
-                y0 + 22.0,
-                x0 + 228.0,
-                y0 + 174.0,
-                1.8,
-                t.hover_cyan,
-            );
-            c.draw_line(o.0 + 92.0, o.1, x0 + 237.0, o.1, 1.8, t.selection_gold);
-            c.draw_text(font, o.0 + 156.0, o.1 - 10.0, 13.0, t.axis_x, "+X (s*)");
-            c.draw_text(
-                font,
-                x0 + 266.0,
-                y0 + 22.0,
-                12.5,
-                t.hover_cyan,
-                "cursor ray Q(t)",
-            );
+            p.seg(145.0, 138.0, 295.0, 138.0, 3.0, t.axis_x);
+            p.seg(145.0, 138.0, 201.0, 70.0, 3.0, t.axis_y);
+            p.seg(145.0, 138.0, 145.0, 36.0, 3.0, t.axis_z);
+            p.seg(260.0, 22.0, 228.0, 174.0, 1.8, t.hover_cyan);
+            p.seg(237.0, 138.0, 237.0, 138.0, 1.8, t.selection_gold);
+            p.txt(301.0, 128.0, 13.0, t.axis_x, "+X (s*)");
+            p.txt(266.0, 22.0, 12.5, t.hover_cyan, "cursor ray Q(t)");
         }
         DiagramVisual::OctahedralSphere => {
-            let cx = x0 + w * 0.34;
-            let cy = y0 + h * 0.50;
-            c.draw_diamond(cx, cy, 68.0, t.accent_primary);
-            c.draw_line(cx - 68.0, cy, cx + 68.0, cy, 1.2, t.border_hairline);
-            c.draw_line(cx, cy - 68.0, cx, cy + 68.0, 1.2, t.border_hairline);
-            c.stroke_rect(vx + 238, vy + 46, 142, 104, t.ink_primary);
-            c.draw_line(
-                x0 + 238.0,
-                y0 + 98.0,
-                x0 + 380.0,
-                y0 + 98.0,
-                1.2,
-                t.selection_gold,
+            let (cx, cy, r) = (w * 0.34, h * 0.50, 68.0);
+            p.poly(
+                &[
+                    (cx, cy - r),
+                    (cx + r, cy),
+                    (cx, cy + r),
+                    (cx - r, cy),
+                    (cx, cy - r),
+                ],
+                2.0,
+                t.accent_primary,
             );
-            c.draw_text(
-                font,
-                x0 + 250.0,
-                y0 + 62.0,
-                13.0,
-                t.ink_primary,
-                "qx: i16 (lo 16b)",
-            );
-            c.draw_text(
-                font,
-                x0 + 250.0,
-                y0 + 114.0,
-                13.0,
-                t.ink_primary,
-                "qy: i16 (hi 16b)",
-            );
+            p.seg(cx - r, cy, cx + r, cy, 1.2, t.border_hairline);
+            p.seg(cx, cy - r, cx, cy + r, 1.2, t.border_hairline);
+            p.framed(238, 46, 142, 104, None, t.ink_primary);
+            p.seg(238.0, 98.0, 380.0, 98.0, 1.2, t.selection_gold);
+            p.txt(250.0, 62.0, 13.0, t.ink_primary, "qx: i16 (lo 16b)");
+            p.txt(250.0, 114.0, 13.0, t.ink_primary, "qy: i16 (hi 16b)");
         }
         DiagramVisual::AnchorRebasePrecision => {
-            c.draw_line(
-                x0 + 28.0,
-                y0 + 148.0,
-                x0 + 180.0,
-                y0 + 62.0,
-                2.0,
-                t.ink_muted,
-            );
-            c.draw_line(
-                x0 + 180.0,
-                y0 + 62.0,
-                x0 + 332.0,
-                y0 + 88.0,
-                2.8,
-                t.accent_primary,
-            );
-            c.fill_rect(vx + 175, vy + 57, 10, 10, t.selection_gold);
-            c.fill_rect(vx + 327, vy + 83, 10, 10, t.accent_primary);
-            c.draw_text(
-                font,
-                x0 + 34.0,
-                y0 + 154.0,
-                12.5,
-                t.ink_muted,
-                "World origin (0,0,0)",
-            );
-            c.draw_text(
-                font,
-                x0 + 150.0,
-                y0 + 32.0,
-                13.0,
-                t.selection_gold,
-                "anchor_mm (f64)",
-            );
-            c.draw_text(
-                font,
-                x0 + 248.0,
-                y0 + 106.0,
-                13.0,
-                t.accent_primary,
-                "f32(T - anchor)",
-            );
+            p.seg(28.0, 148.0, 180.0, 62.0, 2.0, t.ink_muted);
+            p.seg(180.0, 62.0, 332.0, 88.0, 2.8, t.accent_primary);
+            p.framed(175, 57, 10, 10, Some(t.selection_gold), t.selection_gold);
+            p.framed(327, 83, 10, 10, Some(t.accent_primary), t.accent_primary);
+            p.txt(34.0, 154.0, 12.5, t.ink_muted, "World origin (0,0,0)");
+            p.txt(150.0, 32.0, 13.0, t.selection_gold, "anchor_mm (f64)");
+            p.txt(248.0, 106.0, 13.0, t.accent_primary, "f32(T - anchor)");
+        }
+        DiagramVisual::NurbsAndBrepPatch => {
+            for row in 0..3 {
+                let dy = (row as f32) * 26.0;
+                let pts: Vec<(f32, f32)> = (0..=16)
+                    .map(|k| {
+                        let u = (k as f32) / 16.0;
+                        (
+                            26.0 + u * 165.0,
+                            122.0 + dy - 46.0 * (u * core::f32::consts::PI).sin(),
+                        )
+                    })
+                    .collect();
+                let col = if row == 1 {
+                    t.hover_cyan
+                } else {
+                    t.accent_primary
+                };
+                p.poly(&pts, if row == 1 { 1.4 } else { 2.2 }, col);
+            }
+            p.seg(108.0, 76.0, 108.0, 26.0, 2.2, t.axis_z);
+            p.txt(62.0, 10.0, 12.5, t.axis_z, "N = normal_at(u,v)");
+            p.framed(228, 46, 152, 114, None, t.ink_primary);
+            let hole: Vec<(f32, f32)> = (0..=24)
+                .map(|k| {
+                    let a = (k as f32 / 24.0) * core::f32::consts::TAU;
+                    (304.0 + 32.0 * a.cos(), 103.0 + 32.0 * a.sin())
+                })
+                .collect();
+            p.poly(&hole, 2.2, t.selection_gold);
+            p.txt(236.0, 22.0, 12.5, t.ink_primary, "m_edges + hole loop");
         }
         DiagramVisual::StudioShadingLobes => {
-            c.fill_rect(vx + 130, vy + 126, 150, 16, t.surface_clay);
-            c.stroke_rect(vx + 130, vy + 126, 150, 16, t.ink_primary);
-            let p = (x0 + 205.0, y0 + 126.0);
-            c.draw_line(p.0, p.1, p.0, p.1 - 86.0, 2.2, t.axis_z);
-            c.draw_line(p.0, p.1, p.0 + 78.0, p.1 - 74.0, 2.2, t.selection_gold);
-            c.draw_line(p.0, p.1, p.0 - 82.0, p.1 - 56.0, 2.0, t.hover_cyan);
-            c.draw_text(font, p.0 + 6.0, p.1 - 94.0, 12.5, t.axis_z, "N (cofactor)");
-            c.draw_text(
-                font,
-                p.0 + 64.0,
-                p.1 - 92.0,
-                12.5,
-                t.selection_gold,
-                "L_key",
-            );
-            c.draw_text(font, p.0 - 118.0, p.1 - 76.0, 12.5, t.hover_cyan, "V_eye");
+            p.framed(130, 126, 150, 16, Some(t.surface_clay), t.ink_primary);
+            p.seg(205.0, 126.0, 205.0, 40.0, 2.2, t.axis_z);
+            p.seg(205.0, 126.0, 283.0, 52.0, 2.2, t.selection_gold);
+            p.seg(205.0, 126.0, 123.0, 70.0, 2.0, t.hover_cyan);
+            p.txt(211.0, 32.0, 12.5, t.axis_z, "N (cofactor)");
+            p.txt(269.0, 34.0, 12.5, t.selection_gold, "L_key");
+            p.txt(87.0, 50.0, 12.5, t.hover_cyan, "V_eye");
         }
         DiagramVisual::CroppedPickWindow => {
-            c.stroke_rect(vx + 34, vy + 22, 196, 150, t.ink_muted);
-            c.fill_rect(vx + 104, vy + 68, 54, 54, Rgba8::rgb(225, 244, 236));
-            c.stroke_rect(vx + 104, vy + 68, 54, 54, t.accent_primary);
-            c.draw_text(
-                font,
-                x0 + 44.0,
-                y0 + 30.0,
-                12.0,
-                t.ink_muted,
-                "Full viewport",
+            p.framed(34, 22, 196, 150, None, t.ink_muted);
+            p.framed(
+                104,
+                68,
+                54,
+                54,
+                Some(Rgba8::rgb(225, 244, 236)),
+                t.accent_primary,
             );
-            c.draw_text(font, x0 + 108.0, y0 + 86.0, 12.5, t.accent_primary, "19x19");
-            c.stroke_rect(vx + 252, vy + 48, 132, 98, t.ink_primary);
-            c.draw_text(
-                font,
-                x0 + 264.0,
-                y0 + 68.0,
-                13.0,
-                t.ink_primary,
-                "Rg32Uint ID",
-            );
-            c.draw_text(
-                font,
-                x0 + 264.0,
-                y0 + 96.0,
-                12.5,
-                t.selection_gold,
-                "r = entity_slot",
-            );
-            c.draw_text(
-                font,
-                x0 + 264.0,
-                y0 + 118.0,
-                12.5,
-                t.hover_cyan,
-                "g = sub_id",
-            );
+            p.txt(44.0, 30.0, 12.0, t.ink_muted, "Full viewport");
+            p.txt(108.0, 86.0, 12.5, t.accent_primary, "19x19");
+            p.framed(252, 48, 132, 98, None, t.ink_primary);
+            p.txt(264.0, 68.0, 13.0, t.ink_primary, "Rg32Uint ID");
+            p.txt(264.0, 96.0, 12.5, t.selection_gold, "r = entity_slot");
+            p.txt(264.0, 118.0, 12.5, t.hover_cyan, "g = sub_id");
         }
         DiagramVisual::UndoSnapshotRing => {
             for i in 0..4 {
-                let bx = vx + 26 + i * 94;
-                let active = i == 2;
-                let border = if active {
-                    t.accent_primary
-                } else {
-                    t.border_hairline
-                };
-                c.fill_rect(bx, vy + 62, 78, 72, t.cell_bg);
-                c.stroke_rect(bx, vy + 62, 78, 72, border);
-                c.draw_text(
-                    font,
+                let bx = 26 + i * 94;
+                p.framed(
+                    bx,
+                    62,
+                    78,
+                    72,
+                    Some(t.cell_bg),
+                    if i == 2 {
+                        t.accent_primary
+                    } else {
+                        t.border_hairline
+                    },
+                );
+                p.txt(
                     (bx + 12) as f32,
-                    (vy + 86) as f32,
+                    86.0,
                     13.0,
                     t.ink_primary,
                     &format!("Rev #{i}"),
                 );
                 if i < 3 {
-                    c.draw_line(
+                    p.seg(
                         (bx + 78) as f32,
-                        y0 + 98.0,
+                        98.0,
                         (bx + 94) as f32,
-                        y0 + 98.0,
+                        98.0,
                         2.0,
                         t.accent_primary,
                     );
@@ -441,246 +316,48 @@ fn draw_visual(
             }
         }
         DiagramVisual::WireEnvelopeGuard => {
-            c.stroke_rect(vx + 28, vy + 36, 152, 124, t.accent_primary);
-            c.draw_text(
-                font,
-                x0 + 42.0,
-                y0 + 54.0,
-                13.0,
-                t.accent_primary,
-                "Hostile File Gate",
-            );
-            c.draw_text(
-                font,
-                x0 + 42.0,
-                y0 + 82.0,
-                12.5,
-                t.ink_primary,
-                "<= 128 MiB bytes",
-            );
-            c.draw_text(
-                font,
-                x0 + 42.0,
-                y0 + 106.0,
-                12.5,
-                t.ink_primary,
-                "<= 500k objects",
-            );
-            c.draw_text(
-                font,
-                x0 + 42.0,
-                y0 + 130.0,
-                12.5,
-                t.ink_primary,
-                "is_finite() XYZ",
-            );
-            c.draw_line(
-                x0 + 180.0,
-                y0 + 98.0,
-                x0 + 226.0,
-                y0 + 98.0,
-                2.4,
-                t.selection_gold,
-            );
-            c.stroke_rect(vx + 226, vy + 52, 154, 92, t.ink_primary);
-            c.draw_text(
-                font,
-                x0 + 242.0,
-                y0 + 86.0,
-                13.5,
-                t.ink_primary,
-                "laika_rs::Session",
-            );
+            p.framed(28, 36, 152, 124, None, t.accent_primary);
+            p.txt(42.0, 54.0, 13.0, t.accent_primary, "Hostile File Gate");
+            p.txt(42.0, 82.0, 12.5, t.ink_primary, "<= 128 MiB bytes");
+            p.txt(42.0, 106.0, 12.5, t.ink_primary, "<= 500k objects");
+            p.txt(42.0, 130.0, 12.5, t.ink_primary, "is_finite() XYZ");
+            p.seg(180.0, 98.0, 226.0, 98.0, 2.4, t.selection_gold);
+            p.framed(226, 52, 154, 92, None, t.ink_primary);
+            p.txt(242.0, 86.0, 13.5, t.ink_primary, "laika_rs::Session");
         }
         DiagramVisual::DottedCommandBus => {
             for (i, caller) in ["egui UI", "CLI exec", "MCP JSON-RPC"].iter().enumerate() {
-                let by = vy + 24 + (i as u32) * 52;
-                c.fill_rect(vx + 24, by, 122, 36, t.cell_bg);
-                c.stroke_rect(vx + 24, by, 122, 36, t.ink_primary);
-                c.draw_text(
-                    font,
-                    x0 + 36.0,
-                    (by + 9) as f32,
-                    13.0,
-                    t.ink_primary,
-                    caller,
-                );
-                c.draw_line(
-                    x0 + 146.0,
-                    (by + 18) as f32,
-                    x0 + 220.0,
-                    y0 + 98.0,
-                    1.8,
-                    t.accent_primary,
-                );
+                let by = 24 + (i as u32) * 52;
+                p.framed(24, by, 122, 36, Some(t.cell_bg), t.ink_primary);
+                p.txt(36.0, (by + 9) as f32, 13.0, t.ink_primary, caller);
+                p.seg(146.0, (by + 18) as f32, 220.0, 98.0, 1.8, t.accent_primary);
             }
-            c.fill_rect(vx + 220, vy + 58, 166, 80, t.cell_bg);
-            c.stroke_rect(vx + 220, vy + 58, 166, 80, t.accent_primary);
-            c.draw_text(
-                font,
-                x0 + 234.0,
-                y0 + 76.0,
-                13.5,
-                t.accent_primary,
-                "engine::run_by_id",
-            );
-            c.draw_text(
-                font,
-                x0 + 234.0,
-                y0 + 102.0,
-                12.5,
-                t.ink_primary,
-                "solid.box / view.fit",
-            );
+            p.framed(220, 58, 166, 80, Some(t.cell_bg), t.accent_primary);
+            p.txt(234.0, 76.0, 13.5, t.accent_primary, "engine::run_by_id");
+            p.txt(234.0, 102.0, 12.5, t.ink_primary, "COMMANDS[38]");
+        }
+        DiagramVisual::McpJsonRpcSchema => {
+            p.framed(22, 64, 114, 68, Some(t.cell_bg), t.ink_primary);
+            p.txt(32.0, 78.0, 13.0, t.ink_primary, "MCP Client");
+            p.txt(32.0, 102.0, 12.0, t.ink_muted, "stdio JSON-RPC");
+            p.seg(136.0, 84.0, 206.0, 54.0, 2.0, t.accent_primary);
+            p.seg(136.0, 110.0, 206.0, 140.0, 2.0, t.selection_gold);
+            p.framed(206, 24, 182, 62, None, t.accent_primary);
+            p.txt(218.0, 36.0, 13.0, t.accent_primary, "tools/list & call");
+            p.txt(218.0, 58.0, 12.0, t.ink_primary, "38 CommandSpec schemas");
+            p.framed(206, 108, 182, 62, None, t.selection_gold);
+            p.txt(218.0, 120.0, 13.0, t.selection_gold, "resources/read");
+            p.txt(218.0, 142.0, 12.0, t.ink_primary, "laika://document & ui");
         }
         DiagramVisual::WebAndDesktopParity => {
-            c.fill_rect(vx + 124, vy + 20, 164, 46, t.cell_bg);
-            c.stroke_rect(vx + 124, vy + 20, 164, 46, t.accent_primary);
-            c.draw_text(
-                font,
-                x0 + 140.0,
-                y0 + 34.0,
-                13.5,
-                t.ink_primary,
-                "ui-egui + wgpu 29",
-            );
-            c.draw_line(
-                x0 + 175.0,
-                y0 + 66.0,
-                x0 + 105.0,
-                y0 + 118.0,
-                2.0,
-                t.selection_gold,
-            );
-            c.draw_line(
-                x0 + 235.0,
-                y0 + 66.0,
-                x0 + 305.0,
-                y0 + 118.0,
-                2.0,
-                t.hover_cyan,
-            );
-            c.stroke_rect(vx + 30, vy + 118, 156, 54, t.selection_gold);
-            c.draw_text(
-                font,
-                x0 + 44.0,
-                y0 + 136.0,
-                13.0,
-                t.ink_primary,
-                "Native Desktop",
-            );
-            c.stroke_rect(vx + 224, vy + 118, 156, 54, t.hover_cyan);
-            c.draw_text(
-                font,
-                x0 + 238.0,
-                y0 + 136.0,
-                13.0,
-                t.ink_primary,
-                "Browser WASM",
-            );
-        }
-    }
-}
-
-struct Canvas {
-    w: u32,
-    h: u32,
-    rgba: Vec<u8>,
-}
-
-impl Canvas {
-    fn new(w: u32, h: u32, bg: Rgba8) -> Self {
-        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for _ in 0..(w * h) {
-            rgba.extend_from_slice(&[bg.r, bg.g, bg.b, bg.a]);
-        }
-        Self { w, h, rgba }
-    }
-
-    fn blend(&mut self, x: i32, y: i32, col: Rgba8, coverage: f32) {
-        if x < 0 || y < 0 || (x as u32) >= self.w || (y as u32) >= self.h {
-            return;
-        }
-        let a = (coverage.clamp(0.0, 1.0) * (f32::from(col.a) / 255.0)).clamp(0.0, 1.0);
-        let idx = ((y as u32 * self.w + x as u32) * 4) as usize;
-        if let Some(px) = self.rgba.get_mut(idx..idx + 4) {
-            px[0] = ((1.0 - a) * f32::from(px[0]) + a * f32::from(col.r)).round() as u8;
-            px[1] = ((1.0 - a) * f32::from(px[1]) + a * f32::from(col.g)).round() as u8;
-            px[2] = ((1.0 - a) * f32::from(px[2]) + a * f32::from(col.b)).round() as u8;
-            px[3] = 255;
-        }
-    }
-
-    fn fill_rect(&mut self, x: u32, y: u32, rw: u32, rh: u32, col: Rgba8) {
-        for py in y..y.saturating_add(rh).min(self.h) {
-            for px in x..x.saturating_add(rw).min(self.w) {
-                self.blend(px as i32, py as i32, col, 1.0);
-            }
-        }
-    }
-
-    fn stroke_rect(&mut self, x: u32, y: u32, rw: u32, rh: u32, col: Rgba8) {
-        if rw == 0 || rh == 0 {
-            return;
-        }
-        self.fill_rect(x, y, rw, 1, col);
-        self.fill_rect(x, y + rh - 1, rw, 1, col);
-        self.fill_rect(x, y, 1, rh, col);
-        self.fill_rect(x + rw - 1, y, 1, rh, col);
-    }
-
-    fn draw_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, col: Rgba8) {
-        let steps = ((x1 - x0).hypot(y1 - y0) * 2.0).ceil().max(1.0) as u32;
-        let r = (width * 0.5).max(0.5);
-        let ri = r.ceil() as i32 + 1;
-        for s in 0..=steps {
-            let t = (s as f32) / (steps as f32);
-            let cx = x0 + (x1 - x0) * t;
-            let cy = y0 + (y1 - y0) * t;
-            for dy in -ri..=ri {
-                for dx in -ri..=ri {
-                    let px = cx.round() as i32 + dx;
-                    let py = cy.round() as i32 + dy;
-                    let d = ((px as f32 - cx).hypot(py as f32 - cy) - r + 0.5).clamp(0.0, 1.0);
-                    if d < 1.0 {
-                        self.blend(px, py, col, 1.0 - d);
-                    }
-                }
-            }
-        }
-    }
-
-    fn draw_diamond(&mut self, cx: f32, cy: f32, rad: f32, col: Rgba8) {
-        self.draw_line(cx, cy - rad, cx + rad, cy, 2.0, col);
-        self.draw_line(cx + rad, cy, cx, cy + rad, 2.0, col);
-        self.draw_line(cx, cy + rad, cx - rad, cy, 2.0, col);
-        self.draw_line(cx - rad, cy, cx, cy - rad, 2.0, col);
-    }
-
-    fn draw_text(&mut self, font: &FontRef<'_>, x: f32, y: f32, px: f32, col: Rgba8, text: &str) {
-        let scaled = font.as_scaled(PxScale::from(px));
-        let mut cursor_x = x;
-        let baseline_y = y + scaled.ascent();
-        let mut prev_id = None;
-        for ch in text.chars() {
-            let gid = scaled.glyph_id(ch);
-            if let Some(prev) = prev_id {
-                cursor_x += scaled.kern(prev, gid);
-            }
-            let glyph = gid.with_scale_and_position(PxScale::from(px), point(cursor_x, baseline_y));
-            if let Some(outlined) = font.outline_glyph(glyph) {
-                let b = outlined.px_bounds();
-                outlined.draw(|gx, gy, cov| {
-                    self.blend(
-                        b.min.x as i32 + gx as i32,
-                        b.min.y as i32 + gy as i32,
-                        col,
-                        cov,
-                    );
-                });
-            }
-            cursor_x += scaled.h_advance(gid);
-            prev_id = Some(gid);
+            p.framed(124, 20, 164, 46, Some(t.cell_bg), t.accent_primary);
+            p.txt(140.0, 34.0, 13.5, t.ink_primary, "ui-egui + wgpu 29");
+            p.seg(175.0, 66.0, 105.0, 118.0, 2.0, t.selection_gold);
+            p.seg(235.0, 66.0, 305.0, 118.0, 2.0, t.hover_cyan);
+            p.framed(30, 118, 156, 54, None, t.selection_gold);
+            p.txt(44.0, 136.0, 13.0, t.ink_primary, "Native Desktop");
+            p.framed(224, 118, 156, 54, None, t.hover_cyan);
+            p.txt(238.0, 136.0, 13.0, t.ink_primary, "Browser WASM");
         }
     }
 }

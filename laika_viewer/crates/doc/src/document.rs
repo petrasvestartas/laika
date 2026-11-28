@@ -5,19 +5,14 @@
 use crate::display::DisplaySettings;
 use crate::layer::Layer;
 use crate::selection::SelectionState;
+use crate::sync::geometry_kind_label;
 use laika_rs::{
-    AABB, BRep, Element, Geometry, Line, Mesh, NurbsCurve, NurbsSurface, Plane, Point, PointCloud,
-    Polyline, Session, Xform,
+    BRep, Element, Line, Mesh, NurbsCurve, NurbsSurface, Plane, Point, PointCloud, Polyline,
+    Session, Xform,
 };
-use laika_viewer_geometry::{CPlane, OrbitCamera, SnapCandidate, SnapConfig, SnapKind};
-use laika_viewer_mesh::{
-    ExtractLimits, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, InstanceRow, extract_geometry,
-    split_world_xform,
-};
+use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ThemeTokens};
-use laika_viewer_render::ScenePacket;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// Maximum undo/redo snapshots retained in memory (`AGENTS.md`: bounded collections).
 pub const MAX_UNDO_STEPS: usize = 64;
@@ -392,151 +387,6 @@ impl Document {
             depth += 1;
         }
         false
-    }
-
-    /// Assemble the GPU `ScenePacket` + world bounds for the current document state.
-    pub fn build_scene_packet(&self) -> Result<(ScenePacket, AABB, Vec<SnapCandidate>)> {
-        let mut packet = ScenePacket {
-            revision: self.revision,
-            ..ScenePacket::default()
-        };
-        let mut scene_bounds = AABB::empty();
-        let mut snaps = Vec::new();
-        let layer_colors: BTreeMap<LayerId, [f32; 4]> = self
-            .layers
-            .iter()
-            .map(|l| (l.id, l.color.to_f32_array()))
-            .collect();
-        let default_tint = self.theme.surface_clay.to_f32_array();
-        let edge_rgba = self.theme.edge_ink.to_f32_array();
-        let world_xforms = self.session.world_xforms();
-
-        for (row_idx, rec) in self.records.iter().enumerate() {
-            let Some(geo) = self.session.get_object(&rec.guid) else {
-                continue;
-            };
-            let xform = world_xforms
-                .get(&rec.guid)
-                .cloned()
-                .unwrap_or_else(Xform::identity);
-            let (model, world_trans) = split_world_xform(&xform);
-            let layer_rgba = layer_colors
-                .get(&rec.layer)
-                .copied()
-                .unwrap_or(default_tint);
-            let batch = extract_geometry(
-                geo,
-                row_idx as u32,
-                layer_rgba,
-                edge_rgba,
-                ExtractLimits::default(),
-            )?;
-
-            let mut flags = 0_u32;
-            if !self.is_layer_visible(rec.layer) || !geo.is_visible() {
-                flags |= FLAG_HIDDEN;
-            }
-            if self.selection.contains(rec.id) {
-                flags |= FLAG_SELECTED;
-            } else if self.selection.hovered == Some(rec.id) {
-                flags |= FLAG_HOVERED;
-            }
-
-            if (flags & FLAG_HIDDEN) == 0 && batch.local_bounds.is_valid() {
-                let mut wb = batch.local_bounds;
-                wb.transform(&xform);
-                if scene_bounds.is_valid() {
-                    scene_bounds = AABB::merge(&scene_bounds, &wb);
-                } else {
-                    scene_bounds = wb;
-                }
-                if snaps.len() < 1_024 {
-                    for p in &batch.snap_endpoints {
-                        let wp = Point::new(p[0], p[1], p[2]).transformed(&xform);
-                        snaps.push(SnapCandidate {
-                            kind: SnapKind::Endpoint,
-                            point_mm: [wp[0], wp[1], wp[2]],
-                        });
-                    }
-                }
-            }
-
-            let base_v = packet.vertices.len() as u32;
-            packet.vertices.extend_from_slice(&batch.vertices);
-            packet
-                .indices
-                .extend(batch.indices.into_iter().map(|i| base_v + i));
-            packet.strokes.extend_from_slice(&batch.strokes);
-            packet.markers.extend_from_slice(&batch.markers);
-            packet.instances.push(InstanceRow {
-                model,
-                tint_rgba: [1.0, 1.0, 1.0, 1.0],
-                flags,
-                entity_slot: rec.id.to_pick_slot(),
-                line_width_px: 1.0,
-                point_size_px: 5.0,
-                reserved: [1.0, 0.0, 0.0, 0.0],
-            });
-            packet.world_translations_mm.push(world_trans);
-        }
-        Ok((packet, scene_bounds, snaps))
-    }
-
-    /// World `AABB` of currently selected entities (falls back to whole-scene `AABB`).
-    pub fn selection_or_scene_bounds(&self) -> AABB {
-        let mut sel = AABB::empty();
-        let world_xforms = self.session.world_xforms();
-        for &id in &self.selection.selected {
-            let Some(rec) = self.record(id) else {
-                continue;
-            };
-            let Some(geo) = self.session.get_object(&rec.guid) else {
-                continue;
-            };
-            if let Ok(batch) = extract_geometry(
-                geo,
-                0,
-                [1.0; 4],
-                [0.0, 0.0, 0.0, 1.0],
-                ExtractLimits::default(),
-            ) && batch.local_bounds.is_valid()
-            {
-                let mut wb = batch.local_bounds;
-                let xf = world_xforms
-                    .get(&rec.guid)
-                    .cloned()
-                    .unwrap_or_else(Xform::identity);
-                wb.transform(&xf);
-                sel = if sel.is_valid() {
-                    AABB::merge(&sel, &wb)
-                } else {
-                    wb
-                };
-            }
-        }
-        if sel.is_valid() {
-            sel
-        } else {
-            self.build_scene_packet()
-                .map(|(_, b, _)| b)
-                .unwrap_or_else(|_| AABB::empty())
-        }
-    }
-}
-
-fn geometry_kind_label(geo: &Geometry) -> &'static str {
-    match geo {
-        Geometry::Point(_) => "Point",
-        Geometry::Line(_) => "Line",
-        Geometry::Plane(_) => "Plane",
-        Geometry::OBB(_) => "OBB",
-        Geometry::Polyline(_) => "Polyline",
-        Geometry::PointCloud(_) => "PointCloud",
-        Geometry::Mesh(_) => "Mesh",
-        Geometry::NurbsCurve(_) => "NurbsCurve",
-        Geometry::NurbsSurface(_) => "NurbsSurface",
-        Geometry::BRep(_) => "BRep",
-        Geometry::Element(_) => "Element",
     }
 }
 

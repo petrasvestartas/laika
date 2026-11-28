@@ -4,7 +4,7 @@
 
 Create the `L4` `laika-viewer-io` crate (`limits`, `laika_pb`, `mesh_cloud`, and `archive`) encoding and decoding cross-language `laika_proto` `.pb`/`.json` sessions, Wavefront `.obj` meshes, `.xyz` point clouds, YAML manifests, and `.laika` project archives behind hostile-input guards.
 
-![Dense 625-point spherical scan dome combined with an analytical BRep cylinder imported through laika-viewer-io](../screenshots/tutorials/t07.png)
+![Lit spherical survey PointCloud scan dome suspended over a perforated BRep plinth and analytical BRep cone](../screenshots/tutorials/t07.png)
 
 ## How it works
 
@@ -25,7 +25,26 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/
 
 ### Compilable checkpoint slice (`Stage 07`)
 
-Append `"crates/io"` to `[workspace].members` in `Cargo.toml` and `pub use laika_viewer_io as io;` to `src/lib.rs`.
+Add `prost`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and re-export `io` in `src/lib.rs`:
+
+```toml
+# In root Cargo.toml:
+# 1) Append "crates/io" to [workspace].members
+# 2) Append to [workspace.dependencies]:
+laika-viewer-io = { path = "crates/io" }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+serde_yaml_ng = "0.10"
+prost = "0.14"
+
+# 3) In [dependencies]:
+laika-viewer-io.workspace = true
+```
+
+```rust
+// Root src/lib.rs at Stage 07:
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+pub use laika_viewer_io as io;
+```
 
 ## Core code walkthrough
 
@@ -39,41 +58,61 @@ Append `"crates/io"` to `[workspace].members` in `Cargo.toml` and `pub use laika
 
 ## Build
 
-### Step 1 · `crates/io/Cargo.toml` and `src/lib.rs`
+### Step 1 · `crates/io/Cargo.toml`
 
-Create `crates/io/Cargo.toml` and `crates/io/src/lib.rs`:
+- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `mesh`, `doc`, `laika_rs`, `prost`, `serde_json` (`float_roundtrip`), and `serde_yaml_ng`.
+- **Key invariant:** Zero filesystem `std::fs` calls inside `crates/io`—every encoder/decoder operates on `&[u8]` or `&str` so WebAssembly drag-and-drop and native CLI share `100%` of the code!
+- **Watch out for:** Enable `serde_json`'s `float_roundtrip` feature so `f64` camera targets and millimetre coordinates serialize with exact Grisu/Ryu precision.
 
 ```toml
 --8<-- "laika_viewer/crates/io/Cargo.toml"
 ```
 
+### Step 2 · `crates/io/src/lib.rs`
+
+- **What you're building:** Public API surface re-exporting `.laika` archives, YAML manifest loaders, `.pb`/`.json` `laika_proto` codecs, `.obj`/`.xyz` converters, and `limits`.
+- **Key invariant:** Every public import function returns `laika_viewer_model::Result<...>` after passing hostile-input checks.
+- **Watch out for:** Keep `limits` public so `apps` and `mcp` callers can inspect `MAX_FILE_BYTES` (`128 MiB`) directly.
+
 ```rust
 --8<-- "laika_viewer/crates/io/src/lib.rs"
 ```
 
-### Step 2 · `crates/io/src/limits.rs` and `laika_pb.rs`
+### Step 3 · `crates/io/src/limits.rs`
 
-Type `limits.rs` (`128 MiB` & `500k` object firewall) and `laika_pb.rs` (`.pb` and `.json` `laika_proto` wrappers):
+- **What you're building:** Hostile-input firewall (`MAX_FILE_BYTES = 128 MiB`, `MAX_SESSION_OBJECTS = 500_000`, `MAX_TEXT_LINES = 5_000_000`) plus `validate_session`.
+- **Key invariant:** `validate_session` inspects every entry in `session.world_xforms()` and rejects `NaN`/`Inf` matrices *before* any vertex reaches GPU rebasing.
+- **Watch out for:** Check `bytes.len() > MAX_FILE_BYTES` *before* allocating UTF-8 strings or protobuf decode buffers!
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/limits.rs"
 ```
 
+### Step 4 · `crates/io/src/laika_pb.rs`
+
+- **What you're building:** Lossless `laika_proto` binary (`.pb`) and canonical JSON (`.json`) `Session` wrappers (`encode_session_pb`, `decode_session_pb`, `encode_session_json`, `decode_session_json`).
+- **Key invariant:** `Session::pb_loads` and `Session::json_loads` share the exact cross-language `laika_proto` schema used by `laika_cpp` and `laika_py`.
+- **Watch out for:** Run `validate_session(&session)` immediately after both `pb_loads` and `json_loads`.
+
 ```rust
 --8<-- "laika_viewer/crates/io/src/laika_pb.rs"
 ```
 
-### Step 3 · `crates/io/src/mesh_cloud.rs`
+### Step 5 · `crates/io/src/mesh_cloud.rs`
 
-Type `crates/io/src/mesh_cloud.rs` for bounded `.obj` and `.xyz` import/export.
+- **What you're building:** Bounded Wavefront `.obj` mesh importer/exporter and `.xyz` `PointCloud` importer/exporter.
+- **Key invariant:** `import_obj_str` rejects negative (`<= 0`) and out-of-range (`> verts.len()`) `1`-based OBJ face indices with `Error::out_of_bounds` instead of panicking on `verts[idx]`.
+- **Watch out for:** `export_document_obj` transforms each extracted vertex by `xform` into world millimetres so exported `.obj` assemblies preserve exact layout in Rhino/Blender.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/mesh_cloud.rs"
 ```
 
-### Step 4 · `crates/io/src/archive.rs`
+### Step 6 · `crates/io/src/archive.rs`
 
-Type `crates/io/src/archive.rs` for `.laika` project archives and YAML scene/stage manifests.
+- **What you're building:** Versioned `.laika` project archive (`save_laika_archive`, `load_laika_archive`) and `StageManifest` YAML parser.
+- **Key invariant:** Hex-encoding `session_pb` inside UTF-8 JSON keeps `.laika` files human-inspectable in Git diffs while preserving bit-exact `BRep` and rational `NURBS` weights.
+- **Watch out for:** Reject odd-length or non-hex `session_pb_hex` strings cleanly in `from_hex` without `unwrap()`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/archive.rs"
@@ -89,11 +128,17 @@ cargo xtest -p laika-viewer-io
 cargo check -p laika-viewer-io --target wasm32-unknown-unknown
 ```
 
-`protobuf_and_json_round_trip_laika_session_losslessly`, `obj_parser_rejects_out_of_range_face_indices_without_panicking`, and `laika_archive_preserves_camera_layers_and_brep_solids` all pass cleanly.
+All `3` unit tests (`protobuf_and_json_round_trip_laika_session_losslessly`, `obj_parser_rejects_out_of_range_face_indices_without_panicking`, and `laika_archive_preserves_camera_layers_and_brep_solids`) pass cleanly.
 
 ## Predict and try
 
-Predict what `import_obj_str("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 99\n")` returns. Because face vertex `99` (`0`-based index `98`) exceeds `verts.len() == 3`, `import_obj_str` returns `Err(Error { kind: OutOfBounds, ... })` instead of indexing `verts[98]` and panicking.
+Predict what `import_obj_str("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 -1 99\n")` returns, then run the hostile-OBJ test directly:
+
+```sh
+cargo xtest -p laika-viewer-io -- obj_parser_rejects_out_of_range --nocapture
+```
+
+Both `-1` (negative index) and `99` (`> 3` vertices) fail `mesh_cloud.rs`'s bounds gate, returning `Err(Error { kind: OutOfBounds, ... })` with zero allocation spikes or panics. Try round-tripping a `BRep::create_block_with_hole(200.0, 200.0, 80.0, 50.0)` inside `archive::tests` and verify `doc2.records[0].kind == "BRep"`!
 
 ## Question and answer
 
@@ -102,7 +147,7 @@ Predict what `import_obj_str("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 99\n")` returns
 ??? tip "Think first — click to reveal how to work it out and the answer"
     **How to work it out:** Compare what `export_document_obj` writes (tessellated triangle vertices and face indices) against what `Session::pb_dumps` writes (exact rational NURBS control points/knots, analytical BRep topology, `ElementFeature` joint polylines, and `Xform` hierarchy).
 
-    **The answer:** `laika_proto` is shared identically across `laika_cpp`, `laika_py`, and `laika_rs`. Wrapping exact `Session` protobuf bytes inside `.laika` preserves 100% of analytical kernel entities across C++, Python, and Rust while adding pure viewer metadata (`OrbitCamera`, `CPlane`, `DisplaySettings`, and `Layer` colours).
+    **The answer:** `laika_proto` is shared identically across `laika_cpp`, `laika_py`, and `laika_rs`. Wrapping exact `Session` protobuf bytes inside `.laika` preserves `100%` of analytical kernel entities across C++, Python, and Rust while adding pure viewer metadata (`OrbitCamera`, `CPlane`, `DisplaySettings`, and `Layer` colours).
 
 ## Validation
 

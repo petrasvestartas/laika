@@ -3,12 +3,12 @@
     <div class="hero-top">
       <div>
         <h1>Viewer course</h1>
-        <p class="subhead">17 engineering tutorials · 388 verified Rust &amp; WGSL files</p>
+        <p class="subhead">{{ tutorials.length }} engineering tutorials · {{ totalFiles }} verified workspace files</p>
       </div>
       <a class="wood-btn main" :href="viewerHref">Viewer</a>
     </div>
     <p class="lead">
-      Build the Laika Viewer from scratch in Rust and WebGPU across {{ checkpointCount.toLocaleString('en-US') }} cumulative checkpoints, from the first cleared surface to every WGSL shader, 3D presentation stage and scene tool. Install Rust <code>1.97.1</code>, the browser target and Trunk <code>0.21.14</code>, then follow the 17 tutorials step by step:
+      Build the Laika Viewer from scratch in Rust and WebGPU across {{ checkpointCount.toLocaleString('en-US') }} cumulative stages, from the L0 SI/millimetre foundation and analytic <code>laika_rs</code> NURBS &amp; BRep tessellation to WGPU 29 Reverse-Z passes, dotted engine commands, MCP JSON-RPC, native desktop, and browser WebAssembly. Install Rust <code>1.97.1</code>, the browser target and Trunk <code>0.21.14</code>, then follow the {{ tutorials.length }} tutorials step by step:
     </p>
     <pre class="setup-code"><code>rustup toolchain install 1.97.1 --component rustfmt clippy
 rustup target add --toolchain 1.97.1 wasm32-unknown-unknown
@@ -53,8 +53,12 @@ cargo +1.97.1 install trunk --version 0.21.14 --locked</code></pre>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { checkpointCount, tutorials } from 'virtual:course';
 
+const totalFiles = computed(() =>
+  tutorials.reduce((sum, t) => sum + (t.fileCount || 0), 0),
+);
 const base = import.meta.env.BASE_URL;
 const viewerHref = new URL('../', window.location.origin + base).href;
 </script>
