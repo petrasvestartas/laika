@@ -67,7 +67,7 @@ pub struct StrokeSegment {
     pub color_rgba: u32,
     pub head_kind: u32, // 0 = plain segment, 1 = arrow end-cap
     pub sub_id: u32,
-    pub pad: u32,
+    pub facing_oct: u32, // packed `(oct16(n0), oct16(n1))` or `NO_FACING`
 }
 
 const _: () = assert!(core::mem::size_of::<StrokeSegment>() == 48);

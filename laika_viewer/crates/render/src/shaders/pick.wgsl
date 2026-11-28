@@ -31,8 +31,9 @@ struct MeshPickIn {
 
 struct PickOut {
     @builtin(position) clip_pos: vec4<f32>,
-    @location(0) @interpolate(flat) slot: u32,
-    @location(1) @interpolate(flat) sub_id: u32,
+    @location(0) world_rel: vec3<f32>,
+    @location(1) @interpolate(flat) slot: u32,
+    @location(2) @interpolate(flat) sub_id: u32,
 };
 
 @vertex
@@ -41,12 +42,14 @@ fn vs_mesh(v: MeshPickIn) -> PickOut {
     var out: PickOut;
     if ((inst.flags & 4u) != 0u) {
         out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world_rel = vec3<f32>(0.0);
         out.slot = 0u;
         out.sub_id = 0u;
         return out;
     }
     let world_rel = (inst.model * vec4<f32>(v.pos, 1.0)).xyz + translations[v.object_row].xyz;
     out.clip_pos = frame.view_proj * vec4<f32>(world_rel, 1.0);
+    out.world_rel = world_rel;
     out.slot = inst.entity_slot;
     out.sub_id = v.vert_id / 3u;
     return out;
@@ -61,6 +64,7 @@ struct SegPickIn {
     @location(4) color_rgba: u32,
     @location(5) head_kind: u32,
     @location(6) sub_id: u32,
+    @location(7) facing_oct: u32,
 };
 
 @vertex
@@ -69,6 +73,7 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
     var out: PickOut;
     if ((inst.flags & 4u) != 0u || s.corner >= 6u) {
         out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world_rel = vec3<f32>(0.0);
         out.slot = 0u;
         out.sub_id = 0u;
         return out;
@@ -97,7 +102,9 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
     }
     let clip = mix(c0, c1, along);
     let px_off = nrm * (side * pick_half_w);
-    out.clip_pos = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, clip.z + 4.0e-5 * clip.w, clip.w);
+    let z_biased = select(min(clip.z * 1.0008, clip.w), min(clip.z + 6.0e-5, 1.0), abs(clip.w - 1.0) < 1.0e-4);
+    out.clip_pos = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, z_biased, clip.w);
+    out.world_rel = mix(w0, w1, along);
     out.slot = inst.entity_slot;
     out.sub_id = s.sub_id;
     return out;
@@ -105,5 +112,11 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
 
 @fragment
 fn fs_pick(in: PickOut) -> @location(0) vec2<u32> {
+    if (frame.cplane_origin.w > 0.5) {
+        let sd = dot(frame.section_plane.xyz, in.world_rel) + frame.section_plane.w;
+        if (sd < 0.0) {
+            discard;
+        }
+    }
     return vec2<u32>(in.slot, in.sub_id);
 }

@@ -50,6 +50,41 @@ pub fn oct32_decode(packed: u32) -> Option<[f32; 3]> {
     Some([x / len, y / len, z / len])
 }
 
+/// Sentinel indicating a curve or open boundary stroke with no solid back-face occlusion pair.
+pub const NO_FACING: u32 = 0x8080_8080;
+
+/// Pack a unit 3D normal into 16-bit octahedral `Snorm8x2` (`lo8 = x`, `hi8 = y`).
+pub fn oct16_encode(n: [f32; 3]) -> u16 {
+    let l1 = n[0].abs() + n[1].abs() + n[2].abs();
+    if !l1.is_finite() || l1 <= 1.0e-12 {
+        return 0x8080;
+    }
+    let mut ox = n[0] / l1;
+    let mut oy = n[1] / l1;
+    if n[2] < 0.0 {
+        let fx = (1.0 - oy.abs()) * if ox >= 0.0 { 1.0 } else { -1.0 };
+        let fy = (1.0 - ox.abs()) * if oy >= 0.0 { 1.0 } else { -1.0 };
+        ox = fx;
+        oy = fy;
+    }
+    let qx = (ox.clamp(-1.0, 1.0) * 127.0).round() as i8;
+    let qy = (oy.clamp(-1.0, 1.0) * 127.0).round() as i8;
+    let packed = u16::from(qx as u8) | (u16::from(qy as u8) << 8);
+    if packed == 0x8080 { packed ^ 1 } else { packed }
+}
+
+/// Pack the two adjacent outward face normals `(n0, n1)` of a solid edge into one `u32`.
+pub fn pack_facing_oct16(n0: [f32; 3], n1: [f32; 3]) -> u32 {
+    let a = u32::from(oct16_encode(n0));
+    let b = u32::from(oct16_encode(n1));
+    let packed = a | (b << 16);
+    if packed == NO_FACING {
+        packed ^ 1
+    } else {
+        packed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

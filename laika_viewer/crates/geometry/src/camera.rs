@@ -30,8 +30,8 @@ pub struct OrbitCamera {
 
 /// Pitch clamp (`89.4 deg`) keeping world `+Z` uncollinear with the view ray.
 const MAX_PITCH_RAD: f64 = 1.560_324_3;
-/// Relative near-plane ratio (`z_near = 1e-4 * distance`), keeping `[0.3 mm, 10 km]` crisp in Reverse-Z.
-const NEAR_FRACTION: f64 = 1.0e-4;
+/// Relative near-plane ratio (`z_near = 0.02 * distance`), maximizing `Depth32Float` Reverse-Z precision.
+const NEAR_FRACTION: f64 = 2.0e-2;
 
 impl Default for OrbitCamera {
     fn default() -> Self {
@@ -202,8 +202,8 @@ impl OrbitCamera {
         let proj = if self.orthographic {
             let hh = self.ortho_half_height_mm().max(1.0e-3);
             let hw = hh * safe_aspect;
-            let z_near = -dist_mm * 32.0;
-            let z_far = dist_mm * 32.0;
+            let z_near = -dist_mm * 8.0;
+            let z_far = dist_mm * 8.0;
             // Reverse-Z orthographic: z_cam = -z_near -> 1, z_cam = -z_far -> 0.
             let span = (z_far - z_near).max(1.0);
             [

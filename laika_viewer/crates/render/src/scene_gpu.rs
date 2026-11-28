@@ -6,7 +6,7 @@ use crate::device::{DisplayStyle, FrameUniform, RenderDevice};
 use crate::shaders::{GIZMO_WGSL, GRID_WGSL, MESH_WGSL, POINT_WGSL, RIBBON_WGSL};
 use laika_viewer_geometry::{CPlane, Gizmo, GizmoAxis, GizmoHandle, OrbitCamera};
 use laika_viewer_mesh::{
-    AnchorRebase, GpuVertex, InstanceRow, MarkerDot, StrokeSegment, pack_rgba8,
+    AnchorRebase, GpuVertex, InstanceRow, MarkerDot, NO_FACING, StrokeSegment, pack_rgba8,
 };
 use wgpu::util::DeviceExt;
 
@@ -412,7 +412,7 @@ fn build_gizmo_segments(
             color_rgba: pack_rgba8(palette[axis.index()]),
             head_kind: 1,
             sub_id: u32::from(gs.active_handle == Some(h)),
-            pad: 0,
+            facing_oct: NO_FACING,
         });
     }
     out
@@ -505,7 +505,7 @@ pub(crate) fn mesh_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
 }
 
 pub(crate) fn stroke_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
-    const ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+    const ATTRS: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
         0 => Float32x3,
         1 => Float32,
         2 => Float32x3,
@@ -513,6 +513,7 @@ pub(crate) fn stroke_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
         4 => Uint32,
         5 => Uint32,
         6 => Uint32,
+        7 => Uint32,
     ];
     wgpu::VertexBufferLayout {
         array_stride: 48,

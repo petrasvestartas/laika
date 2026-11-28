@@ -128,12 +128,12 @@ Predict what happens to shading on a beam scaled non-uniformly by `(10.0, 1.0, 1
 
 ## Question and answer
 
-**Why does `ribbon.wgsl` add `+2.0e-5 * clip.w` to `clip.z` instead of subtracting an epsilon?**
+**Why does `ribbon.wgsl` multiply perspective `clip.z` by `1.0004` (plus `oct16×2` back-face culling) instead of adding a constant `+2.0e-5 * clip.w`?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Check `depth_compare: Some(wgpu::CompareFunction::GreaterEqual)` in `scene_gpu.rs`. Under Reverse-Z, closer fragments have *larger* `z_ndc = clip.z / clip.w` (`1.0` at near, `0.0` at infinity).
+    **How to work it out:** Under Infinite Reverse-Z (`z_ndc = z_near / z_eye`), an additive `z_ndc` offset `\Delta z_ndc` shifts eye depth by `\Delta z_eye ≈ (z_eye^2 / z_near) * \Delta z_ndc`, which grows *quadratically* with camera distance and pulls hidden back edges right through thin beams and slabs!
 
-    **The answer:** Dividing `(clip.z + 2.0e-5 * clip.w) / clip.w` shifts `z_ndc` by a perspective-invariant `+2.0e-5` *toward* the camera, so `25°` crease strokes pass `GreaterEqual` cleanly over their own parent triangles without bleeding through foreground occluders.
+    **The answer:** Scaling `clip.z * (1.0 + 4.0e-4)` multiplies `z_ndc` by `1.0004`, which corresponds to dividing `z_eye` by `1.0004`—an exact `0.04%` eye-depth nudge (`~0.88 mm` at `2.2 m`) at every zoom scale, paired with `dot(n0, to_eye) > 0 || dot(n1, to_eye) > 0` so back-facing solid edges never poke through front faces.
 
 ## Validation
 

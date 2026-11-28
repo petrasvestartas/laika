@@ -122,12 +122,12 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     var lit: vec3<f32>;
     if (abs(style - 3.0) < 0.25) {
-        // Arctic architectural museum-board mode: pure clay albedo + multi-lobe ambient dome.
-        let clay = vec3<f32>(0.95, 0.945, 0.93);
+        // Arctic architectural museum-board mode: clay albedo + high-contrast ambient dome.
+        let clay = vec3<f32>(0.90, 0.895, 0.88);
         let sky = 0.5 + 0.5 * n.z;
-        let view_ao = clamp(dot(n, view_dir), 0.0, 1.0);
-        let bounce = max(dot(n, key_dir), 0.0) * 0.22;
-        let dome = 0.42 + 0.34 * sky + 0.18 * view_ao + bounce;
+        let view_ao = pow(clamp(dot(n, view_dir), 0.0, 1.0), 0.75);
+        let bounce = max(dot(n, key_dir), 0.0) * 0.26;
+        let dome = 0.28 + 0.38 * sky + 0.20 * view_ao + bounce;
         lit = clay * dome;
     } else {
         let ndl = max(dot(n, key_dir), 0.0);

@@ -17,5 +17,7 @@ pub use layout::{
     FLAG_CONTACT, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuVertex,
     InstanceRow, MarkerDot, StrokeSegment, pack_rgba8,
 };
-pub use octahedral::{NO_NORMAL, oct32_decode, oct32_encode};
+pub use octahedral::{
+    NO_FACING, NO_NORMAL, oct16_encode, oct32_decode, oct32_encode, pack_facing_oct16,
+};
 pub use rebase::{AnchorRebase, split_world_xform};

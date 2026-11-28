@@ -21,6 +21,8 @@ struct InstanceRow {
 @group(0) @binding(1) var<storage, read> instances: array<InstanceRow>;
 @group(0) @binding(2) var<storage, read> translations: array<vec4<f32>>;
 
+const NO_FACING: u32 = 0x80808080u;
+
 struct SegIn {
     @builtin(vertex_index) corner: u32,
     @location(0) p0: vec3<f32>,
@@ -30,6 +32,7 @@ struct SegIn {
     @location(4) color_rgba: u32,
     @location(5) head_kind: u32,
     @location(6) sub_id: u32,
+    @location(7) facing_oct: u32,
 };
 
 struct VsOut {
@@ -48,6 +51,37 @@ fn unpack_rgba8(c: u32) -> vec4<f32> {
     );
 }
 
+fn oct16_decode(half_u32: u32) -> vec3<f32> {
+    let qx = (i32(half_u32 << 24u)) >> 24;
+    let qy = (i32((half_u32 >> 8u) << 24u)) >> 24;
+    var x = clamp(f32(qx) / 127.0, -1.0, 1.0);
+    var y = clamp(f32(qy) / 127.0, -1.0, 1.0);
+    let z = 1.0 - abs(x) - abs(y);
+    if (z < 0.0) {
+        let t = -z;
+        x = x + select(t, -t, x >= 0.0);
+        y = y + select(t, -t, y >= 0.0);
+    }
+    return normalize(vec3<f32>(x, y, z));
+}
+
+fn cofactor_normal(m: mat4x4<f32>, n: vec3<f32>) -> vec3<f32> {
+    let c0 = m[0].xyz;
+    let c1 = m[1].xyz;
+    let c2 = m[2].xyz;
+    let world = cross(c1, c2) * n.x + cross(c2, c0) * n.y + cross(c0, c1) * n.z;
+    let len = length(world);
+    return select(vec3<f32>(0.0, 0.0, 1.0), world / len, len > 1.0e-8);
+}
+
+fn bias_reverse_z(clip: vec4<f32>, scale: f32) -> f32 {
+    // Orthographic Reverse-Z has `w == 1.0`; perspective Reverse-Z has `z_ndc = z_near / w`.
+    if (abs(clip.w - 1.0) < 1.0e-4) {
+        return min(clip.z + 3.5e-5 * scale, 1.0);
+    }
+    return min(clip.z * (1.0 + 4.0e-4 * scale), clip.w);
+}
+
 @vertex
 fn vs_main(s: SegIn) -> VsOut {
     let inst = instances[s.object_row];
@@ -63,6 +97,25 @@ fn vs_main(s: SegIn) -> VsOut {
     let trans = translations[s.object_row].xyz;
     let w0 = (inst.model * vec4<f32>(s.p0, 1.0)).xyz + trans;
     let w1 = (inst.model * vec4<f32>(s.p1, 1.0)).xyz + trans;
+
+    // Cull back-facing solid edges when neither adjacent face points toward the eye
+    // (disabled in Wireframe `2.0`, X-Ray `4.0`, or when a section plane slices open interiors).
+    let style = frame.eye_rel.w;
+    let solid_opaque = abs(style - 2.0) > 0.25 && abs(style - 4.0) > 0.25 && frame.cplane_origin.w < 0.5;
+    if (solid_opaque && s.facing_oct != NO_FACING) {
+        let mid_rel = 0.5 * (w0 + w1);
+        let to_eye = frame.eye_rel.xyz - mid_rel;
+        let n0 = cofactor_normal(inst.model, oct16_decode(s.facing_oct & 0xffffu));
+        let n1 = cofactor_normal(inst.model, oct16_decode((s.facing_oct >> 16u) & 0xffffu));
+        if (dot(n0, to_eye) <= 0.0 && dot(n1, to_eye) <= 0.0) {
+            out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+            out.world_rel = mid_rel;
+            out.color = vec4<f32>(0.0);
+            out.edge_dist = 0.0;
+            return out;
+        }
+    }
+
     let c0 = frame.view_proj * vec4<f32>(w0, 1.0);
     let c1 = frame.view_proj * vec4<f32>(w1, 1.0);
     if (c0.w <= 1.0e-5 || c1.w <= 1.0e-5) {
@@ -80,7 +133,7 @@ fn vs_main(s: SegIn) -> VsOut {
     let seg_len = length(delta);
     let dir = select(vec2<f32>(1.0, 0.0), delta / seg_len, seg_len > 1.0e-3);
     let nrm = vec2<f32>(-dir.y, dir.x);
-    let half_w = max(s.width_px * max(inst.line_width_px, 0.5) * 0.5 + 0.6, 0.9);
+    let half_w = max(s.width_px * max(inst.line_width_px, 0.5) * 0.5 + 0.55, 0.85);
 
     var clip: vec4<f32>;
     var world_p: vec3<f32>;
@@ -99,26 +152,26 @@ fn vs_main(s: SegIn) -> VsOut {
         clip = mix(c0, c1, along);
         world_p = mix(w0, w1, along);
         let px_off = nrm * (side * half_w);
-        clip = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, clip.z + 2.0e-5 * clip.w, clip.w);
+        clip = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, bias_reverse_z(clip, 1.0), clip.w);
         dist = side;
     } else {
-        // Crisp arrowhead triangle at `p1` (`11 px` long, `4.5 px` half-wing).
-        let head_len = 11.0;
-        let head_wing = 4.5;
+        // Crisp arrowhead triangle at `p1` (`12 px` long, `4.6 px` half-wing).
+        let head_len = 12.0;
+        let head_wing = 4.6;
         var px_off = vec2<f32>(0.0);
         if (s.corner == 7u) {
             px_off = -dir * head_len + nrm * head_wing;
         } else if (s.corner == 8u) {
             px_off = -dir * head_len - nrm * head_wing;
         }
-        clip = vec4<f32>(c1.xy + (px_off / (0.5 * vp)) * c1.w, c1.z + 2.5e-5 * c1.w, c1.w);
+        clip = vec4<f32>(c1.xy + (px_off / (0.5 * vp)) * c1.w, bias_reverse_z(c1, 1.4), c1.w);
         world_p = w1;
         dist = 0.0;
     }
 
     var col = unpack_rgba8(s.color_rgba);
     if ((inst.flags & 1u) != 0u) {
-        col = vec4<f32>(0.84, 0.50, 0.08, 1.0);
+        col = vec4<f32>(0.84, 0.48, 0.06, 1.0);
     } else if ((inst.flags & 2u) != 0u) {
         col = vec4<f32>(0.08, 0.54, 0.72, 1.0);
     }
@@ -137,6 +190,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             discard;
         }
     }
-    let aa = 1.0 - smoothstep(0.68, 1.0, abs(in.edge_dist));
+    let aa = 1.0 - smoothstep(0.66, 1.0, abs(in.edge_dist));
     return vec4<f32>(in.color.rgb, in.color.a * aa);
 }

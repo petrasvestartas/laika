@@ -27,10 +27,10 @@ Requires [Tutorial 4](tutorial-four-render.md). Appends **4 files** to `crates/r
 
 ## Core code walkthrough
 
-### `Rg32Uint` solid + curve pick shader (`crates/render/src/shaders/pick.wgsl:39:113`)
+### `Rg32Uint` solid + curve pick shader (`crates/render/src/shaders/pick.wgsl:39:122`)
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:39:113"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:39:122"
 ```
 
 `vs_mesh` writes `inst.entity_slot` (`0` = empty background, `>= 1` = `EntityId`) for solid faces while `vs_stroke` inflates thin curves to at least `4 px` half-width (`max(s.width_px, 4.0)`) so `1.4 px` wireframes and NURBS curves remain effortless to click.

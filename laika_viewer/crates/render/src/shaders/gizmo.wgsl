@@ -18,6 +18,7 @@ struct GizmoIn {
     @location(4) color_rgba: u32,
     @location(5) head_kind: u32,
     @location(6) active_flag: u32,
+    @location(7) facing_oct: u32,
 };
 
 struct VsOut {
