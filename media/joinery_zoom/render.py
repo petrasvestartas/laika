@@ -1,9 +1,9 @@
 import json, sys, subprocess, math
 import numpy as np, cv2
 C = 'cache'; FPS = 30; OW, OH = 3840, 2160; BG = 248
-COLS, ROWS = 25, 21
+COLS, ROWS = 23, 19
 T_HOLD, T_ZOOM, T_END = 5.0, 47.0, 60.0
-W0, W1 = 1500.0 * OW / 1920, 76.0 * OW / 1920
+W0, W1 = 1500.0 * OW / 1920, 0.995 * min(OW / COLS, OH / (ROWS * 2 / 3))
 PERIOD, K, A = 5.0, 0.06, 0.55
 LEVELS = [120, 240, 480, 960]
 idx = json.load(open(f'{C}/index.json')); counts = idx['counts']
@@ -11,11 +11,13 @@ start = np.concatenate([[0], np.cumsum(counts)]).astype(int)
 mm = {L: np.load(f'{C}/L{L}.npy', mmap_mode='r') for L in LEVELS}
 cx, cy = COLS // 2, ROWS // 2
 cells = sorted(((c, r) for r in range(ROWS) for c in range(COLS)), key=lambda p: (math.hypot(p[0] - cx, (p[1] - cy) * 2 / 3), math.atan2(p[1] - cy, p[0] - cx)))
-rng = np.random.default_rng(7)
-moving = [i for i in range(len(counts)) if counts[i] > 1]
+# Pairwise joints only, each once (linked_tenons_wall is linked_tenons pixel for pixel): no element scenes, round wood, joints of three or more members, or the Hilti plates whose cuts render unfinished.
+SKIP = ('edge_', 'face_', 'node_', 'plate_parameters', 'hilti', 'column_head', 'headed_pins', 'node_plate', 'two_way', 'three_way', 'four_way', 'four_part',
+        'puzzle', 'castle_joint', 'post_through_tenon_crossed', 'stacked_tenon_mortised', 'corner_post', 'post_stub_tenon.gif', 'mortise_tenon_post', 'dovetail_lap_post', 'linked_tenons_wall')
+moving = [i for i in range(len(counts)) if counts[i] > 1 and not any(k in idx['order'][i] for k in SKIP)]
 snap = idx['order'].index('assembly_element_joint_plate_top_side_snap_fit.gif')
 moving.remove(snap); moving.insert(6, snap)
-src = moving + list(rng.choice([i for i in moving if i >= 65], len(cells) - len(moving), replace=False))
+src = moving[:len(cells)]
 tiles = [(c, r, s, math.hypot(c - cx, (r - cy) * 2 / 3)) for (c, r), s in zip(cells, src)]
 P = np.random.default_rng(3).permutation(256); P = np.concatenate([P, P])
 G = np.array([[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]], float)
