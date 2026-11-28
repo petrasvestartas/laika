@@ -1,9 +1,9 @@
 import json, sys, subprocess, math
 import numpy as np, cv2
-C = 'cache'; FPS = 30; OW, OH = 1920, 1080; BG = 248
+C = 'cache'; FPS = 30; OW, OH = 3840, 2160; BG = 248
 COLS, ROWS = 25, 21
 T_HOLD, T_ZOOM, T_END = 5.0, 47.0, 60.0
-W0, W1 = 1500.0, 76.0
+W0, W1 = 1500.0 * OW / 1920, 76.0 * OW / 1920
 PERIOD, K, A = 5.0, 0.06, 0.55
 LEVELS = [120, 240, 480, 960]
 idx = json.load(open(f'{C}/index.json')); counts = idx['counts']
@@ -12,7 +12,10 @@ mm = {L: np.load(f'{C}/L{L}.npy', mmap_mode='r') for L in LEVELS}
 cx, cy = COLS // 2, ROWS // 2
 cells = sorted(((c, r) for r in range(ROWS) for c in range(COLS)), key=lambda p: (math.hypot(p[0] - cx, (p[1] - cy) * 2 / 3), math.atan2(p[1] - cy, p[0] - cx)))
 rng = np.random.default_rng(7)
-n = len(counts); src = list(range(n)) + list(rng.choice(np.arange(65, n), len(cells) - n, replace=False))
+moving = [i for i in range(len(counts)) if counts[i] > 1]
+snap = idx['order'].index('assembly_element_joint_plate_top_side_snap_fit.gif')
+moving.remove(snap); moving.insert(6, snap)
+src = moving + list(rng.choice([i for i in moving if i >= 65], len(cells) - len(moving), replace=False))
 tiles = [(c, r, s, math.hypot(c - cx, (r - cy) * 2 / 3)) for (c, r), s in zip(cells, src)]
 P = np.random.default_rng(3).permutation(256); P = np.concatenate([P, P])
 G = np.array([[1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],[1,0,1],[-1,0,1],[1,0,-1],[-1,0,-1],[0,1,1],[0,-1,1],[0,1,-1],[0,-1,-1]], float)
@@ -45,7 +48,7 @@ def frame(t):
     can = np.full((ch, cw, 3), BG, np.uint8)
     noise = perlin(TC * 0.13 + 0.31, TR * 0.13 + 0.77, np.full(len(tiles), t * 0.07)) + 0.5 * perlin(TC * 0.31 + 5.1, TR * 0.31 + 2.3, np.full(len(tiles), t * 0.11 + 9))
     a = assembly(np.mod(t / PERIOD - K * TD - A * np.minimum(1, TD / 3) * noise, 1))
-    alpha = ss((math.log(W0 * 0.98) - math.log(dw)) / (math.log(W0) - math.log(600)))
+    alpha = ss((math.log(W0 * 0.98) - math.log(dw)) / (math.log(W0) - math.log(600 * OW / 1920)))
     for i, (c, r, sidx, d) in enumerate(tiles):
         x, y = c * L - ox, r * th - oy
         x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + L, cw), min(y + th, ch)
@@ -68,6 +71,6 @@ if __name__ == '__main__':
         for t in map(float, sys.argv[2:]): cv2.imwrite(f'still_{t:05.1f}.png', frame(t))
         sys.exit()
     f0, f1, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{OW}x{OH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
+    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{OW}x{OH}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
     for k in range(f0, f1): ff.stdin.write(frame(k / FPS).tobytes())
     ff.stdin.close(); ff.wait()

@@ -179,3 +179,6 @@ CLAUDE.local.md
 
 # Removed 2026-09-26 (Rhino integration); a local checkout must not come back as a gitlink
 laika_rhino/
+
+# Rendered joinery videos live in GitHub releases, not in git
+media/joinery_zoom/*.mp4
