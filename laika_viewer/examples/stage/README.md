@@ -271,7 +271,7 @@ bash ../../wood/tools/buildslot.sh stage env CARGO_BUILD_JOBS=8 trunk serve
 Publish (the live site reads the decks from R2, no rebuild needed for a YAML change):
 
 ```bash
-aws s3 sync examples/stage s3://session-viewer-data/stage/ --delete \
+aws s3 sync examples/stage s3://laika-viewer/stage/ --delete \
   --exclude '*' --include '*.yaml' --content-type application/yaml --cache-control no-cache --profile r2 \
   --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
 ```

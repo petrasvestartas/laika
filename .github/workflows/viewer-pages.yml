@@ -74,7 +74,7 @@ jobs:
           for f in laika_viewer/dist/*_bg.wasm; do
             "$RUNNER_TEMP/binaryen-version_123/bin/wasm-opt" -O3 --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-mutable-globals "$f" -o "$f"
           done
-      # Scene data is NOT deployed with the site. The page reads it from the session-viewer-data
+      # Scene data is NOT deployed with the site. The page reads it from the laika-viewer
       # bucket on Cloudflare R2 (laika_viewer/src/app/live.rs), so publishing geometry is an
       # upload to that bucket and nothing here has to run.
       # THE SHORT URLS NEED THIS. `/laika/view_lines` is one page routing on its path, but
