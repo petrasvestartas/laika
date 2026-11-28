@@ -53,8 +53,12 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
         DisplayStyle::Arctic
     };
     doc.theme.viewport_bg = Rgba8::rgb(247, 247, 247);
-    doc.camera.orthographic = true;
+    doc.camera.orthographic = view.to_ascii_lowercase() != "eye";
     let _ = run_by_id(&mut doc, "view.standard", &json!({ "preset": preset }));
+    if view.eq_ignore_ascii_case("bottom") {
+        doc.camera.yaw_rad = 0.0;
+        doc.camera.pitch_rad = -1.560;
+    }
     let (pkt, bounds, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
     if bounds.is_valid() {
         let _ = doc
