@@ -10,6 +10,21 @@ JOBS=${MINITEST_JOBS:-4}
 
 [[ -f "$PREFIX/.laika-deps-ok" ]] && exit 0
 
+# a prebuilt prefix from github.com/petrasvestartas/laika_deps when it has one for this platform
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) PLATFORM=linux-x64 ;;
+    Darwin-arm64) PLATFORM=macos-arm64 ;;
+    Darwin-x86_64) PLATFORM=macos-x64 ;;
+    MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) PLATFORM=windows-x64 ;;
+    *) PLATFORM= ;;
+esac
+mkdir -p "$ROOT"
+ARCHIVE=$ROOT/protobuf-$VERSION-$PLATFORM.tar.gz
+if [[ -n $PLATFORM ]] && curl -fsSL -o "$ARCHIVE" "https://github.com/petrasvestartas/laika_deps/releases/download/protobuf-$VERSION/protobuf-$VERSION-$PLATFORM.tar.gz"; then
+    rm -rf "$PREFIX" && mkdir -p "$PREFIX" && tar -xzf "$ARCHIVE" -C "$PREFIX" && rm -f "$ARCHIVE"
+    [[ -f "$PREFIX/.laika-deps-ok" ]] && exit 0
+fi
+
 # a clone without its marker was interrupted: start it again
 clone() {
     [[ -f "$3/.laika-deps-clone-ok" ]] && return 0
@@ -49,7 +64,7 @@ cmake --build "$BUILD" --parallel "$JOBS"
 cmake --install "$BUILD"
 touch "$PREFIX/.laika-deps-ok"
 
-# description: build protobuf <version> with abseil once and install it where laika_cpp/CMakeLists.txt looks first.
+# description: download protobuf <version> with abseil from laika_deps, else build it once, and install it where laika_cpp/CMakeLists.txt looks first.
 #
 # directory: cd ~/code/code_cpp/wood_research/laika
 # run: timeout 10m systemd-run --user --scope -p MemoryMax=6G bash/deps_protobuf.sh 36.2
