@@ -1,7 +1,9 @@
-import json, sys, subprocess, math
+import json, os, sys, subprocess, math
 import numpy as np, cv2
-C = 'cache'; FPS = 30; OW, OH = 3840, 2160; BG = 244
-COLS, ROWS = 23, 19
+# FORMAT=facebook: 4K landscape on a 23 x 19 grid; FORMAT=instagram: a 1080 x 1920 reel on a 13 x 35 grid
+FORMAT = os.environ.get('FORMAT', 'facebook')
+C = 'cache'; FPS = 30
+OW, OH, COLS, ROWS = (1080, 1920, 13, 35) if FORMAT == 'instagram' else (3840, 2160, 23, 19)
 T_HOLD, T_ZOOM, T_END = 5.0, 47.0, 60.0
 W0, W1 = 1500.0 * OW / 1920, 0.995 * min(OW / COLS, OH / (ROWS * 2 / 3))
 PERIOD, K, A = 5.0, 0.06, 0.55
@@ -9,6 +11,8 @@ LEVELS = [120, 240, 480, 960]
 idx = json.load(open(f'{C}/index.json')); counts = idx['counts']
 start = np.concatenate([[0], np.cumsum(counts)]).astype(int)
 mm = {L: np.load(f'{C}/L{L}.npy', mmap_mode='r') for L in LEVELS}
+# the canvas takes the tiles' own background, the corner of the first frame of each
+BG = int(np.median([mm[120][b][2, 2].mean() for b in start[:-1]]))
 cx, cy = COLS // 2, ROWS // 2
 cells = sorted(((c, r) for r in range(ROWS) for c in range(COLS)), key=lambda p: (math.hypot(p[0] - cx, (p[1] - cy) * 2 / 3), math.atan2(p[1] - cy, p[0] - cx)))
 # Pairwise joints only, each once (linked_tenons_wall is linked_tenons pixel for pixel): no element scenes, round wood, joints of three or more members,
