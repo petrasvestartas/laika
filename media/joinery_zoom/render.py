@@ -23,7 +23,7 @@ def gif(sidx):
         fr = np.stack([np.asarray(f.convert('RGB'))[:, :, ::-1] for f in ImageSequence.Iterator(Image.open(os.path.join(idx['gifs'], idx['order'][sidx])))])
         np.save(f'{p}.{os.getpid()}.npy', fr); os.replace(f'{p}.{os.getpid()}.npy', p)
     return np.load(p, mmap_mode='r')
-@functools.lru_cache(maxsize=96)
+@functools.lru_cache(maxsize=32)
 def big(sidx, k, L):
     name = idx['order'][sidx]
     im = cv2.imread(os.path.join(HI[name], f'{k:03d}.png')) if name in HI else np.ascontiguousarray(gif(sidx)[k])
@@ -70,7 +70,8 @@ def assembly(p):
     return np.where(p < 0.12, 0, np.where(p < 0.45, ss((p - 0.12) / 0.33), np.where(p < 0.62, 1, np.where(p < 0.95, 1 - ss((p - 0.62) / 0.33), 0))))
 def width(t):
     if t <= T_HOLD: return W0
-    u = ss((min(t, T_ZOOM) - T_HOLD) / (T_ZOOM - T_HOLD))
+    # eased out: the neighbours come into view at once, the pull-back settles on the whole grid
+    u = 1 - (1 - (min(t, T_ZOOM) - T_HOLD) / (T_ZOOM - T_HOLD)) ** 2.2
     return math.exp(math.log(W0) + (math.log(W1) - math.log(W0)) * u)
 def frame(t):
     dw = width(t); s = dw / 960
