@@ -118,9 +118,9 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
             TechnicalSheet {
                 kicker: "TUTORIAL 08 · L5 LAIKA-VIEWER-ENGINE".to_owned(),
                 heading: "Dotted Engine Commands, Arctic Toggle, and Rhino3D Aliases".to_owned(),
-                subtitle: "45 deterministic commands (<area>.<thing>) plus single-word CAD shorthand.".to_owned(),
+                subtitle: "46 deterministic commands (<area>.<thing>) plus single-word CAD shorthand.".to_owned(),
                 cards: [
-                    card("SPEC", "Self-Describing Registry", "45 commands + json_schema()", ["Validated <area>.<thing> grammar", "Auto-snapshots undo on mutates_doc", "Zero modal dialogs in engine calls"], DiagramVisual::DottedCommandBus),
+                    card("SPEC", "Self-Describing Registry", "46 commands + json_schema()", ["Validated <area>.<thing> grammar", "Auto-snapshots undo on mutates_doc", "Zero modal dialogs in engine calls"], DiagramVisual::DottedCommandBus),
                     card("PARSE", "Rhino3D Aliases + JSON", "arctic | box 120 240 600 | bbox", ["Toggles Arctic GTAO & floor shadows", "Resolves CPlane/w/@/polar tokens", "Fuzzy prefix/label dock completion"], DiagramVisual::UnitScaleAndBounds),
                     card("OPS", "BRep, NURBS & Measure", "block_with_hole | cut_plane | revolve", ["Box, Cylinder, Sphere, Cone, Torus", "Arc, Circle, Extrude, Wave, Revolve", "Exact SI m^3 volume, BBox & dist"], DiagramVisual::NurbsAndBrepPatch),
                 ],
@@ -147,7 +147,7 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
                 subtitle: "Zero-Python/JS agent automation auto-generated from COMMANDS and serde UiState.".to_owned(),
                 cards: [
                     card("RPC", "JSON-RPC 2.0 Transport", "initialize / ping / tools / resources", ["Protocol revision 2024-11-05", "Graceful structured parse errors", "Stateless notifications ignored"], DiagramVisual::McpJsonRpcSchema),
-                    card("TOOLS", "Zero-Drift Tool Catalog", "COMMANDS[i].json_schema()", ["45 tools always match UI & CLI", "Drives BRep, NURBS & Element ops", "isError=true on domain Result::Err"], DiagramVisual::NurbsAndBrepPatch),
+                    card("TOOLS", "Zero-Drift Tool Catalog", "COMMANDS[i].json_schema()", ["46 tools always match UI & CLI", "Drives BRep, NURBS & Element ops", "isError=true on domain Result::Err"], DiagramVisual::NurbsAndBrepPatch),
                     card("RES", "Live Document & UI URI", "laika://document/summary & ui/state", ["Exposes objects, layers & camera", "Reads serde UiState directly", "Drives headless & agent workflows"], DiagramVisual::UndoSnapshotRing),
                 ],
             },

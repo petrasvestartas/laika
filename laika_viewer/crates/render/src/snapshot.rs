@@ -4,6 +4,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::device::{DisplayStyle, RenderDevice};
 #[cfg(not(target_arch = "wasm32"))]
+use crate::outline::{OutlinePass, PostFx};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::packet::{GizmoDrawState, ScenePacket};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pick::map_buffer_sync;
@@ -36,29 +38,32 @@ pub fn render_scene_rgba8(
     gizmo: Option<&GizmoDrawState>,
     grid: bool,
 ) -> Result<Vec<u8>> {
-    let ao = style == DisplayStyle::Arctic;
-    render_scene_rgba8_ao(
-        rd, pkt, cam, cp, w, h, bg, style, opacity, sec, gizmo, grid, ao,
+    let (bg, fx) = (
+        style.clear_rgba(bg.to_f32_array()),
+        PostFx::for_style(style),
+    );
+    render_scene_rgba8_fx(
+        rd, pkt, cam, cp, w, h, bg, style, opacity, sec, gizmo, grid, fx,
     )
 }
 
-/// Render a `ScenePacket` offscreen with explicit control over GTAO + ground contact shadows.
+/// Render a `ScenePacket` offscreen over clear colour `bg` with explicit `PostFx` passes.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
-pub fn render_scene_rgba8_ao(
+pub fn render_scene_rgba8_fx(
     rd: &RenderDevice,
     pkt: &ScenePacket,
     cam: &OrbitCamera,
     cp: &CPlane,
     width: u32,
     height: u32,
-    bg: Rgba8,
+    bg: [f32; 4],
     style: DisplayStyle,
     opacity: f32,
     sec: Option<[f64; 4]>,
     gizmo: Option<&GizmoDrawState>,
     show_grid: bool,
-    enable_ao: bool,
+    fx: PostFx,
 ) -> Result<Vec<u8>> {
     let (w, h) = (width.clamp(1, 4_096), height.clamp(1, 4_096));
     let fmt = wgpu::TextureFormat::Rgba8Unorm;
@@ -82,36 +87,27 @@ pub fn render_scene_rgba8_ao(
         mapped_at_creation: false,
     });
 
-    let bg_f = if style == DisplayStyle::Arctic {
-        [0.949, 0.949, 0.941, 1.0]
-    } else {
-        bg.to_f32_array()
-    };
     let clear = wgpu::Color {
-        r: f64::from(bg_f[0]),
-        g: f64::from(bg_f[1]),
-        b: f64::from(bg_f[2]),
+        r: f64::from(bg[0]),
+        g: f64::from(bg[1]),
+        b: f64::from(bg[2]),
         a: 1.0,
     };
-    let mut ssao = enable_ao.then(|| SsaoPass::new(rd, fmt));
     let mut enc = rd.device.create_command_encoder(&Default::default());
     {
         let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, Some(clear));
         gpu.draw_base_pass(&mut pass, style, opacity, show_grid);
     }
-    if let Some(ao) = &mut ssao {
+    if fx.ao {
+        let mut ao = SsaoPass::new(rd, fmt);
+        ao.ground_shadow = fx.ground;
         let anc = gpu.rebase.anchor_mm;
-        ao.encode(
-            rd,
-            &mut enc,
-            &depth_v,
-            &color_v,
-            cam,
-            cp,
-            anc,
-            [w, h],
-            style,
-        );
+        let size = [w, h];
+        ao.encode(rd, &mut enc, &depth_v, &color_v, cam, cp, anc, size, style);
+    }
+    if fx.outline_px > 0.0 {
+        let mut outline = OutlinePass::new(rd, fmt);
+        outline.encode(rd, &mut enc, &depth_v, &color_v, [w, h], fx.outline_px);
     }
     {
         let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, None);
@@ -245,8 +241,11 @@ mod tests {
             &rd, &pkt, &cam, &cp, 640, 360, bg, st, 1.0, None, None, false,
         )
         .unwrap();
-        // Floor pixel directly beneath the box must be darkened by Arctic contact shadow!
-        assert!(rgba[(295 * 640 + 320) * 4] + 10 < rgba[(12 * 640 + 12) * 4]);
+        // Floor pixel just below the box's front corner must be darkened by the contact shadow.
+        assert!(rgba[(284 * 640 + 320) * 4] + 10 < rgba[(12 * 640 + 12) * 4]);
+        // Arctic's silhouette outline inks the box's left side on the middle row (`x ~ 235`).
+        let left = &rgba[(180 * 640 + 215) * 4..(180 * 640 + 255) * 4];
+        assert!(left.as_chunks::<4>().0.iter().any(|p| p[0] < 60));
         let out = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));

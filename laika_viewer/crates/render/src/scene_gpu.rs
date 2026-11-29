@@ -214,10 +214,17 @@ impl SceneGpu {
             pass.set_pipeline(&self.grid_pipe);
             pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
         }
+        let see_through = style != DisplayStyle::XRay && opacity < 0.999;
+        if see_through && style.draws_edges() && self.stroke_count > 0 {
+            // Hidden edges first: translucent faces then veil them by one `opacity` per layer.
+            pass.set_pipeline(&self.ribbon_pipe);
+            pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
+            pass.draw(0..9, 0..self.stroke_count);
+        }
         if style.draws_solids() && self.index_count > 0 {
             let pipe = if style == DisplayStyle::XRay {
                 &self.xray_pipe
-            } else if opacity < 0.999 {
+            } else if see_through {
                 &self.translucent_pipe
             } else {
                 &self.mesh_pipe
@@ -247,17 +254,6 @@ impl SceneGpu {
             pass.set_vertex_buffer(0, self.gizmo_buf.slice(..));
             pass.draw(0..9, 0..self.gizmo_count);
         }
-    }
-
-    /// Convenience single-pass recorder when screen-space AO is not interleaved.
-    pub fn draw_into_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        style: DisplayStyle,
-        show_grid: bool,
-    ) {
-        self.draw_base_pass(pass, style, 1.0, show_grid);
-        self.draw_overlay_pass(pass, style);
     }
 
     pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 3], [u32; 2]) {

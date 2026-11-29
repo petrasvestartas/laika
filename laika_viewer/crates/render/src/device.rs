@@ -33,6 +33,14 @@ impl DisplayStyle {
         !matches!(self, Self::Wireframe)
     }
 
+    /// Viewport clear colour: Arctic's warm gallery white, otherwise the theme background.
+    pub const fn clear_rgba(self, theme_bg: [f32; 4]) -> [f32; 4] {
+        match self {
+            Self::Arctic => [0.949, 0.949, 0.941, 1.0],
+            _ => theme_bg,
+        }
+    }
+
     pub const fn draws_edges(self) -> bool {
         matches!(
             self,

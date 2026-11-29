@@ -688,4 +688,15 @@ The pass uses screen-space depths and neighbours. Changing the view changes thos
 
 </details>
 
+## The same subject in the current viewer
+
+The listings above reconstruct the historical lesson. The maintained layered workspace keeps ambient occlusion in `crates/render/src/ssao.rs` and `crates/render/src/shaders/ssao.wgsl`, taught in [Tutorial 4](journey/tutorial-four-render.md). It searches horizons at full resolution instead of through a depth pyramid, and keeps the result subtle by tying both radii to the view: occlusion reaches `1.5%` and the floor contact shadow `5%` of the camera distance, each sample fades with its 3D distance, and the floor term darkens by at most `30%`. A sample on another object far behind the silhouette therefore adds nothing, so no dark halo forms around the outline.
+
+Render one of Wood's family scenes both ways from `laika_viewer` and compare the silhouettes:
+
+```sh
+cargo run --release --target x86_64-unknown-linux-gnu -p laika-viewer-cli -- render-pb target/ao.png scene.pb
+VIEWER_AO=0 cargo run --release --target x86_64-unknown-linux-gnu -p laika-viewer-cli -- render-pb target/no-ao.png scene.pb
+```
+
 [Next step: 33](33-contact-shadows.md)

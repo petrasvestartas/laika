@@ -2,7 +2,7 @@
 //! contact shadows + 2-pass separable cross-bilateral filter for Arctic & Studio modes.
 
 use crate::device::{DisplayStyle, RenderDevice};
-use crate::pipelines::bgl_entry;
+use crate::pipelines::{bgl_entry, tex_bgl_entry};
 use crate::shaders::SSAO_WGSL;
 use bytemuck::{Pod, Zeroable};
 use laika_viewer_geometry::{CPlane, OrbitCamera};
@@ -45,8 +45,8 @@ impl SsaoUniform {
             let th = (0.5 * cam.fov_y_rad).tan();
             (th * aspect, th, (dist_mm * 2.0e-2).max(0.05), dist_mm)
         };
-        let ao_r = (dist_mm * 0.16).clamp(35.0, 900.0) as f32;
-        let gnd_r = (dist_mm * 0.42).clamp(90.0, 2_400.0) as f32;
+        let ao_r = (dist_mm * 0.015).clamp(2.0, 600.0) as f32;
+        let gnd_r = (dist_mm * 0.05).clamp(8.0, 2_400.0) as f32;
         let strength = if style == DisplayStyle::Arctic {
             1.0
         } else {
@@ -77,19 +77,8 @@ pub struct SsaoPass {
     ping_tex: wgpu::Texture,
     pong_tex: wgpu::Texture,
     size_px: [u32; 2],
-}
-
-fn tex_bgl_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
+    /// Floor contact shadows on the `CPlane`; off when the scene has no floor.
+    pub ground_shadow: bool,
 }
 
 impl SsaoPass {
@@ -129,6 +118,7 @@ impl SsaoPass {
             ping_tex: alloc_r8(dev, 16, 16),
             pong_tex: alloc_r8(dev, 16, 16),
             size_px: [16, 16],
+            ground_shadow: true,
         }
     }
 
@@ -151,7 +141,8 @@ impl SsaoPass {
             self.pong_tex = alloc_r8(&rd.device, pw, ph);
             self.size_px = [pw, ph];
         }
-        let ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style);
+        let mut ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style);
+        ubo.light_dir[3] = f32::from(u8::from(self.ground_shadow));
         rd.queue
             .write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 
@@ -191,7 +182,7 @@ impl SsaoPass {
     }
 }
 
-fn alloc_r8(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
+pub(crate) fn alloc_r8(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
     dev.create_texture(&wgpu::TextureDescriptor {
         label: Some("ssao-r8"),
         size: wgpu::Extent3d {
@@ -208,7 +199,7 @@ fn alloc_r8(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
     })
 }
 
-fn fs_pipe(
+pub(crate) fn fs_pipe(
     dev: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
@@ -243,7 +234,7 @@ fn fs_pipe(
     })
 }
 
-fn run_fs(
+pub(crate) fn run_fs(
     enc: &mut wgpu::CommandEncoder,
     label: &str,
     target: &wgpu::TextureView,

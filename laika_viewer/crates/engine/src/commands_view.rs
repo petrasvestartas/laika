@@ -117,31 +117,32 @@ pub fn cmd_view_display_mode(doc: &mut Document, args: &Value) -> Result<Command
 }
 
 pub fn cmd_view_arctic(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(doc.display.style != DisplayStyle::Arctic);
-    doc.display.style = if on {
-        DisplayStyle::Arctic
-    } else {
-        DisplayStyle::ShadedEdges
-    };
-    let msg = if on {
-        "Arctic On (GTAO + ground contact shadows)"
-    } else {
-        "Arctic Off"
-    };
+    let on = toggle(args, doc.display.style == DisplayStyle::Arctic);
+    doc.display.style = [DisplayStyle::ShadedEdges, DisplayStyle::Arctic][usize::from(on)];
+    let msg = ["Arctic Off", "Arctic On (GTAO, contact shadows, outline)"][usize::from(on)];
     view_out("view.arctic", msg, json!({ "arctic": on }))
 }
 
 pub fn cmd_view_shadows(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(!doc.display.shadows);
+    let on = toggle(args, doc.display.shadows);
     doc.display.shadows = on;
     let msg = if on { "Shadows On" } else { "Shadows Off" };
     view_out("view.shadows", msg, json!({ "shadows": on }))
+}
+
+/// `Outline On|Off`: the black silhouette around every solid, in any display style.
+pub fn cmd_view_outline(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let on = toggle(args, doc.display.uses_outline());
+    doc.display.outline = Some(on);
+    let msg = if on { "Outline On" } else { "Outline Off" };
+    view_out("view.outline", msg, json!({ "outline": on }))
+}
+
+/// `enabled` when given, else the opposite of `current`.
+fn toggle(args: &Value, current: bool) -> bool {
+    args.get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!current)
 }
 
 pub fn cmd_view_opacity(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -162,10 +163,7 @@ pub fn cmd_view_opacity(doc: &mut Document, args: &Value) -> Result<CommandOutpu
 }
 
 pub fn cmd_view_grid(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(!doc.display.show_grid);
+    let on = toggle(args, doc.display.show_grid);
     doc.display.show_grid = on;
     let msg = if on {
         "CPlane Grid On"

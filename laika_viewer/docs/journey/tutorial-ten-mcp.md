@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`45` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
+Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`46` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
 
 ![Agent-authored timber portal frame — perforated steel BRep anchor plates, mortised timber Element posts & tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
 

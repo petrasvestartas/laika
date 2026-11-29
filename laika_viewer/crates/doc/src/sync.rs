@@ -109,7 +109,7 @@ impl Document {
                 entity_slot: rec.id.to_pick_slot(),
                 line_width_px: 1.0,
                 point_size_px: 5.0,
-                reserved: [1.0, 0.0, 0.0, 0.0],
+                reserved: [1.0, f32::from(u8::from(node_rgba.is_some())), 0.0, 0.0],
             });
             packet.world_translations_mm.push(world_trans);
         }

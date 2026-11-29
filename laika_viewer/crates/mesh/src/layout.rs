@@ -35,7 +35,7 @@ pub struct InstanceRow {
     pub entity_slot: u32,    //  4 B: 1-based EntityId pick slot
     pub line_width_px: f32,  //  4 B: stroke width multiplier
     pub point_size_px: f32,  //  4 B: point/cloud radius in pixels
-    pub reserved: [f32; 4],  // 16 B: opacity/effect parameters
+    pub reserved: [f32; 4],  // 16 B: [opacity, 1 = own node colour (Arctic keeps it), 0, 0]
 }
 
 const _: () = assert!(core::mem::size_of::<InstanceRow>() == 112);

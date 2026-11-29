@@ -9,7 +9,8 @@ use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
 use laika_viewer_render::{
-    DisplayStyle, GizmoDrawState, RenderDevice, SceneGpu, ScenePacket, SsaoPass, begin_cad_pass,
+    GizmoDrawState, OUTLINE_CSS_PX, OutlinePass, RenderDevice, SceneGpu, ScenePacket, SsaoPass,
+    begin_cad_pass,
 };
 
 /// Live GPU target and pointer-drag state for the central 3D viewport.
@@ -17,6 +18,7 @@ pub struct ViewportTarget {
     rd: RenderDevice,
     scene_gpu: SceneGpu,
     ssao: SsaoPass,
+    outline: OutlinePass,
     color_tex: wgpu::Texture,
     depth_tex: wgpu::Texture,
     texture_id: egui::TextureId,
@@ -32,7 +34,7 @@ impl ViewportTarget {
         let rd = RenderDevice::from_parts(render_state.device.clone(), render_state.queue.clone());
         let fmt = wgpu::TextureFormat::Rgba8Unorm;
         let scene_gpu = SceneGpu::new(&rd, fmt);
-        let ssao = SsaoPass::new(&rd, fmt);
+        let (ssao, outline) = (SsaoPass::new(&rd, fmt), OutlinePass::new(&rd, fmt));
         let (color_tex, color_view, depth_tex) = alloc_targets(&rd.device, 64, 64);
         let texture_id = render_state.renderer.write().register_native_texture(
             &rd.device,
@@ -43,6 +45,7 @@ impl ViewportTarget {
             rd,
             scene_gpu,
             ssao,
+            outline,
             color_tex,
             depth_tex,
             texture_id,
@@ -120,11 +123,10 @@ impl ViewportTarget {
 
         let color_view = self.color_tex.create_view(&Default::default());
         let depth_view = self.depth_tex.create_view(&Default::default());
-        let bg = if doc.display.style == DisplayStyle::Arctic {
-            [0.949, 0.949, 0.941, 1.0]
-        } else {
-            doc.theme.viewport_bg.to_f32_array()
-        };
+        let bg = doc
+            .display
+            .style
+            .clear_rgba(doc.theme.viewport_bg.to_f32_array());
         let clear = wgpu::Color {
             r: f64::from(bg[0]),
             g: f64::from(bg[1]),
@@ -153,6 +155,11 @@ impl ViewportTarget {
                 [pw, ph],
                 doc.display.style,
             );
+        }
+        if doc.display.uses_outline() {
+            let (depth, width) = (&depth_view, OUTLINE_CSS_PX * ppp);
+            let out = &mut self.outline;
+            out.encode(&self.rd, &mut enc, depth, &color_view, [pw, ph], width);
         }
         {
             let mut pass = begin_cad_pass(&mut enc, &color_view, &depth_view, None);

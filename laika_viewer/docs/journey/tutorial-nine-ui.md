@@ -8,7 +8,7 @@ Build the `L6` `laika-viewer-ui-egui` crate (`state`, `theme`, `picking`, `viewp
 
 ## How it works
 
-`UiState` holds only pure serializable view state (panel visibility, command-dock draft, log lines, active Gumball handle, and frame counter). Instead of relying on window swapchain depth state—which differs across backends and clears to forward `1.0`—`ViewportTarget` allocates its own `(Rgba8Unorm, Depth32Float)` texture pair resized to the central panel, clears `Depth32Float` to `0.0` for Infinite Reverse-Z, encodes `SceneGpu::draw_into_pass`, and registers the colour view with `egui_wgpu::Renderer::register_native_texture`. Every toolbar button, layer checkbox, and Command Dock submission in `panels.rs` delegates to `laika_viewer_engine::run_by_id` or `run_command_line`, while `apps/laika-viewer` launches the finished `LaikaWorkbench` on native `wgpu` in `80` lines!
+`UiState` holds only pure serializable view state (panel visibility, command-dock draft, log lines, active Gumball handle, and frame counter). Instead of relying on window swapchain depth state—which differs across backends and clears to forward `1.0`—`ViewportTarget` allocates its own `(Rgba8Unorm, Depth32Float)` texture pair resized to the central panel, clears `Depth32Float` to `0.0` for Infinite Reverse-Z, encodes `SceneGpu::draw_base_pass`, the optional `SsaoPass` and `OutlinePass` (Arctic, `shadows`, `outline`), then `draw_overlay_pass`, and registers the colour view with `egui_wgpu::Renderer::register_native_texture`. Every toolbar button, layer checkbox, and Command Dock submission in `panels.rs` delegates to `laika_viewer_engine::run_by_id` or `run_command_line`, while `apps/laika-viewer` launches the finished `LaikaWorkbench` on native `wgpu` in `80` lines!
 
 ![Serializable UiState, offscreen Rgba8Unorm + Depth32Float egui texture registration, and command-driven panels](../screenshots/tutorials/explain-09-ui.png)
 
@@ -53,10 +53,10 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### Offscreen Reverse-Z + `SsaoPass` target registered in `egui_wgpu` (`crates/ui-egui/src/viewport.rs:31:168`)
+### Offscreen Reverse-Z + `SsaoPass` target registered in `egui_wgpu` (`crates/ui-egui/src/viewport.rs:33:175`)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:31:168"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:33:175"
 ```
 
 Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `ViewportTarget::draw` reallocates `color_tex` (`Rgba8Unorm`) and `depth_tex` (`Depth32Float`) and updates `self.texture_id` in place via `update_egui_texture_from_wgpu_texture`, allowing `egui` tooltips, resize splitters, and popups to composite cleanly over the 3D CAD pass on both native desktop and WebAssembly.

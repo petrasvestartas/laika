@@ -147,7 +147,7 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             }
             sum += hor;
         }
-        return clamp((sum / 16.0) * 2.85 * ubo.params.w, 0.0, 0.62);
+        return clamp((sum / 16.0) * 1.3 * ubo.params.w, 0.0, 0.3);
     }
 
     let p = solid_pos(px, z);

@@ -36,6 +36,7 @@ struct VsOut {
     @location(1) world_nrm: vec3<f32>,
     @location(2) color: vec4<f32>,
     @location(3) @interpolate(flat) flags: u32,
+    @location(4) @interpolate(flat) own_color: f32,
 };
 
 fn unpack_rgba8(c: u32) -> vec4<f32> {
@@ -87,6 +88,7 @@ fn vs_main(v: VsIn) -> VsOut {
         out.world_nrm = vec3<f32>(0.0, 0.0, 1.0);
         out.color = vec4<f32>(0.0);
         out.flags = inst.flags;
+        out.own_color = 0.0;
         return out;
     }
     let rot_pos = (inst.model * vec4<f32>(v.pos, 1.0)).xyz;
@@ -96,6 +98,7 @@ fn vs_main(v: VsIn) -> VsOut {
     out.world_nrm = cofactor_normal(inst.model, oct32_decode(v.normal_oct));
     out.color = unpack_rgba8(v.color_rgba) * inst.tint_rgba;
     out.flags = inst.flags;
+    out.own_color = inst.reserved.y;
     return out;
 }
 
@@ -124,13 +127,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     var lit: vec3<f32>;
     if (abs(style - 3.0) < 0.25) {
-        // McNeel Rhino3D Arctic mode: gallery-white plaster sculpted by sky dome + GTAO pass.
-        let chalk = vec3<f32>(0.965, 0.965, 0.958);
-        let sky = 0.5 + 0.5 * n.z;
-        let key = max(dot(n, key_dir), 0.0);
-        let fill = max(dot(n, normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.35))), 0.0);
-        let dome = 0.68 + 0.18 * sky + 0.11 * key + 0.05 * fill;
-        lit = chalk * min(dome, 1.0);
+        // Arctic: light-grey chalk (or the object's own colour) under a soft sky dome only;
+        // `pow(sky, 1 / 2.2)` applies the linear `0.72..1.0` sky to display-encoded colour.
+        let chalk = mix(vec3<f32>(0.916), base, in.own_color);
+        let sky = mix(0.72, 1.0, 0.5 + 0.5 * n.z);
+        lit = chalk * pow(sky, 0.454545);
     } else {
         let ndl = max(dot(n, key_dir), 0.0);
         let fill_dir = normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.45));
