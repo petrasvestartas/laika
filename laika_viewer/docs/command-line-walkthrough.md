@@ -32,7 +32,7 @@ Enter `Layers Off` to make room again. Closing the panel does not delete its obj
 
 ## Step 3 · Change how the same scene is drawn
 
-Enter `Arctic On`. Look for the contact shading and outlines. Then enter `Opacity 0.4`; faces become translucent while edges remain readable. These are display settings, so they should not create new geometry.
+Enter `Arctic On`. Look for the light-grey sky shading, the soft contact shading under and inside the boxes, and the bold black outline around each silhouette. Enter `Outline Off` and `Outline On` to see that the outline is its own pass: the shading stays while the silhouette ink comes and goes. Then enter `Opacity 0.4`; faces become translucent but keep their Arctic shading, and the edges behind them show through, fainter for every face in front. These are display settings, so they should not create new geometry.
 
 ![The selected scene with Arctic shading enabled.](screenshots/practice/viewer-arctic.png)
 

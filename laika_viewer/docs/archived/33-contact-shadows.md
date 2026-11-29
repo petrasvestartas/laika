@@ -172,4 +172,22 @@ Source geometry, source identity and camera placement should remain unchanged. P
 
 </details>
 
+## The same subject in the current viewer
+
+The listings above reconstruct the historical lesson. In the maintained layered workspace the switches are engine commands in `crates/engine/src/commands_view.rs` ([Tutorial 8](journey/tutorial-eight-commands.md)) over `DisplaySettings` in `crates/doc/src/display.rs`:
+
+- `arctic` (`view.arctic`) selects the Arctic style: light-grey chalk under a soft sky dome, GTAO with a floor contact shadow, and the black silhouette outline.
+- `outline on|off` (`view.outline`) overrides the outline in any style; `shadows on|off` (`view.shadows`) adds GTAO outside Arctic.
+- `opacity 0.45` (`view.opacity`) keeps the Arctic shading on translucent faces and lets the edges behind them show through.
+
+None of them refits the camera or changes the selection. The outline itself is `OutlinePass` in `crates/render/src/outline.rs` and `crates/render/src/shaders/outline.wgsl` ([Tutorial 5](journey/tutorial-five-picking.md)): it reads the depth buffer after the solids and inks a rim `1.6875` CSS px wide, times the device pixel ratio, outside every silhouette.
+
+Wood's documentation tools draw the same look headlessly with `render-pb`; `VIEWER_THICKNESS` scales the pen and the outline, `VIEWER_DPR` converts CSS to device pixels, and `VIEWER_VIEW=iso` looks along `(0.433, 0.75, -0.5)`:
+
+```sh
+VIEWER_W=1800 VIEWER_H=1200 VIEWER_DPR=2 VIEWER_THICKNESS=1 VIEWER_VIEW=iso VIEWER_PLANE_SIZE=0 \
+VIEWER_NO_GRID=1 VIEWER_AO=1 VIEWER_OUTLINES=1 VIEWER_OPACITY=0.45 \
+cargo run --release --target x86_64-unknown-linux-gnu -p laika-viewer-cli -- render-pb target/arctic.png scene.pb
+```
+
 [Next step: 35](35-attributes.md)

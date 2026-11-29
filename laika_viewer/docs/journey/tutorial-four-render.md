@@ -2,9 +2,9 @@
 
 ## Goal
 
-Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `packet`, `pipelines`, `shaders`, `ssao`, `scene_gpu`, and six WGSL passes: `mesh`, `ribbon`, `point`, `grid`, `ssao`, and `gizmo`) with `naga` shader validation, a **finite McNeel Rhino3D `CPlane` construction grid** (`grid.wgsl`, zero radial fade!), **`Depth32Float`-driven Jimenez GTAO + 3D ground-contact `Arctic` shadows** (`ssao.wgsl` + `SsaoPass`), cofactor normal lighting, translucent/X-Ray passes, and backface-culled screen-space strokes.
+Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `packet`, `pipelines`, `shaders`, `ssao`, `scene_gpu`, and six WGSL passes: `mesh`, `ribbon`, `point`, `grid`, `ssao`, and `gizmo`) with `naga` shader validation, a **finite McNeel Rhino3D `CPlane` construction grid** (`grid.wgsl`, zero radial fade!), **`Depth32Float`-driven Jimenez GTAO + 3D ground-contact `Arctic` shadows** (`ssao.wgsl` + `SsaoPass`), cofactor normal lighting, translucent faces with visible hidden edges, X-Ray, and backface-culled screen-space strokes.
 
-![McNeel Rhino3D-style Arctic GTAO crease & floor contact shadows over a bicubic NURBS wave canopy, revolved NURBS vessel, cylindrical BRep columns, and finite CPlane grid](../screenshots/tutorials/t04.png)
+![Arctic chalk shading with the black silhouette outline and soft GTAO contact shading over a bicubic NURBS wave canopy, revolved NURBS vessel, cylindrical BRep columns, and finite CPlane grid](../screenshots/tutorials/t04.png)
 
 > **Preview note:** The render above previews the finite Rhino3D `CPlane` grid and `SsaoPass` Arctic contact shadows you write in this tutorial; in the very next lesson ([Tutorial 5](tutorial-five-picking.md)) you wire offscreen PNG readback (`target/tutorial-05-pick.png`), and in [Tutorial 8](tutorial-eight-commands.md)–[Tutorial 9](tutorial-nine-ui.md) typing **`arctic`** in the Command Dock (or pressing `G`) toggles these shadows live at `60 fps`!
 
@@ -55,7 +55,7 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 7):
+// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 9):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod device;
 pub mod packet;
@@ -72,10 +72,10 @@ pub use laika_viewer_render as render;
 
 ## Core code walkthrough
 
-### 16-byte-aligned `176 B` `FrameUniform` with `CPlane` basis (`crates/render/src/device.rs:48:126`)
+### 16-byte-aligned `176 B` `FrameUniform` with `CPlane` basis (`crates/render/src/device.rs:56:134`)
 
 ```rust
---8<-- "laika_viewer/crates/render/src/device.rs:48:126"
+--8<-- "laika_viewer/crates/render/src/device.rs:56:134"
 ```
 
 `FrameUniform` packs `cplane_x` (`[xx, xy, xz, GRID_HALF_CELLS]`) and `cplane_y` (`[yx, yy, yz, major_step_mm]`) alongside the anchored `cplane_origin` and `section_plane`, allowing `grid.wgsl` to orient the finite Rhino3D drafting grid onto `WorldXY`, `WorldXZ`, `WorldYZ`, or any 3-point custom `CPlane`.
@@ -96,13 +96,13 @@ Instances `0..120` draw all non-axis minor (`100 mm`) and major (`1,000 mm` + ou
 
 Because `grid_pipe` disables `depth_write`, bare floor and grid-line pixels both carry `z == 0.0` in `Depth32Float`: `fs_ao` intersects the eye ray with the active `CPlane` and marches `16` jittered directions against surrounding `z > 0` solid occluders (`h = dot(delta, n_up) > 0.8 mm`), casting seamless soft contact shadows across both the studio floor and the Rhino3D grid lines! On solid pixels (`z > 0`), `fs_ao` integrates Jimenez GTAO cosine-weighted horizon slices (`gtao_arc`) to darken concave pockets, through-holes, and beam-column soffits.
 
-### Multiplicative Reverse-Z bias & `oct16×2` back-edge culling (`crates/render/src/shaders/ribbon.wgsl:79:119`)
+### Multiplicative Reverse-Z bias & `oct16×2` back-edge culling (`crates/render/src/shaders/ribbon.wgsl:79:120`)
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:79:119"
+--8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:79:120"
 ```
 
-In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_main` decodes both adjacent face normals `(n0, n1)` from `s.facing_oct` and culls back-facing edges in the vertex stage, while `bias_reverse_z` nudges visible creases toward the eye by `0.04%`.
+In opaque solid modes (`ShadedEdges`, `Arctic`) with fully opaque faces and no active section cut, `vs_main` decodes both adjacent face normals `(n0, n1)` from `s.facing_oct` and culls back-facing edges in the vertex stage, while `bias_reverse_z` nudges visible creases toward the eye by `0.04%`. With translucent faces (`frame.light_dir.w < 1`) every edge survives, so hidden edges can show through.
 
 ## Build
 
@@ -158,8 +158,8 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 
 ### Step 6 · `crates/render/src/shaders/mesh.wgsl`
 
-- **What you're building:** Solid surface shader with `oct32_decode`, `cofactor_normal`, section-plane discard + backface cut tint, Studio lighting, gallery-white Rhino3D `Arctic` plaster (`0.965`), and selection/hover highlights.
-- **Key invariant:** Keeping unoccluded `Arctic` surfaces bright (`~0.93`) lets `SsaoPass`'s alpha-blended GTAO and ground contact shadows sculpt concave creases and floor junctions with clean architectural contrast.
+- **What you're building:** Solid surface shader with `oct32_decode`, `cofactor_normal`, section-plane discard + backface cut tint, Studio lighting, the light-grey `Arctic` chalk (`0.916`, or the object's own colour when its node carries one), and selection/hover highlights.
+- **Key invariant:** `Arctic` lights only with a soft sky dome (`0.72` below to `1.0` above, gamma-encoded), so tops read `233`, walls `218` and the outline, creases and GTAO carry the shape, as in Wood's documentation drawings.
 - **Watch out for:** `FLAG_HIDDEN` (`bit 2 = 4u`) collapses hidden vertices outside the clip volume (`vec4(2.0, 2.0, 2.0, 1.0)`) without rebuilding the scene VBO!
 
 ```wgsl
@@ -169,8 +169,8 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 ### Step 7 · `crates/render/src/shaders/ribbon.wgsl`
 
 - **What you're building:** Screen-space anti-aliased quad extrusion (`corners 0..6`) + `12 px` directional arrowhead triangles (`corners 6..9`) with `oct16×2` hidden-line culling.
-- **Key invariant:** In `Arctic` mode (`style == 3.0`), solid face creases soften to `0.46` alpha so GTAO shadows take visual priority while standalone curves (`NO_FACING`) and selected objects remain `100%` crisp.
-- **Watch out for:** Disable `facing_oct` back-edge culling automatically in `Wireframe` (`2.0`), `XRay` (`4.0`), or when a section plane slices open interiors.
+- **Key invariant:** Creases keep full ink in every style; in `Arctic` the bold silhouette comes from `OutlinePass` ([Tutorial 5](tutorial-five-picking.md)), so creases stay at the thin pen width.
+- **Watch out for:** Disable `facing_oct` back-edge culling automatically in `Wireframe` (`2.0`), `XRay` (`4.0`), with translucent faces, or when a section plane slices open interiors.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl"
@@ -199,7 +199,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 ### Step 10 · `crates/render/src/shaders/ssao.wgsl`
 
 - **What you're building:** `SsaoUniform` (`128 B`), `fs_ao` (Jimenez GTAO + `16`-ray 3D `CPlane` floor contact shadow), `fs_blur_x`, and `fs_composite_y` (`9`-tap separable cross-bilateral filter).
-- **Key invariant:** Checking actual 3D height `h = dot(delta, n_up)` and planar reach `d_xy <= r_gnd` prevents foreground objects near the camera from casting false screen-space halos onto distant floors!
+- **Key invariant:** Checking actual 3D height `h = dot(delta, n_up)` and planar reach `d_xy <= r_gnd` prevents foreground objects near the camera from casting false screen-space halos onto distant floors, and the floor term stays soft (at most `30%` darkening).
 - **Watch out for:** Reject blur taps where `(zq > 0.0) != (zc > 0.0)` so solid crease shadows never bleed across object silhouettes onto the floor.
 
 ```wgsl
@@ -218,7 +218,8 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 
 ### Step 12 · `crates/render/src/ssao.rs`
 
-- **What you're building:** `SsaoUniform::from_camera` and `SsaoPass` managing cached `R8Unorm` ping-pong textures (`ping_tex`, `pong_tex`) and the 3-stage `ao_pipe` -> `blur_x_pipe` -> `composite_pipe` pass encoder.
+- **What you're building:** `SsaoUniform::from_camera` and `SsaoPass` managing cached `R8Unorm` ping-pong textures (`ping_tex`, `pong_tex`), the `ground_shadow` switch, and the 3-stage `ao_pipe` -> `blur_x_pipe` -> `composite_pipe` pass encoder.
+- **Radii relative to the view:** occlusion reaches `1.5%` and the floor shadow `5%` of the camera distance, so a fitted scene gets subtle crease shading and a tight contact shadow at any scale—never a dark halo around the silhouette.
 - **Key invariant:** `Depth32Float` is never bound as both a `depth_stencil_attachment` and a `TEXTURE_BINDING` in the same `wgpu::RenderPass`, satisfying strict WebGPU resource barrier rules.
 - **Watch out for:** Lazily resize `ping_tex` and `pong_tex` only when `[pw, ph]` changes so `60 fps` orbit in `Arctic` mode allocates zero GPU textures per frame!
 
@@ -229,6 +230,7 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 ### Step 13 · `crates/render/src/scene_gpu.rs`
 
 - **What you're building:** `SceneGpu` managing revision-tracked GPU buffer uploads, `AnchorRebase`, `translucent_pipe` (`opacity < 1.0`), `draw_base_pass`, and `draw_overlay_pass`.
+- **See-through faces:** below full opacity (outside X-Ray) `draw_base_pass` draws the edges first and the translucent faces over them, so each face layer veils the hidden edges by its opacity while `draw_overlay_pass` redraws the visible ones crisp.
 - **Key invariant:** Splitting `draw_base_pass` (`grid` + `solids`) from `draw_overlay_pass` (`ribbons` + `points` + `gizmo`) lets `SsaoPass` darken solids and floor grids without darkening foreground ink lines or the 3D Gumball!
 - **Watch out for:** Switch automatically to `translucent_pipe` (`depth_write = true, alpha_blend = true`) whenever `opacity < 0.999`.
 

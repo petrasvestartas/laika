@@ -2,7 +2,7 @@
 
 ## Goal
 
-Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_view`, `registry`, and `parse`) registering **`45` dotted lowercase `<area>.<thing>` commands** plus Rhino3D single-word command aliases (`arctic`, `shadows`, `opacity`, `bbox`, `hide`, `show`, `box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
+Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_view`, `registry`, and `parse`) registering **`46` dotted lowercase `<area>.<thing>` commands** plus Rhino3D single-word command aliases (`arctic`, `shadows`, `outline`, `opacity`, `bbox`, `hide`, `show`, `box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -13,7 +13,7 @@ Following `AGENTS.md`, every user-visible action is a deterministic `CommandSpec
 - **Analytical BRep Solids (`commands_solids.rs`):** `solid.box`, `solid.block_with_hole` (`BRep::create_block_with_hole`), `solid.cylinder`, `solid.sphere`, `solid.cone`, `solid.torus`, and `solid.cut_plane` (`BRep::cut_by_plane`).
 - **Rational NURBS Curves & Surfaces (`commands_nurbs.rs`):** `curve.{point,line,arc,polyline,circle}` and `surface.{extrude,wave,revolve}` (`Primitives::{arc, circle, create_extrusion, wave_surface, create_revolve}`).
 - **Timber Elements & Document Scenes (`commands_scene.rs`):** `element.box` (timber `Element` with cross-lap `ElementFeature` pockets), `doc.demo_scene` (three-arch `Primitives::create_loft` pavilion), and `doc.{undo,redo,clear}`.
-- **Transforms, Selection, Layers, Arctic Shadows & SI Mass Properties (`commands_edit.rs`, `commands_view.rs`):** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode,hide,show}`, `layer.{create,set_visible}`, `view.{fit,standard,projection,display_mode,arctic,shadows,opacity,grid,section_plane,cplane}`, and `measure.{distance,volume,bounding_box}`.
+- **Transforms, Selection, Layers, Arctic Shadows & SI Mass Properties (`commands_edit.rs`, `commands_view.rs`):** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode,hide,show}`, `layer.{create,set_visible}`, `view.{fit,standard,projection,display_mode,arctic,shadows,outline,opacity,grid,section_plane,cplane}`, and `measure.{distance,volume,bounding_box}`.
 
 Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots `UndoStack` whenever `spec.mutates_doc` is `true`, and `run_command_line` accepts JSON (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and **Rhino3D single-word shorthand**—so typing **`arctic`** in the command line immediately toggles GTAO & ground-contact shadows ON/OFF without moving the camera or changing selection!
 
@@ -176,7 +176,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ## Run and observe
 
-Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `45` command IDs, `"arctic"` toggle preservation of camera & selection, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, undo round-tripping, and render `target/tutorial-08-commands.png`:
+Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `46` command IDs, `"arctic"` toggle preservation of camera & selection, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, undo round-tripping, and render `target/tutorial-08-commands.png`:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
