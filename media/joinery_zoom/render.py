@@ -1,16 +1,34 @@
-import json, os, sys, subprocess, math
+import functools, json, os, sys, subprocess, math
+from PIL import Image, ImageSequence
 import numpy as np, cv2
 # FORMAT=facebook: 4K landscape on a 23 x 19 grid; FORMAT=instagram: a 1080 x 1920 reel on a 13 x 34 grid
 FORMAT = os.environ.get('FORMAT', 'facebook')
 C = 'cache'; FPS = 30
 OW, OH, COLS, ROWS = (1080, 1920, 13, 34) if FORMAT == 'instagram' else (3840, 2160, 23, 19)
-T_HOLD, T_ZOOM, T_END = 5.0, 47.0, 60.0
+T_HOLD, T_ZOOM, T_END = 3.0, 47.0, 60.0
 W0, W1 = 1500.0 * OW / 1920, 0.995 * min(OW / COLS, OH / (ROWS * 2 / 3))
 PERIOD, K, A = 5.0, 0.06, 0.55
-LEVELS = [120, 240, 480, 960]
+LEVELS = [120, 240, 480, 960, 1920]
 idx = json.load(open(f'{C}/index.json')); counts = idx['counts']
 start = np.concatenate([[0], np.cumsum(counts)]).astype(int)
-mm = {L: np.load(f'{C}/L{L}.npy', mmap_mode='r') for L in LEVELS}
+# slide k -> k + 1 takes one unit, three after a held frame (the colour change that starts and ends each insertion)
+knots = [np.concatenate([[0], np.cumsum([3 if d >= 400 else 1 for d in ds[:-1]])]) / max(1, sum(3 if d >= 400 else 1 for d in ds[:-1])) for ds in idx['durations']]
+mm = {L: np.load(f'{C}/L{L}.npy', mmap_mode='r') for L in LEVELS[:3]}
+HI = idx.get('hi', {})
+# above 480 px a tile is read whole: its own 60-slide frames (1920 or 960 wide) where rendered, else the GIF, kept as cache/g960/<tile>.npy
+def gif(sidx):
+    p = f'{C}/g960/{sidx}.npy'
+    if not os.path.exists(p):
+        os.makedirs(f'{C}/g960', exist_ok=True)
+        fr = np.stack([np.asarray(f.convert('RGB'))[:, :, ::-1] for f in ImageSequence.Iterator(Image.open(os.path.join(idx['gifs'], idx['order'][sidx])))])
+        np.save(f'{p}.{os.getpid()}.npy', fr); os.replace(f'{p}.{os.getpid()}.npy', p)
+    return np.load(p, mmap_mode='r')
+@functools.lru_cache(maxsize=96)
+def big(sidx, k, L):
+    name = idx['order'][sidx]
+    im = cv2.imread(os.path.join(HI[name], f'{k:03d}.png')) if name in HI else np.ascontiguousarray(gif(sidx)[k])
+    if im.shape[1] != L: im = cv2.resize(im, (L, L * 2 // 3), interpolation=cv2.INTER_AREA if im.shape[1] > L else cv2.INTER_CUBIC)
+    return im
 # the canvas takes the tiles' own background, the corner of the first frame of each
 BG = int(np.median([mm[120][b][2, 2].mean() for b in start[:-1]]))
 cx, cy = COLS // 2, ROWS // 2
@@ -56,7 +74,7 @@ def width(t):
     return math.exp(math.log(W0) + (math.log(W1) - math.log(W0)) * u)
 def frame(t):
     dw = width(t); s = dw / 960
-    L = next((l for l in LEVELS if l >= dw), 960); th = L * 2 // 3; q = L / 960
+    L = next((l for l in LEVELS if l >= dw), 1920); th = L * 2 // 3; q = L / 960
     # from the first joint's centre to the grid's middle as the camera pulls back (they differ by half a cell on an even grid)
     u = (math.log(W0) - math.log(dw)) / (math.log(W0) - math.log(W1))
     Cx, Cy = ((cx + 0.5) + u * (COLS / 2 - cx - 0.5)) * 960, ((cy + 0.5) + u * (ROWS / 2 - cy - 0.5)) * 640
@@ -65,17 +83,15 @@ def frame(t):
     can = np.full((ch, cw, 3), BG, np.uint8)
     noise = perlin(TC * 0.13 + 0.31, TR * 0.13 + 0.77, np.full(len(tiles), t * 0.07)) + 0.5 * perlin(TC * 0.31 + 5.1, TR * 0.31 + 2.3, np.full(len(tiles), t * 0.11 + 9))
     a = assembly(np.mod(t / PERIOD - K * TD - A * np.minimum(1, TD / 3) * noise, 1))
-    alpha = ss((math.log(W0 * 0.98) - math.log(dw)) / (math.log(W0) - math.log(600 * OW / 1920)))
     for i, (c, r, sidx, d) in enumerate(tiles):
         x, y = c * L - ox, r * th - oy
         x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + L, cw), min(y + th, ch)
         if x0 >= x1 or y0 >= y1: continue
-        al = 1.0 if d == 0 else alpha
-        if al <= 0.003: continue
-        nfr = counts[sidx]; f = a[i] * (nfr - 1); i0 = int(f); w = ss((f - i0 - 0.55) / 0.45)
-        b = start[sidx]; im = mm[L][b + i0][y0 - y:y1 - y, x0 - x:x1 - x]
-        if w > 0.02 and i0 + 1 < nfr: im = cv2.addWeighted(im, 1 - w, mm[L][b + i0 + 1][y0 - y:y1 - y, x0 - x:x1 - x], w, 0)
-        if al < 0.997: im = cv2.addWeighted(im, al, can[y0:y1, x0:x1], 1 - al, 0)
+        # linear blend of the two neighbouring slides: 20 slides per insertion leave no visible step
+        nfr = counts[sidx]; kn = knots[sidx]; i0 = min(int(np.searchsorted(kn, a[i], 'right')) - 1, nfr - 1); w = (a[i] - kn[i0]) / (kn[i0 + 1] - kn[i0]) if i0 + 1 < nfr else 0.0
+        get = (lambda k: big(sidx, k, L)) if L > 480 else (lambda k: mm[L][start[sidx] + k])
+        im = get(i0)[y0 - y:y1 - y, x0 - x:x1 - x]
+        if w > 0.01 and i0 + 1 < nfr: im = cv2.addWeighted(im, 1 - w, get(i0 + 1)[y0 - y:y1 - y, x0 - x:x1 - x], w, 0)
         can[y0:y1, x0:x1] = im
     m = s / q
     if m < 0.9:
