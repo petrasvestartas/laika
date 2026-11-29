@@ -19,6 +19,22 @@ pub(crate) fn bgl_entry(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::Bind
     }
 }
 
+pub(crate) fn tex_bgl_entry(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
 pub(crate) fn empty_buf(
     dev: &wgpu::Device,
     label: &str,

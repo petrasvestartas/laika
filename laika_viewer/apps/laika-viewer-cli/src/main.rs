@@ -39,7 +39,9 @@ mod cli {
     };
     use laika_viewer_mcp::McpServer;
     use laika_viewer_model::LayerId;
-    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8_ao};
+    use laika_viewer_render::{
+        OUTLINE_CSS_PX, PostFx, RenderDevice, encode_rgba_png, render_scene_rgba8_fx,
+    };
     use serde_json::json;
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -153,20 +155,26 @@ mod cli {
             }
             let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
             let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
-            let rgba = render_scene_rgba8_ao(
+            let style = doc.display.style;
+            let fx = PostFx {
+                ao: doc.display.uses_ao(),
+                ground: true,
+                outline_px: f32::from(u8::from(doc.display.uses_outline())) * OUTLINE_CSS_PX,
+            };
+            let rgba = render_scene_rgba8_fx(
                 &rd,
                 &pkt,
                 &doc.camera,
                 &doc.cplane,
                 width,
                 height,
-                doc.theme.viewport_bg,
+                style.clear_rgba(doc.theme.viewport_bg.to_f32_array()),
                 doc.display.style,
                 doc.display.opacity,
                 doc.display.section_plane,
                 None,
                 doc.display.show_grid,
-                doc.display.uses_ao(),
+                fx,
             )
             .map_err(|e| e.to_string())?;
             let png = encode_rgba_png(width, height, &rgba).map_err(|e| e.to_string())?;

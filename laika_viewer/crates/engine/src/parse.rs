@@ -88,6 +88,7 @@ fn resolve_alias(verb: &str) -> (&str, &'static str) {
     match verb {
         "arctic" => ("view.arctic", ""),
         "shadows" | "shadow" => ("view.shadows", ""),
+        "outline" | "outlines" => ("view.outline", ""),
         "opacity" => ("view.opacity", ""),
         "grid" => ("view.grid", ""),
         "shaded" => ("view.display_mode", "shaded"),
@@ -190,6 +191,9 @@ mod tests {
         assert!(on.message.starts_with("Arctic On"));
         assert_eq!(doc.camera, cam_before);
         assert_eq!(doc.selection.selected, sel_before);
+        assert!(doc.display.uses_outline());
+        run_command_line(&mut doc, "outline off").unwrap();
+        assert!(!doc.display.uses_outline() && doc.display.uses_ao());
 
         let off = run_command_line(&mut doc, "arctic").unwrap();
         assert_eq!(doc.display.style, DisplayStyle::ShadedEdges);

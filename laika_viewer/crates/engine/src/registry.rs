@@ -1,4 +1,4 @@
-//! Authoritative table of all `45` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `46` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_edit as ce;
 use crate::commands_nurbs as cn;
@@ -51,6 +51,7 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "view.display_mode" | "Display Mode" | "Switch shading (shaded_edges, shaded, wireframe, arctic, xray)" | cv::P_VIEW_STYLE => false, cv::cmd_view_display_mode;
     "view.arctic" | "Arctic Shadows" | "Toggle McNeel Rhino3D-style Arctic GTAO and ground contact shadows" | cv::P_OPT_BOOL => false, cv::cmd_view_arctic;
     "view.shadows" | "Contact Shadows" | "Toggle GTAO and ground contact shadows in any display mode" | cv::P_OPT_BOOL => false, cv::cmd_view_shadows;
+    "view.outline" | "Outline" | "Toggle the black silhouette outline around every solid" | cv::P_OPT_BOOL => false, cv::cmd_view_outline;
     "view.opacity" | "Surface Opacity" | "Set solid face translucency in [0.05, 1.0]" | cv::P_OPACITY => false, cv::cmd_view_opacity;
     "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
     "view.section_plane" | "Section Plane" | "Enable or disable horizontal Z section clipping" | cv::P_SECTION => false, cv::cmd_view_section_plane;
@@ -110,7 +111,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 45);
+        assert_eq!(COMMANDS.len(), 46);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

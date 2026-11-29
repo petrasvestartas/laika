@@ -101,9 +101,10 @@ fn vs_main(s: SegIn) -> VsOut {
     let w1 = (inst.model * vec4<f32>(s.p1, 1.0)).xyz + trans;
 
     // Cull back-facing solid edges when neither adjacent face points toward the eye
-    // (disabled in Wireframe `2.0`, X-Ray `4.0`, or when a section plane slices open interiors).
+    // (disabled in Wireframe `2.0`, X-Ray `4.0`, translucent faces, or under a section cut).
     let style = frame.eye_rel.w;
-    let solid_opaque = abs(style - 2.0) > 0.25 && abs(style - 4.0) > 0.25 && frame.cplane_origin.w < 0.5;
+    let solid_opaque = abs(style - 2.0) > 0.25 && abs(style - 4.0) > 0.25
+        && frame.cplane_origin.w < 0.5 && frame.light_dir.w > 0.999;
     if (solid_opaque && s.facing_oct != NO_FACING) {
         let mid_rel = 0.5 * (w0 + w1);
         let to_eye = frame.eye_rel.xyz - mid_rel;
@@ -176,8 +177,6 @@ fn vs_main(s: SegIn) -> VsOut {
         col = vec4<f32>(0.84, 0.48, 0.06, 1.0);
     } else if ((inst.flags & 2u) != 0u) {
         col = vec4<f32>(0.08, 0.54, 0.72, 1.0);
-    } else if (abs(style - 3.0) < 0.25 && s.facing_oct != NO_FACING) {
-        col = vec4<f32>(col.rgb, col.a * 0.46);
     }
     out.clip_pos = clip;
     out.world_rel = world_p;
