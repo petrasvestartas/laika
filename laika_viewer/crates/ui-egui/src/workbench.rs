@@ -110,9 +110,11 @@ impl eframe::App for LaikaWorkbench {
         }
         self.handle_shortcuts(ui);
 
-        Panel::top("laika_top_bar")
-            .exact_size(36.0)
-            .show_inside(ui, |ui| self.top_toolbar(ui));
+        if self.ui_state.show_toolbar {
+            Panel::top("laika_top_bar")
+                .exact_size(36.0)
+                .show_inside(ui, |ui| self.top_toolbar(ui));
+        }
 
         if self.ui_state.show_command_dock {
             Panel::bottom("laika_cmd_dock")

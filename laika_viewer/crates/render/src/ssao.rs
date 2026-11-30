@@ -9,7 +9,7 @@ use laika_viewer_geometry::{CPlane, OrbitCamera};
 use laika_viewer_model::MM_PER_METRE;
 use wgpu::util::DeviceExt;
 
-/// `128`-byte (`8 x 16 B`) uniform block driving `ssao.wgsl`.
+/// `144`-byte (`9 x 16 B`) uniform block driving `ssao.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct SsaoUniform {
@@ -21,9 +21,10 @@ pub struct SsaoUniform {
     pub cplane_n: [f32; 4],
     pub params: [f32; 4],
     pub light_dir: [f32; 4],
+    pub outline: [f32; 4], // x = outline half width px (0 = none), the Arctic silhouettes
 }
 
-const _: () = assert!(core::mem::size_of::<SsaoUniform>() == 128);
+const _: () = assert!(core::mem::size_of::<SsaoUniform>() == 144);
 
 impl SsaoUniform {
     pub fn from_camera(
@@ -63,6 +64,7 @@ impl SsaoUniform {
             cplane_n: v4(cp.z_axis, f64::from(ao_r)),
             params: [vw as f32, vh as f32, gnd_r, strength],
             light_dir: [0.485_1, -0.379_0, 0.788_0, 1.0],
+            outline: [0.0; 4],
         }
     }
 }
@@ -77,6 +79,7 @@ pub struct SsaoPass {
     ping_tex: wgpu::Texture,
     pong_tex: wgpu::Texture,
     size_px: [u32; 2],
+    pub outline_px: f32, // width of the black silhouette outline around every solid, px; 0 draws none
 }
 
 fn tex_bgl_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
@@ -129,6 +132,7 @@ impl SsaoPass {
             ping_tex: alloc_r8(dev, 16, 16),
             pong_tex: alloc_r8(dev, 16, 16),
             size_px: [16, 16],
+            outline_px: 0.0,
         }
     }
 
@@ -151,9 +155,9 @@ impl SsaoPass {
             self.pong_tex = alloc_r8(&rd.device, pw, ph);
             self.size_px = [pw, ph];
         }
-        let ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style);
-        rd.queue
-            .write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
+        let outline = [0.5 * self.outline_px.max(0.0), 0.0, 0.0, 0.0];
+        let ubo = SsaoUniform { outline, ..SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style) };
+        rd.queue.write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 
         let ping_v = self.ping_tex.create_view(&Default::default());
         let pong_v = self.pong_tex.create_view(&Default::default());
@@ -166,12 +170,7 @@ impl SsaoPass {
         run_fs(enc, "ssao-cy", color_v, false, &self.composite_pipe, &bg_cy);
     }
 
-    fn make_bg(
-        &self,
-        dev: &wgpu::Device,
-        depth_v: &wgpu::TextureView,
-        src_v: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
+    fn make_bg(&self, dev: &wgpu::Device, depth_v: &wgpu::TextureView, src_v: &wgpu::TextureView) -> wgpu::BindGroup {
         let tex = |b, v| wgpu::BindGroupEntry {
             binding: b,
             resource: wgpu::BindingResource::TextureView(v),

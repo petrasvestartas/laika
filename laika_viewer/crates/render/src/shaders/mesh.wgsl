@@ -124,8 +124,8 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     var lit: vec3<f32>;
     if (abs(style - 3.0) < 0.25) {
-        // McNeel Rhino3D Arctic mode: gallery-white plaster sculpted by sky dome + GTAO pass.
-        let chalk = vec3<f32>(0.965, 0.965, 0.958);
+        // McNeel Rhino3D Arctic mode: grey plaster sculpted by sky dome + GTAO pass, the Session Viewer's solids (about 0.8).
+        let chalk = vec3<f32>(0.865, 0.865, 0.858);
         let sky = 0.5 + 0.5 * n.z;
         let key = max(dot(n, key_dir), 0.0);
         let fill = max(dot(n, normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.35))), 0.0);

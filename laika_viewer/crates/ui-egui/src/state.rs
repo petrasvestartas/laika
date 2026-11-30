@@ -6,9 +6,16 @@ use serde::{Deserialize, Serialize};
 
 const MAX_HISTORY_LINES: usize = 64;
 
+/// A panel shown, for a state saved before the panel could be hidden.
+const fn shown() -> bool {
+    true
+}
+
 /// Pure UI view state decoupled from `Document` geometry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiState {
+    #[serde(default = "shown")]
+    pub show_toolbar: bool,
     pub show_layers_panel: bool,
     pub show_inspector_panel: bool,
     pub show_command_dock: bool,
@@ -24,6 +31,7 @@ pub struct UiState {
 impl Default for UiState {
     fn default() -> Self {
         Self {
+            show_toolbar: true,
             show_layers_panel: true,
             show_inspector_panel: true,
             show_command_dock: true,

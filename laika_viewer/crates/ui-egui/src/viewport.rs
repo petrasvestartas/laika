@@ -62,9 +62,10 @@ impl ViewportTarget {
         state: &mut UiState,
     ) {
         let avail = ui.available_size();
-        let ppp = ui.ctx().pixels_per_point().clamp(1.0, 2.5);
-        let pw = ((avail.x.max(32.0)) * ppp).round().clamp(32.0, 3_840.0) as u32;
-        let ph = ((avail.y.max(32.0)) * ppp).round().clamp(32.0, 2_160.0) as u32;
+        // the docs' screenshots run at a pixel ratio of 3 and more: render at the page's own resolution up to 8K
+        let ppp = ui.ctx().pixels_per_point().clamp(1.0, 5.0);
+        let pw = ((avail.x.max(32.0)) * ppp).round().clamp(32.0, 8_192.0) as u32;
+        let ph = ((avail.y.max(32.0)) * ppp).round().clamp(32.0, 8_192.0) as u32;
 
         if self.size_px != [pw, ph] {
             let (ct, cv, dt) = alloc_targets(&self.rd.device, pw, ph);
@@ -142,6 +143,11 @@ impl ViewportTarget {
             );
         }
         if doc.display.uses_ao() {
+            self.ssao.outline_px = if doc.display.style == DisplayStyle::Arctic {
+                doc.display.outline_px * ppp
+            } else {
+                0.0
+            };
             self.ssao.encode(
                 &self.rd,
                 &mut enc,

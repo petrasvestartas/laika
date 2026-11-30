@@ -58,7 +58,9 @@ ab_glyph = "0.2"
 log = "0.4"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["Document", "Window", "Element", "HtmlCanvasElement", "Location"] }
+js-sys = "0.3"
+flate2 = "1"
+web-sys = { version = "0.3", features = ["Document", "Window", "Element", "HtmlCanvasElement", "Location", "Response", "UrlSearchParams", "console"] }
 getrandom = { version = "0.2", features = ["js"] }
 
 [package]
@@ -88,8 +90,12 @@ getrandom.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe.workspace = true
+flate2.workspace = true
+js-sys.workspace = true
+laika_rs.workspace = true
 log.workspace = true
 serde_json.workspace = true
+serde_yaml_ng.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys.workspace = true
