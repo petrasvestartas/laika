@@ -15,6 +15,23 @@ use laika_viewer_model::{Error, Result};
 /// BRep display quality matching `laika_rs` CAD display (`5 deg` max turning, `0.001` chord ratio).
 pub const BREP_QUALITY: (f64, f64) = (5.0, 0.001);
 
+/// Coarser display qualities tried in turn, each under the same vertex budget, when a BRep does not fit it at `BREP_QUALITY`.
+pub const BREP_FALLBACK_QUALITIES: [(f64, f64); 2] = [(15.0, 0.004), (30.0, 0.01)];
+
+/// The BRep's face meshes at the finest display quality that fits the vertex budget; never unbounded, so a BRep with dense
+/// trimming curves (a boolean's refitted arcs with hundreds of control points) cannot exhaust memory. Surfaces backed by
+/// their own mesh are not tessellated and keep the unbounded path.
+fn bounded_face_meshes(brep: &BRep, vertex_budget: usize) -> Result<Vec<laika_rs::Mesh>> {
+    if brep.m_surfaces.iter().any(|surface| surface.m_mesh.is_some()) {
+        return Ok(brep.face_meshes_q(Some(BREP_QUALITY)));
+    }
+
+    std::iter::once(BREP_QUALITY)
+        .chain(BREP_FALLBACK_QUALITIES)
+        .find_map(|quality| brep.face_meshes_q_bounded(quality, vertex_budget))
+        .ok_or_else(|| Error::out_of_bounds("BRep tessellation exceeds the vertex budget at every display quality"))
+}
+
 pub(crate) fn push_brep(
     out: &mut DisplayBatch,
     brep: &BRep,
@@ -24,9 +41,7 @@ pub(crate) fn push_brep(
     limits: ExtractLimits,
 ) -> Result<()> {
     let packed_face_color = pack_rgba8(resolve_surface_color(&brep.surfacecolor, layer_rgba));
-    let face_meshes = brep
-        .face_meshes_q_bounded(BREP_QUALITY, limits.brep_vertex_budget)
-        .unwrap_or_else(|| brep.face_meshes_q(Some(BREP_QUALITY)));
+    let face_meshes = bounded_face_meshes(brep, limits.brep_vertex_budget)?;
 
     let mut face_samples: Vec<Vec<([f32; 3], [f32; 3])>> = Vec::with_capacity(face_meshes.len());
 
