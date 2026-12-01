@@ -2,15 +2,15 @@
 
 ## Goal
 
-Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`113` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
+Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`114` `laika-viewer-engine` commands** (now including `view.edl` for live PointCloud Eye-Dome Lighting control!) and `laika://` state resources without Python or JavaScript wrappers.
 
 ![Agent-authored timber portal frame — perforated steel BRep anchor plates, mortised timber Element posts & tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
 
 ## How it works
 
-`McpServer` owns a live `Document` and serializable `ui_state` JSON value. Because every `CommandSpec` in `laika-viewer-engine` already declares `id`, `label`, `summary`, and `json_schema()`, `tools/list` synthesizes the entire `113`-tool MCP catalog directly from `COMMANDS`—eliminating schema drift between the interactive UI, CLI, and AI agents. `tools/call` routes `"name"` and `"arguments"` straight into `run_by_id` (allowing an agent to build perforated steel BRep base plates, cross-lapped timber `Element` frames, and rational NURBS vaults programmatically), while `resources/read` serves live `laika://document/summary` and `laika://ui/state` snapshots.
+`McpServer` owns a live `Document` and serializable `ui_state` JSON value. Because every `CommandSpec` in `laika-viewer-engine` already declares `id`, `label`, `summary`, and `json_schema()`, `tools/list` synthesizes the entire `114`-tool MCP catalog directly from `COMMANDS`—eliminating schema drift between the interactive UI, CLI, and AI agents across solid/NURBS modeling, Gumball transforms, and viewport shading controls (`view.edl`, `view.point_size`, `view.lighting`, `view.arctic`). `tools/call` routes `"name"` and `"arguments"` straight into `run_by_id` (allowing an agent to build analytical `BRep` boxes, perforated steel base plates, cross-lapped timber `Element` frames, rational NURBS vaults, and Potree `PointCloud` views programmatically), while `resources/read` serves live `laika://document/summary` and `laika://ui/state` snapshots.
 
-![JSON-RPC 2.0 MCP dispatcher, zero-drift 113-command schemas, and laika:// document/UI resources](../screenshots/tutorials/explain-10-mcp.png)
+![JSON-RPC 2.0 MCP dispatcher, zero-drift 114-command schemas, and laika:// document/UI resources](../screenshots/tutorials/explain-10-mcp.png)
 
 ## Prerequisites and owned files
 
@@ -48,7 +48,7 @@ pub use laika_viewer_mcp as mcp;
 --8<-- "laika_viewer/crates/mcp/src/server.rs:67:132"
 ```
 
-Notice how `tools/call` maps domain `Error` values into MCP's `isError: true` content block rather than crashing or closing the JSON-RPC stream, allowing an LLM client to inspect parameter errors (`"hole_radius must fit inside min(dx, dy) / 2"`) and self-correct on the next turn.
+Notice how `tools/call` maps domain `Error` values into MCP's `isError: true` content block rather than crashing or closing the JSON-RPC stream, allowing an LLM client to inspect parameter bounds errors (`"`strength` must be in [0.0, 4.0]"` or `"hole_radius must fit inside min(dx, dy) / 2"`) and self-correct on the next turn.
 
 ## Build
 
@@ -92,24 +92,27 @@ cargo xtest -p laika-viewer-mcp -- --nocapture
 cargo check -p laika-viewer-mcp --target wasm32-unknown-unknown
 ```
 
-`mcp_lists_dotted_engine_commands_and_executes_box_creation` verifies `tools/list` (`113` tools), stateful `solid.box` execution via `tools/call`, and live `laika://document/summary` inspection.
+`mcp_lists_dotted_engine_commands_and_executes_box_creation` verifies `tools/list` (`114` tools), stateful `solid.box` execution via `tools/call`, and live `laika://document/summary` inspection.
 
 ## Predict and try
 
-Once you add `laika-viewer-cli` in [Tutorial 11](tutorial-eleven-cli.md) (or inside `server::tests` right now), predict the two JSON-RPC responses when piping a perforated BRep block + SI volume query over MCP:
+Once you add `laika-viewer-cli` in [Tutorial 11](tutorial-eleven-cli.md) (or inside `server::tests` right now), predict the three JSON-RPC 2.0 responses when piping `solid.box`, `view.edl`, and a `laika://document/summary` read over MCP:
 
 ```sh
-printf '%s\n%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"solid.block_with_hole","arguments":{"dx":240,"dy":240,"dz":60,"hole_radius":50}}}' \
-  '{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"laika://document/summary"}}' \
+printf '%s\n%s\n%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"solid.box","arguments":{"dx":100,"dy":200,"dz":300}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"view.edl","arguments":{"strength":"0.6"}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"laika://document/summary"}}' \
   | cargo run -q -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- mcp
 ```
 
-Response `1` returns `isError: false` with `"id": 1` and `"volume_m3": 0.002985...`, and response `2` returns `"object_count": 1` with `EntityRecord { kind: "BRep", name: "PerforatedBlock", ... }`!
+- **Response `1` (`solid.box`):** Returns `"isError": false` with `"command_id": "solid.box"`, `"message": "Created Box #1 (100x200x300 mm)"`, and `"data": {"id": 1, "volume_m3": 0.006}` (`0.1 × 0.2 × 0.3 m^3`).
+- **Response `2` (`view.edl`):** Updates `doc.display.edl_strength = 0.6` for Reverse-Z `PointCloud` Eye-Dome Lighting (`fs_edl`) and returns `"isError": false` with `"message": "PointCloud EDL: 0.60"` and `"data": {"edl_strength": 0.6}` (passing `"strength": "9.0"` instead returns `"isError": true` with `"`strength` must be in [0.0, 4.0]"` so the agent can self-correct!).
+- **Response `3` (`resources/read`):** Returns `"object_count": 1` with `EntityRecord { kind: "BRep", name: "Box", ... }` and the active selection `[1]`!
 
 ## Question and answer
 
-**How does generating `tools/list` from `laika_viewer_engine::COMMANDS` prevent silent bugs when adding a 39th CAD command?**
+**How does generating `tools/list` from `laika_viewer_engine::COMMANDS` prevent silent bugs when adding a 115th CAD command?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
     **How to work it out:** Trace what happens if MCP schemas live in a separate handwritten Python or JSON file whenever a command renames a parameter (for example `dz` -> `height`).

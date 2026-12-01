@@ -11,15 +11,15 @@ Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `
 `apps/laika-viewer-cli` drives the exact same `L0..L6` crates as `apps/laika-viewer` without linking `egui`, `eframe`, or `winit`:
 
 - **`exec` (`main.rs`):** Runs batch `--cmd` pipelines and writes `.laika`, `.obj`, and headless `1280×720` `.png` snapshots on any SSH server or CI runner.
-- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `113` command JSON Schemas.
-- **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `13` Wood-style technical diagrams (`explain-01..13.png` with anti-aliased `0.60`-aspect vector arrowheads), and renders all `13` real `wgpu` viewport scenes (`t01..t13.png`).
-- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `212` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=13` (including a standalone zero-hook `trunk build` in `Stage 13`!).
+- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `114` command JSON Schemas.
+- **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `13` Wood-style technical diagrams (`explain-01..13.png` with anti-aliased `0.60`-aspect vector arrowheads), and renders all `13` real `wgpu` viewport scenes (`t01..t13.png`, including the dense RGB+EDL Potree dome in `t07.png` and the 3D-Left / 2D-Right Stage split frame in `t13.png`).
+- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `214` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=13` (including a standalone zero-hook `trunk build` in `Stage 13`!).
 
 ![Native wgpu desktop binary, headless CLI subcommands, and automated 13-stage compiler verifier](../screenshots/tutorials/explain-11-cli.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md). Owns **8 files** in `apps/laika-viewer-cli/` (every file `<= 270` lines):
+Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md). Owns **8 files** in `apps/laika-viewer-cli/` (every file `<= 280` lines):
 
 1. `apps/laika-viewer-cli/Cargo.toml`
 2. `apps/laika-viewer-cli/src/main.rs`
@@ -73,8 +73,8 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 3 · `apps/laika-viewer-cli/src/sheets.rs`
 
-- **What you're building:** Declarative `TechnicalSheet` catalog (`explain-01-model.png` .. `explain-12-web.png`) pairing each tutorial with 3 Wood-style vector cards.
-- **Key invariant:** Uses `DiagramVisual::NurbsAndBrepPatch` for Tutorials 3, 8, and 10 and `DiagramVisual::McpJsonRpcSchema` for Tutorial 10.
+- **What you're building:** Declarative `TechnicalSheet` catalog (`explain-01-model.png` .. `explain-13-stage.png`) pairing each of the `13` tutorials with 3 Wood-style vector cards (`26` total PNGs with `t01..t13.png`).
+- **Key invariant:** Uses `DiagramVisual::CPlaneGrid` (Tutorial 4), `DiagramVisual::PotreeOctreeEdl` (Tutorial 7), and `DiagramVisual::McpJsonRpcSchema` (Tutorial 10).
 - **Watch out for:** Keep formulas and bullets concise (`<= 34` chars) so every card fits its `438 × 404 px` drafting frame cleanly.
 
 ```rust
@@ -83,7 +83,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 4 · `apps/laika-viewer-cli/src/scenes.rs`
 
-- **What you're building:** `load_diagram_font` (graceful TrueType fallback to system `NotoSans`/`DejaVuSans`), `build_mcp_timber_portal_scene` (Tutorial 10), and `build_two_bay_colonnade_scene` (Tutorial 12).
+- **What you're building:** `load_diagram_font` (graceful TrueType fallback to system `NotoSans`/`DejaVuSans`), `build_mcp_timber_portal_scene` (Tutorial 10), and `build_two_bay_colonnade_scene` (Tutorial 13).
 - **Key invariant:** `load_diagram_font` checks `assets/text/NotoSans-Regular.ttf` first and falls back automatically to `/usr/share/fonts/...` or macOS system fonts so standalone learners don't need extra asset folders to run `render-tutorials`.
 - **Watch out for:** Loft vertical `YZ` NURBS arches in both portal and colonnade canopies so roofs curve cleanly above the timber beams.
 
@@ -93,8 +93,8 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 5 · `apps/laika-viewer-cli/src/gallery.rs`
 
-- **What you're building:** Generator for all `12` distinct `laika_rs` viewport scenes (`t01.png` .. `t12.png`), exercising `BRep::create_block_with_hole`, `BRep::cut_by_plane`, `Primitives::{arc, spiral, ellipse, wave_surface, create_revolve, create_loft, create_extrusion}`, `PointCloud`, and `ElementFeature` joinery.
-- **Key invariant:** Every stage `1..=12` builds a distinct, non-overlapping engineering scene verifying a specific crate capability (`Orthographic` Gumball, `Arctic`, `XRay`, section cut, `PointCloud`, plane-cut BReps).
+- **What you're building:** Generator for all `13` distinct `laika_rs` viewport scenes (`t01.png` .. `t13.png`), exercising flat unlit CAD colour by default, `Arctic` half-res GTAO, `XRay`, section caps, dense RGB+LOD Potree `PointCloud` splat + `fs_edl` (`t07.png`), plane-cut BReps (`t11.png`), and the 3D-Left / 2D-Right Stage split composition (`t13.png`).
+- **Key invariant:** Every stage `1..=13` builds a distinct, non-overlapping engineering scene verifying a specific crate capability without linking `egui` or `crates/stage`.
 - **Watch out for:** Remember `BRep::cut_by_plane` retains the half-space the plane normal points *toward* (`nz < 0` keeps the lower frustum).
 
 ```rust
@@ -113,9 +113,9 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 7 · `apps/laika-viewer-cli/src/verify.rs`
 
-- **What you're building:** Isolated empty-folder compiler verifier (`verify_all_twelve_stages`) materializing monotonic `Stage 01..=12` workspaces (`clippy -D warnings`, `cargo test`, `wasm32`, and standalone `trunk build`).
-- **Key invariant:** Stage `12` copies only `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `crates/`, `apps/`, `Trunk.toml`, and `index.html` into `target/stage-verify/12-web-complete` and runs `trunk build`—proving the web app bundles cleanly outside the monorepo!
-- **Watch out for:** Pass `CARGO_TARGET_DIR` to both `cargo` and `trunk` so all 12 stages reuse compiled third-party crates in seconds.
+- **What you're building:** Isolated empty-folder compiler verifier (`verify_all_thirteen_stages`) materializing monotonic `Stage 01..=13` workspaces (`clippy -D warnings`, `cargo test`, `wasm32`, and standalone `trunk build`).
+- **Key invariant:** Stage `13` copies `Cargo.toml`, `Cargo.lock`, `src/`, `crates/`, `apps/`, `assets/`, `examples/stage/`, `Trunk.toml`, and `index.html` into `target/stage-verify/13-web-stage-complete` and runs `trunk build`—proving the web app bundles cleanly outside the monorepo!
+- **Watch out for:** Pass `CARGO_TARGET_DIR` to both `cargo` and `trunk` so all `13` stages reuse compiled third-party crates in seconds.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs"
@@ -123,7 +123,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 8 · `apps/laika-viewer-cli/src/render_pb.rs`
 
-- **What you're building:** Headless `.pb` session renderer (`render-pb <out.png|out.ppm> <in.pb>`) supporting environment-driven `VIEWER_VIEW` presets (`iso`, `top`, `bottom`, `front`, `back`, `left`, `right`, and perspective `eye`), opacity/X-Ray passes, and PNG/PPM output for Wood documentation stills and assembly GIFs.
+- **What you're building:** Headless `.pb` session renderer (`render-pb <out.png|out.ppm> <in.pb>`) opening in flat unlit CAD colour by default and supporting `VIEWER_VIEW` presets (`iso`, `top`, `bottom`, `front`, `back`, `left`, `right`, and perspective `eye`), `VIEWER_LIT`, `VIEWER_ARCTIC`, `VIEWER_EDL`, opacity/X-Ray passes, and PNG/PPM output.
 - **Key invariant:** Fits orthographic camera bounds using the output image's exact `width / height` aspect ratio before applying any optional `VIEWER_TARGET` override in millimetres.
 - **Watch out for:** Convert `VIEWER_TARGET` millimetres to SI metres (`/ 1_000.0`) when assigning `doc.camera.target_m`.
 
@@ -160,12 +160,12 @@ Both `lower_crates_never_depend_on_higher_layers_or_ui_toolkits` and `retypeabil
 
 ## Question and answer
 
-**Why does `verify-stages` share `CARGO_TARGET_DIR` across all 12 materialized stage directories while deleting each temporary `stage_dir` after checking?**
+**Why does `verify-stages` share `CARGO_TARGET_DIR` across all 13 materialized stage directories while deleting each temporary `stage_dir` after checking?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Multiply a `2.5 GiB` `wgpu` + `egui` + `laika_rs` dependency build directory by `12` independent tutorial stages (`30 GiB` of duplicated `.rlib` artifacts).
+    **How to work it out:** Multiply a `2.5 GiB` `wgpu` + `egui` + `laika_rs` dependency build directory by `13` independent tutorial stages (`> 32 GiB` of duplicated `.rlib` artifacts).
 
-    **The answer:** Sharing `CARGO_TARGET_DIR` compiles third-party crates (`wgpu`, `naga`, `egui`, `laika_rs`) once while still recompiling each materialized stage's own workspace crates from scratch in total isolation—keeping disk usage under a few gigabytes and verifying all `12` stages rapidly.
+    **The answer:** Sharing `CARGO_TARGET_DIR` compiles third-party crates (`wgpu`, `naga`, `egui`, `laika_rs`) once while still recompiling each materialized stage's own workspace crates from scratch in total isolation—keeping disk usage under a few gigabytes and verifying all `13` stages rapidly.
 
 ## Validation
 

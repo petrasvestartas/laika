@@ -1,8 +1,8 @@
-# Tutorial 8 · Dotted lowercase engine commands and dual shorthand/JSON parser
+# Tutorial 8 · 114 dotted engine commands, EDL, clipping and Session aliases
 
 ## Goal
 
-Build the `L5` `laika-viewer-engine` crate registering **`113` dotted lowercase `<area>.<thing>` commands** plus multi-word Session Viewer & Rhino3D command aliases (`Arctic`, `Layers`, `Layers On`, `Layers Off`, `Layers All`, `Nurbs Surface Loft`, `Sweep1`, `Sweep2`, `Clipping Plane`, `Orient 3 Points`, `Select Lasso`, `Text`, `View Names`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
+Build the `L5` `laika-viewer-engine` crate registering **`114` dotted lowercase `<area>.<thing>` commands** plus multi-word Session Viewer & Rhino3D command aliases (`EDL`, `View EDL`, `Lighting`, `Arctic`, `Layers`, `Layers On`, `Layers Off`, `Layers All`, `Nurbs Surface Loft`, `Sweep1`, `Sweep2`, `Clipping Plane`, `Orient 3 Points`, `Select Lasso`, `Text`, `View Names`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, `PointCloud`, and `Element` kernels.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -13,9 +13,9 @@ Following `AGENTS.md`, every user-visible action is a deterministic `CommandSpec
 - **Analytical BRep Solids (`commands_solids.rs`):** `solid.box`, `solid.block_with_hole` (`BRep::create_block_with_hole`), `solid.cylinder`, `solid.sphere`, `solid.cone`, `solid.torus`, and `solid.cut_plane` (`BRep::cut_by_plane`).
 - **Rational NURBS Curves & Surfaces (`commands_nurbs.rs`):** `curve.{point,line,arc,polyline,circle}` and `surface.{extrude,wave,revolve}` (`Primitives::{arc, circle, create_extrusion, wave_surface, create_revolve}`).
 - **Timber Elements & Document Scenes (`commands_scene.rs`):** `element.box` (timber `Element` with cross-lap `ElementFeature` pockets), `doc.demo_scene` (three-arch `Primitives::create_loft` pavilion with nested `Solids -> Timber Beams` sublayer), and `doc.{undo,redo,clear}`.
-- **Transforms, Selection, Hierarchical Layers, Arctic Shadows & SI Mass Properties (`commands_edit.rs`, `commands_layers.rs`, `commands_view.rs`):** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode,hide,show}`, `layer.{panel,create,create_sublayer,rename,delete,duplicate,set_visible,set_locked,set_color,set_current}`, `view.{fit,standard,projection,display_mode,arctic,shadows,opacity,grid,section_plane,cplane}`, and `measure.{distance,volume,bounding_box}`.
+- **Transforms, Selection, Layers, Flat/Lit/Arctic Shading, Potree EDL & SI Mass Properties (`commands_edit.rs`, `commands_layers.rs`, `commands_view.rs`, `commands_render.rs`):** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode,hide,show}`, `layer.{panel,create,create_sublayer,rename,delete,duplicate,set_visible,set_locked,set_color,set_current}`, `view.{fit,standard,projection,display_mode,lighting,edl,point_size,outline,backfaces,edges,arctic,shadows,opacity,grid,section_plane,cplane}`, and `measure.{distance,volume,bounding_box}`.
 
-Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots `UndoStack` whenever `spec.mutates_doc` is `true`, and `run_command_line` accepts JSON (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and **Session Viewer / Rhino3D shorthand** (`Arctic`, `Layers On`, `Layers All`, `View Isometric`).
+Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots `UndoStack` whenever `spec.mutates_doc` is `true`, and `run_command_line` accepts JSON (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands (`view.edl 0.45`, `view.lighting true`), and **Session Viewer / Rhino3D shorthand** (`EDL`, `Lighting`, `Arctic`, `Layers On`, `Layers All`, `View Isometric`).
 
 ![Self-describing command registry, CAD shorthand + JSON parser, and BRep/NURBS/measurement verbs](../screenshots/tutorials/explain-08-commands.png)
 
@@ -90,6 +90,14 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 ```
 
 `cmd_solid_cut_plane` bakes the selected solid's world `Xform` into a cloned `BRep` and slices it with `Plane::from_point_normal(origin, unit_normal, Some(true))`.
+
+### Flat-color default, optional Studio `view.lighting`, and Potree `view.edl` (`crates/engine/src/commands_render.rs:49:136`)
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_render.rs:49:136"
+```
+
+Because `Document::new()` opens with `lighting: false` (pure flat CAD colour) and `edl_strength: 0.25` (Session Viewer Reverse-Z Eye-Dome Lighting for `PointCloud` splats), `view.lighting` (`Lighting`) toggles directional Blinn-Phong shading on demand while `view.edl` (`EDL [0..4|on|off]`) tunes or toggles PointCloud silhouette contrast alongside `view.point_size`.
 
 ## Build
 
@@ -322,8 +330,8 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ### Step 25 · `crates/engine/src/commands_render.rs`
 
-- **What you're building:** `view.{outline,lighting,backfaces,edges,point_size}` and per-object `edit.{color,alpha}` (`face_color`, `edge_color`, and `[0.0, 1.0]` translucency overrides).
-- **Key invariant:** Passing `reset` / `original` clears per-object overrides so layer swatch colors shine through again.
+- **What you're building:** `view.{outline,lighting,backfaces,edges,point_size,edl}` and per-object `edit.{color,alpha}` (`face_color`, `edge_color`, and `[0.0, 1.0]` translucency overrides).
+- **Key invariant:** `view.lighting` switches cleanly between default flat unlit CAD colour and Studio headlight shading; `view.edl` validates `[0.0, 4.0]` / `on` / `off`; and passing `reset` clears per-object overrides so layer swatch colors shine through again.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_render.rs"
@@ -332,7 +340,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 ### Step 26 · `crates/engine/src/commands_file.rs`
 
 - **What you're building:** Headless-safe `file.{save,open,import,export_obj}` and `view.screenshot` commands emitting structured `ui_action` intents when paths are omitted in interactive UI shells.
-- **Key invariant:** Zero file dialogs inside `L5`—headless CLI/MCP callers pass explicit paths while `ui-egui` handles browser downloads and file pickers asynchronously in `L6`.
+- **Key invariant:** `cmd_view_screenshot` passes `&doc.display.to_render_options()` directly into `render_scene_with_options`, preserving `lighting`, `edl_strength`, `point_size`, `outlines`, and all `<= 6` `clip_planes` on headless servers.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_file.rs"
@@ -367,35 +375,35 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ## Run and observe
 
-Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `113` command IDs, `"Layers On"` / `"Layers All"` / `"arctic"` toggles, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, surfacing (`Loft`/`Sweep1`/`Sweep2`/`Network`), clipping planes, undo round-tripping, and render `target/tutorial-08-commands.png`:
+Lint, check `wasm32`, and run the `laika-viewer-engine` suite—which verifies all `114` command IDs (`every_registered_command_obeys_dotted_lowercase_convention`), Platonic BRep/Mesh solids, NURBS curves & surfacing (`Loft`/`Sweep1`/`Sweep2`/`Network`/`Revolve`), `Orient 3 Points`, `Explode`, `Split`, `Project`, `Clipping Plane`, Gauss-Legendre `Area` & `Volume`, and atomic undo rollback:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
 cargo xtest -p laika-viewer-engine -- --nocapture
 cargo check -p laika-viewer-engine --target wasm32-unknown-unknown
-ls -lh target/tutorial-08-commands.png
 ```
 
 ## Predict and try
 
-Predict the exact SI volume (`m^3`) reported by `measure.volume` after creating a `300 × 300 × 100 mm` perforated block with a `R = 50 mm` cylindrical through-hole (`solid.block_with_hole 300 300 100 50`):
+1. **Perforated BRep SI volume:** Predict the exact SI volume (`m^3`) reported by `measure.volume` after creating a `300 × 300 × 100 mm` perforated block with an `R = 50 mm` cylindrical through-hole (`solid.block_with_hole 300 300 100 50`):
+   - Solid outer block volume: `300 × 300 × 100 = 9,000,000 mm^3` (`0.009 m^3`).
+   - Subtracted cylindrical bore: $\pi \times 50^2 \times 100 \approx 785{,}398\,\text{mm}^3$ (`0.000785 m^3`), leaving **`~0.008215 m^3`**!
+2. **Appearance & query verbs:** Run the editing, measurement, snap, and outline regression test directly:
 
 ```sh
-cargo xtest -p laika-viewer-engine -- shorthand_arctic_layers_toggle_aliases --nocapture
+cargo xtest -p laika-viewer-engine -- measure_select_lock_element_snap_and_outline_commands --nocapture
+cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4pt_and_revolve --nocapture
 ```
-
-- Solid outer block volume: `300 × 300 × 100 = 9,000,000 mm^3` (`0.009 m^3`).
-- Subtracted cylindrical bore: `\pi × 50^2 × 100 ≈ 785,398 mm^3` (`0.000785 m^3`), leaving `~0.008215 m^3`!
 
 ## Question and answer
 
 **Why does `AGENTS.md` forbid opening file pickers or modal dialogs inside engine commands?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Trace what happens when `laika-viewer-cli exec --cmd "solid.box 120 240 600"` or an autonomous MCP agent invokes `run_by_id` on a headless Linux CI container with no display server.
+    **How to work it out:** Trace what happens when `laika-viewer-cli exec --cmd "solid.box 120 240 600" --cmd "view.edl 0.4"` or an autonomous MCP agent invokes `run_by_id` on a headless Linux CI container with no display server.
 
     **The answer:** Engine commands are called identically by the `egui` workbench, batch CLI scripts, headless tests, and MCP JSON-RPC clients. Keeping every engine command a pure `(Document, JSON) -> Result<CommandOutput>` transition guarantees deterministic, non-blocking execution everywhere.
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-engine -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-engine` (`3/3` passed + `target/tutorial-08-commands.png` verified), `cargo check -p laika-viewer-engine --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 08`).
+Verified via `cargo clippy -p laika-viewer-engine -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-engine` (`6/6` unit tests + `1/1` doctest passed), `cargo check -p laika-viewer-engine --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 08`).

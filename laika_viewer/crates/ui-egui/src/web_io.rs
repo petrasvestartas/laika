@@ -104,17 +104,18 @@ fn apply_one_dropped(
     if df.bytes.is_none()
         && let Some(path) = &df.path
     {
+        if !*snap {
+            doc.snapshot_for_undo();
+            *snap = true;
+        }
         let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".yaml") || lower.ends_with(".yml") {
-            if !*snap {
-                doc.snapshot_for_undo();
-                *snap = true;
-            }
+        if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".laika") {
             laika_viewer_io::open_document_path(doc, path)?;
             return Ok(doc.records.len());
         }
-        let b = std::fs::read(path).map_err(|e| laika_viewer_model::Error::io(e.to_string()))?;
-        return apply_dropped_bytes(doc, name, &b, snap);
+        return Ok(laika_viewer_io::import_into_document_path(doc, path)?
+            .1
+            .len());
     }
     let bytes = df
         .bytes
@@ -153,8 +154,8 @@ pub(crate) mod wasm {
     use wasm_bindgen::{JsCast, closure::Closure};
     use wasm_bindgen_futures::JsFuture;
 
-    pub(crate) const ACCEPT_OPEN: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.yaml,.yml";
-    pub(crate) const ACCEPT_IMPORT: &str = ".laika,.pb,.gz,.json,.obj,.xyz";
+    pub(crate) const ACCEPT_OPEN: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply,.yaml,.yml";
+    pub(crate) const ACCEPT_IMPORT: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply";
 
     enum Pending {
         File(String, Vec<u8>, bool),

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `L1` `laika-viewer-geometry` crate (`camera`, `projection`, `cplane`, `coords`, `snap`, `gizmo`, and `gizmo_drag`) providing an SI-metre Reverse-Z `OrbitCamera`, anchored column-major projection matrices, orthonormal `CPlane` frames, CAD coordinate parsing, 6-tier `OSnap`, and a 13-handle 3D Gumball hit-tester and closed-form drag solver on top of `laika_rs`.
+Build the `L1` `laika-viewer-geometry` crate (`camera`, `projection`, `cplane`, `coords`, `snap`, `gizmo`, and `gizmo_drag`) providing an SI-metre Reverse-Z `OrbitCamera`, anchored column-major projection matrices, orthonormal `CPlane` frames, CAD coordinate parsing, manipulation-only 7-tier `OSnap`, and a 13-handle 3D Gumball hit-tester and closed-form drag solver on top of `laika_rs`.
 
 ![Scale-matched Orthographic isometric pavilion with active 3D Gumball +Z handle at the primary timber beam](../screenshots/tutorials/t02.png)
 
@@ -10,7 +10,7 @@ Build the `L1` `laika-viewer-geometry` crate (`camera`, `projection`, `cplane`, 
 
 ## How it works
 
-`OrbitCamera` stores `target_m` and `distance_m` in SI metres, matching orthographic half-height `h = d * tan(fov_y / 2)` at the target plane so toggling Perspective and Orthographic never jumps scale. Setting `z_near = 0.02 * distance_m` (`NEAR_FRACTION = 2.0e-2`) with Infinite Reverse-Z (`z_ndc = z_near / -z_cam`) in `projection.rs` keeps `Depth32Float` values around `0.02` at the orbit target—`200×` denser mantissa precision than a naive `1e-4` near plane—eliminating hidden-line z-fighting from `0.3 mm` timber joinery out to kilometre site models. `Gizmo` and `GizmoDrag` hit-test all `13` constant-screen-size handles (`ARM = 90 px`) and solve axis moves, planar slides, `15°`-snapped rotations, softened axis/uniform scales, and typed numeric inputs in closed form without frame-to-frame drift.
+`OrbitCamera` stores `target_m` and `distance_m` in SI metres, matching orthographic half-height `h = d * tan(fov_y / 2)` at the target plane so toggling Perspective and Orthographic never jumps scale. Setting `z_near = 0.02 * distance_m` (`NEAR_FRACTION = 2.0e-2`) with Infinite Reverse-Z (`z_ndc = z_near / -z_cam`) in `projection.rs` keeps `Depth32Float` values around `0.02` at the orbit target—`200×` denser mantissa precision than a naive `1e-4` near plane—eliminating hidden-line z-fighting from `0.3 mm` timber joinery out to kilometre site models. Alongside camera math, `snap.rs` resolves a **7-tier `OSnap` hierarchy** (`Endpoint > Vertex > Midpoint > Center > Perpendicular > Nearest > Grid`) within a `12 px` screen aperture that is **strictly manipulation-only**—never firing during idle cursor hover or orbit motion, and activating solely during active move, draw, or control-point drags. Finally, `Gizmo` and `GizmoDrag` hit-test all `13` constant-screen-size handles (`ARM = 96 px`) and solve axis moves, planar slides, `15°`-snapped rotations, softened axis/uniform scales, and typed numeric inputs in closed form without frame-to-frame drift.
 
 ![Infinite Reverse-Z frustum, orthonormal CPlane frame, and skew-ray 13-handle Gumball solver](../screenshots/tutorials/explain-02-geometry.png)
 
@@ -65,7 +65,7 @@ pub use laika_viewer_geometry as geometry;
 --8<-- "laika_viewer/crates/geometry/src/gizmo.rs:196:247"
 ```
 
-`hit_with_scale` converts CSS-pixel proportions (`ARM = 90 px`, `BALL_AT = 56 px`, `HUB = 7 px`, `PLANE_MIN..=PLANE_MAX = 22..=38 px`) into millimetres via `mm_per_px`, testing the centre hub sphere, scale balls, skew-ray translation shafts, planar squares, and `-u, -v` quarter-circle rotation arcs in priority order while guarding grazing rays (`|dot(d, u)| <= 0.97`, `|dot(d, n)| >= 0.12`).
+`hit_with_scale` converts CSS-pixel proportions (`ARM = 96 px`, `BALL_AT = 48 px`, `HUB = 6 px`, `PLANE_MIN..=PLANE_MAX = 22..=34 px`, `GRAB_PX = 8 px`) into millimetres via `mm_per_px`, testing the centre hub sphere, scale balls, skew-ray translation shafts, planar squares, and `-u, -v` quarter-circle rotation arcs in priority order while guarding grazing rays (`|dot(d, u)| <= 0.97`, `|dot(d, n)| >= 0.12`).
 
 ## Build
 
@@ -83,7 +83,7 @@ pub use laika_viewer_geometry as geometry;
 
 - **What you're building:** Public API surface re-exporting `OrbitCamera`, `StandardView`, `CPlane`, `CoordInput`, `SnapConfig`, `Gizmo`, and `laika_rs`.
 - **Key invariant:** Re-exporting `pub use laika_rs;` lets downstream `render` unit tests construct `BRep` fixtures without duplicating kernel dependencies.
-- **Watch out for:** Keep `camera` (turntable state & zoom/pan/fit) and `projection` (anchored Reverse-Z matrices & ray unprojection) cleanly split under `170` lines each.
+- **Watch out for:** Keep `camera` (turntable state & zoom/pan/fit) and `projection` (anchored Reverse-Z matrices & ray unprojection) cleanly split `<= 180` lines each.
 
 ```rust
 --8<-- "laika_viewer/crates/geometry/src/lib.rs"
@@ -131,9 +131,9 @@ pub use laika_viewer_geometry as geometry;
 
 ### Step 7 · `crates/geometry/src/snap.rs`
 
-- **What you're building:** Priority-ordered `OSnap` resolver (`Endpoint` > `Midpoint` > `Center` > `Perpendicular` > `Nearest` > `Grid`) inside a `12 px` screen aperture.
-- **Key invariant:** Higher-priority snaps (`Endpoint`) beat lower-priority snaps (`Midpoint`) whenever both project inside `aperture_px`, breaking ties by screen-pixel distance squared; in the interactive UI (`ui-egui`), `OSnap` stays completely hidden during idle cursor motion and activates only during active object or control-point manipulation (`ObjectDragState`).
-- **Watch out for:** When no geometric candidate falls inside `12 px`, `snap_point` falls back to grid snapping on `CPlane` when `grid_snap` is active.
+- **What you're building:** Priority-ordered **7-tier** `OSnap` resolver (`Endpoint` > `Vertex` > `Midpoint` > `Center` > `Perpendicular` > `Nearest` > `Grid`) inside a `12 px` screen aperture (`End`, `Vtx`, `Mid`, `Cen`, `Perp`, `Near`, `Grid` drafting badges).
+- **Key invariant:** Higher-priority snaps (`Endpoint`, `Vertex`) beat lower-priority snaps (`Midpoint`, `Center`) whenever both project inside `aperture_px`, breaking ties by screen-pixel distance; in the interactive UI (`ui-egui`), `OSnap` is **strictly manipulation-only**—completely hidden during idle hover and orbit cursor motion, and activated only during active move, draw, or control-point drags.
+- **Watch out for:** When no geometric candidate falls inside `12 px`, `snap_point` falls back to grid snapping on `CPlane` when `grid_snap` is active (or `Nearest` on `CPlane` otherwise).
 
 ```rust
 --8<-- "laika_viewer/crates/geometry/src/snap.rs"
@@ -141,7 +141,7 @@ pub use laika_viewer_geometry as geometry;
 
 ### Step 8 · `crates/geometry/src/gizmo.rs`
 
-- **What you're building:** 13-handle 3D Gumball (`Translate X/Y/Z`, `Rotate X/Y/Z`, `Scale X/Y/Z`, `ScaleUniform`, `TranslatePlane X/Y/Z`), `GizmoAlign` (`World`, `Object`, `CPlane`), Gram-Schmidt `orthonormal_basis` / `basis_from_xform`, and constant-`90 px` ray hit-testing (`hit_handle`).
+- **What you're building:** 13-handle 3D Gumball (`Translate X/Y/Z`, `Rotate X/Y/Z`, `Scale X/Y/Z`, `ScaleUniform`, `TranslatePlane X/Y/Z`), `GizmoAlign` (`World`, `Object`, `CPlane`), Gram-Schmidt `orthonormal_basis` / `basis_from_xform`, and constant-`96 px` ray hit-testing (`hit_handle`).
 - **Key invariant:** `GizmoHandle::shader_id` and `from_shader_id` form a total bijection over `0..=12` matching the procedural GPU Gumball mesh handle IDs `1:1`.
 - **Watch out for:** `mm_per_px` scales linearly with target depth or `ortho_half_height_mm() / vh_px` so all `13` handles stay effortlessly clickable at any zoom scale.
 
@@ -151,7 +151,7 @@ pub use laika_viewer_geometry as geometry;
 
 ### Step 9 · `crates/geometry/src/gizmo_drag.rs`
 
-- **What you're building:** Immutable grab-start `GizmoDrag` solver (`begin_drag`, `solve`, `typed_transform`, `typed_value`) for skew-ray axis moves, planar slides, `15°` `Shift`-snapped rotations, softened axis/uniform scales (`MIN_SCALE = 0.01`), and typed numerical commits.
+- **What you're building:** Immutable grab-start `GizmoDrag` solver (`begin_drag`, `update_delta`, `typed_transform`, `typed_value`) for skew-ray axis moves, planar slides, `15°` `Shift`-snapped rotations, softened axis/uniform scales (`MIN_SCALE = 0.01`), and typed numerical commits.
 - **Key invariant:** Every drag frame computes a single closed-form world `Xform` relative to `start_gizmo` and the pre-drag entity placements, preventing floating-point drift across 60 fps gestures.
 - **Watch out for:** Soften 1D scale ratios near the hub (`SCALE_SOFTENING = 0.5`) and clamp `>= 0.01` so dragging through the origin never singularizes `InstanceRow.model`.
 
@@ -169,17 +169,24 @@ cargo xtest -p laika-viewer-geometry
 cargo check -p laika-viewer-geometry --target wasm32-unknown-unknown
 ```
 
-All `6` unit tests (`reverse_z_maps_target_between_zero_and_one`, `cursor_pinned_zoom_preserves_world_point_on_target_plane`, `gram_schmidt_cplane_round_trips_and_rejects_collinear_points`, `parses_world_relative_and_polar_coordinates_accurately`, `endpoint_beats_midpoint_inside_aperture`, and `all_13_handle_ids_round_trip_and_skew_solver_guards_parallel_lines`) pass with zero warnings.
+All `6` unit tests (`reverse_z_maps_target_between_zero_and_one`, `cursor_pinned_zoom_preserves_world_point_on_target_plane`, `gram_schmidt_cplane_round_trips_and_rejects_collinear_points`, `parses_world_relative_and_polar_coordinates_accurately`, `endpoint_beats_midpoint_inside_aperture`, and `all_13_handles_hit_test_and_solve_drags_snap_and_typed_transforms`) pass with zero warnings.
 
 ## Predict and try
 
-Run the cursor-pinned zoom test with output enabled and predict what `z_ndc` equals at the orbit target `d = 2.5 m`:
+Before running the projection and Gumball tests below, work out two concrete predictions:
+
+1. **Depth precision at `d = 100 m` (`100,000 mm`):** Compare standard `[0, 1]` forward-Z with a fixed `z_near = 40 mm` (`0.04 m`) against `projection.rs`'s dynamic Infinite Reverse-Z (`z_near = NEAR_FRACTION * d = 0.02 * d`). How many millimetres wide is `1 ULP` of `f32` depth at `z_eye = 100,000 mm` in each scheme, and what exact `z_ndc` does `OrbitCamera` produce at *any* target distance `d`?
+2. **13-handle Gumball `Shift`-snap & scale clamp:** In `gizmo_drag.rs`, what angle does a `22°` `Rotate(Z)` drag snap to when `snap = true`, and what scale factor does `Scale(X)` clamp to if you drag past `-2 * BALL_AT`?
+
+Run the matching unit filters to verify:
 
 ```sh
-cargo xtest -p laika-viewer-geometry -- reverse_z_maps_target --nocapture
+cargo xtest -p laika-viewer-geometry -- reverse_z_maps_target_between_zero_and_one --nocapture
+cargo xtest -p laika-viewer-geometry -- all_13_handles_hit_test_and_solve_drags_snap_and_typed_transforms --nocapture
 ```
 
-Because `z_near = NEAR_FRACTION * d = 0.02 * d` and Infinite Reverse-Z computes `z_ndc = z_near / z_eye`, evaluating at `z_eye = d` yields `z_ndc = 0.02` regardless of whether `d` is `0.05 m` or `500 m`! Try changing `factor` in `cursor_pinned_zoom_preserves_world_point_on_target_plane` from `0.6` to `2.5` (zoom out) and verify the world point beneath `ndc = (0.45, -0.30)` still stays pinned below `1e-6 mm`.
+- **Forward-Z `~15 mm` z-fighting vs Reverse-Z `0.009 mm` sub-millimetre precision:** With forward-Z (`z_ndc = 1 - 40 / 100,000 = 0.9996`), `f32` sits near `1.0` where `1 ULP = 2^-24 ≈ 5.96e-8`, so `Δz_eye ≈ (z_eye^2 / z_near) * ULP = (10^10 / 40) * 2^-24 ≈ 14.9 mm` (`~15–16 mm` quantization steps—thick timber gussets and crease lines violently z-fight!). With `OrbitCamera`'s Infinite Reverse-Z, `z_near = 0.02 * d = 2,000 mm` maps the target to `z_ndc = z_near / z_eye = 0.02` at *every* zoom scale (`0.05 m` or `500 m`). Inside `[2^-6, 2^-5)`, `f32`'s exponent drops to `2^-6` (`1 ULP = 2^-29 ≈ 1.86e-9`), shrinking `Δz_eye = (100,000 / 0.02) * 2^-29 ≈ 0.0093 mm` (`9.3 µm`—over `1,600×` finer!).
+- **Closed-form Gumball invariants:** A `22°` rotation with `Shift` (`snap = true`) rounds `(22° / 15°).round() * 15°` to `15°`, while reversing `Scale(X)` across the origin clamps cleanly to `MIN_SCALE = 0.01`. Try changing `0.6` to `2.5` (zoom out) in `cursor_pinned_zoom_preserves_world_point_on_target_plane` (`projection.rs:150`) and re-running `cargo xtest -p laika-viewer-geometry -- cursor_pinned_zoom` to verify the world point beneath `ndc = (0.45, -0.30)` stays pinned within `< 1e-6 mm`!
 
 ## Question and answer
 

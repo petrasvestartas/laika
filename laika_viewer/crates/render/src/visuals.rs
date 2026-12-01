@@ -1,4 +1,4 @@
-//! Vector figure drawings (`draw_visual`) for all 14 `DiagramVisual` technical cards.
+//! Vector figure drawings (`draw_visual`) for all 16 `DiagramVisual` technical cards.
 
 use crate::canvas::{Canvas, Painter};
 use crate::diagram::DiagramVisual;
@@ -204,7 +204,7 @@ pub(crate) fn draw_visual(
             }
             p.framed(220, 58, 166, 80, Some(t.cell_bg), t.accent_primary);
             p.txt(234.0, 76.0, 13.5, t.accent_primary, "engine::run_by_id");
-            p.txt(234.0, 102.0, 12.5, t.ink_primary, "COMMANDS[113]");
+            p.txt(234.0, 102.0, 12.5, t.ink_primary, "COMMANDS[114]");
         }
         DiagramVisual::McpJsonRpcSchema => {
             p.framed(22, 64, 114, 68, Some(t.cell_bg), t.ink_primary);
@@ -214,7 +214,7 @@ pub(crate) fn draw_visual(
             p.arrow(136.0, 110.0, 206.0, 140.0, 2.0, gold);
             p.framed(206, 24, 182, 62, None, t.accent_primary);
             p.txt(218.0, 36.0, 13.0, t.accent_primary, "tools/list & call");
-            p.txt(218.0, 58.0, 12.0, t.ink_primary, "113 CommandSpec schemas");
+            p.txt(218.0, 58.0, 12.0, t.ink_primary, "114 CommandSpec schemas");
             p.framed(206, 108, 182, 62, None, gold);
             p.txt(218.0, 120.0, 13.0, gold, "resources/read");
             p.txt(218.0, 142.0, 12.0, t.ink_primary, "laika://document & ui");
@@ -228,6 +228,31 @@ pub(crate) fn draw_visual(
             p.txt(44.0, 136.0, 13.0, t.ink_primary, "Native Desktop");
             p.framed(224, 118, 156, 54, None, t.hover_cyan);
             p.txt(238.0, 136.0, 13.0, t.ink_primary, "Browser WASM");
+        }
+        DiagramVisual::CPlaneGrid => {
+            p.framed(48, 28, 314, 140, None, t.ink_muted);
+            for k in 1..6 {
+                let gx = 48.0 + (k as f32) * 52.3;
+                let gy = 28.0 + (k as f32) * 23.3;
+                p.seg(gx, 28.0, gx, 168.0, 1.0, t.border_hairline);
+                p.seg(48.0, gy, 362.0, gy, 1.0, t.border_hairline);
+            }
+            p.seg(205.0, 28.0, 205.0, 168.0, 2.2, t.axis_y);
+            p.seg(48.0, 98.0, 362.0, 98.0, 2.2, t.axis_x);
+            p.txt(322.0, 104.0, 12.5, t.axis_x, "+X");
+            p.txt(212.0, 32.0, 12.5, t.axis_y, "+Y (123 AA lines)");
+        }
+        DiagramVisual::PotreeOctreeEdl => {
+            p.framed(34, 30, 136, 136, None, t.ink_primary);
+            p.seg(102.0, 30.0, 102.0, 166.0, 1.4, t.accent_primary);
+            p.seg(34.0, 98.0, 170.0, 98.0, 1.4, t.accent_primary);
+            p.framed(102, 30, 68, 68, Some(Rgba8::rgb(228, 244, 237)), gold);
+            p.txt(42.0, 144.0, 12.0, t.ink_muted, "22B hierarchy.bin");
+            p.arrow(176.0, 98.0, 224.0, 98.0, 2.0, t.accent_primary);
+            p.framed(226, 42, 160, 112, Some(t.cell_bg), t.accent_primary);
+            p.txt(240.0, 60.0, 13.0, t.accent_primary, "Splat + EDL Pass");
+            p.txt(240.0, 88.0, 12.5, t.ink_primary, "r_px = world_r / w");
+            p.txt(240.0, 114.0, 12.5, gold, "exp(-75 * edl * dlog2)");
         }
     }
 }

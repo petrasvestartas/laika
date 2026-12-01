@@ -219,13 +219,12 @@ fn fs_edl(@builtin(position) pos: vec4<f32>) -> CapOut {
                 continue;
             }
             let nd = textureLoad(cloud_depth, q, 0);
-            if (nd <= 0.0) {
-                sum += 0.005;
-            } else {
-                sum += max(0.0, me - log_d(nd));
+            if (nd <= 0.0 || textureLoad(src_tex, q, 0).a <= 0.75) {
+                continue;
             }
+            sum += max(0.0, me - log_d(nd));
         }
-        rgb *= clamp(exp(-sum * 70.0 * edl), 0.25, 1.0);
+        rgb *= max(exp(-sum * 75.0 * edl), 0.25);
     }
     return CapOut(vec4<f32>(rgb, 1.0), d);
 }

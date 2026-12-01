@@ -8,8 +8,8 @@ use laika_rs::{AABB, Geometry, Point, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
     ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
-    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR, FLAG_SELECTED,
-    FLAG_WIREFRAME_ONLY, InstanceRow, extract_geometry, split_world_xform,
+    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR, FLAG_POINT_CLOUD,
+    FLAG_SELECTED, FLAG_WIREFRAME_ONLY, InstanceRow, extract_geometry, split_world_xform,
 };
 use laika_viewer_model::{EntityId, LayerId, Result};
 use laika_viewer_render::ScenePacket;
@@ -59,14 +59,7 @@ impl Document {
                             .find_map(|a| a.borrow().color.clone())
                     })
                 })
-                .map(|c| {
-                    [
-                        c.r.clamp(0.0, 1.0),
-                        c.g.clamp(0.0, 1.0),
-                        c.b.clamp(0.0, 1.0),
-                        c.a.clamp(0.0, 1.0),
-                    ]
-                });
+                .map(|c| [c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)));
             let layer_rgba = node_rgba.unwrap_or_else(|| {
                 layer_colors
                     .get(&rec.layer)
@@ -92,11 +85,12 @@ impl Document {
             )
             .unwrap_or_default();
 
-            let mut flags = if node_rgba.is_some() {
-                FLAG_NODE_COLOR
-            } else {
-                0
-            };
+            let mut flags = node_rgba.map_or(0, |_| FLAG_NODE_COLOR);
+            let mut point_size_px = 1.0_f32;
+            if let Geometry::PointCloud(pc) = geo {
+                flags |= FLAG_POINT_CLOUD;
+                point_size_px = (pc.point_size as f32).clamp(0.25, 16.0);
+            }
             let is_clip = matches!(geo, Geometry::Plane(p) if is_clipping_plane_name(&rec.name) || is_clipping_plane_name(&p.name));
             if is_clip {
                 flags |= FLAG_CLIPPING_PLANE;
@@ -121,11 +115,7 @@ impl Document {
             let mut reserved = [-1.0_f32, 0.0, 0.0, 0.0];
             if let Some([r, g, b, _]) = rec.edge_color {
                 flags |= FLAG_EDGE_OVERRIDE;
-                (reserved[1], reserved[2], reserved[3]) = (
-                    f32::from(r) / 255.0,
-                    f32::from(g) / 255.0,
-                    f32::from(b) / 255.0,
-                );
+                [reserved[1], reserved[2], reserved[3]] = [r, g, b].map(|v| f32::from(v) / 255.0);
             }
             let mut is_trans = false;
             if let Some(a) = rec.alpha {
@@ -196,7 +186,7 @@ impl Document {
                 flags,
                 entity_slot: rec.id.to_pick_slot(),
                 line_width_px: 1.0,
-                point_size_px: 1.0,
+                point_size_px,
                 reserved,
             });
             packet.world_translations_mm.push(world_trans);

@@ -5,7 +5,7 @@ use crate::extract::{DisplayBatch, ExtractLimits, dist_sq, grow_bounds, unit_f32
 use crate::layout::{MarkerDot, StrokeSegment, pack_rgba8};
 use crate::nurbs_ext::sample_nurbs_curve;
 use crate::octahedral::{NO_FACING, NO_NORMAL, oct32_encode, pack_facing_oct16};
-use laika_rs::{Arrowhead, Color, Line, NurbsCurve, Point, PointCloud, Polyline};
+use laika_rs::{AABB, Arrowhead, Color, Line, NurbsCurve, Point, PointCloud, Polyline};
 use laika_viewer_model::{Error, Result};
 
 pub(crate) fn push_point(
@@ -39,48 +39,29 @@ pub(crate) fn push_point(
 
 pub(crate) fn push_line(
     out: &mut DisplayBatch,
-    line: &Line,
-    object_row: u32,
-    rgba: [f32; 4],
-    sub_id: u32,
+    l: &Line,
+    r: u32,
+    c: [f32; 4],
+    id: u32,
 ) -> Result<()> {
-    let (a, b) = (line.start(), line.end());
+    let (a, b) = (l.start(), l.end());
     if !a[0].is_finite() || !a[1].is_finite() || !a[2].is_finite() || !b[0].is_finite() {
         return Err(Error::non_finite("Line endpoints"));
     }
-    let w = (line.width as f32).clamp(1.4, 10.0);
-    push_polyline_segments(
-        out,
-        &[a, b],
-        object_row,
-        rgba,
-        w,
-        NO_FACING,
-        line.arrowhead,
-        sub_id,
-        ExtractLimits::default(),
-    )
+    let w = (l.width as f32).clamp(1.4, 10.0);
+    let lim = ExtractLimits::default();
+    push_polyline_segments(out, &[a, b], r, c, w, NO_FACING, l.arrowhead, id, lim)
 }
 
 pub(crate) fn push_polyline(
     out: &mut DisplayBatch,
     poly: &Polyline,
-    object_row: u32,
+    row: u32,
     rgba: [f32; 4],
-    limits: ExtractLimits,
+    lim: ExtractLimits,
 ) -> Result<()> {
-    let w = (poly.width as f32).clamp(1.4, 10.0);
-    push_polyline_segments(
-        out,
-        poly.get_points().as_slice(),
-        object_row,
-        rgba,
-        w,
-        NO_FACING,
-        poly.arrowhead,
-        0,
-        limits,
-    )
+    let (pts, w) = (poly.get_points(), (poly.width as f32).clamp(1.4, 10.0));
+    push_polyline_segments(out, &pts, row, rgba, w, NO_FACING, poly.arrowhead, 0, lim)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -142,26 +123,16 @@ pub(crate) fn push_polyline_segments(
 pub(crate) fn push_nurbs_curve(
     out: &mut DisplayBatch,
     curve: &NurbsCurve,
-    object_row: u32,
+    row: u32,
     rgba: [f32; 4],
-    limits: ExtractLimits,
+    lim: ExtractLimits,
 ) -> Result<()> {
-    let pts: Vec<Point> = sample_nurbs_curve(curve, limits)
+    let pts: Vec<Point> = sample_nurbs_curve(curve, lim)
         .into_iter()
         .map(|p| Point::new(p[0], p[1], p[2]))
         .collect();
     let w = (curve.width as f32).clamp(1.7, 10.0);
-    push_polyline_segments(
-        out,
-        &pts,
-        object_row,
-        rgba,
-        w,
-        NO_FACING,
-        curve.arrowhead,
-        0,
-        limits,
-    )
+    push_polyline_segments(out, &pts, row, rgba, w, NO_FACING, curve.arrowhead, 0, lim)
 }
 
 pub(crate) fn push_point_cloud(
@@ -172,33 +143,64 @@ pub(crate) fn push_point_cloud(
     limits: ExtractLimits,
 ) -> Result<()> {
     let n = cloud.point_count();
-    let stride = (n / limits.max_points.max(1)).max(1);
-    for i in (0..n).step_by(stride) {
+    if n == 0 {
+        return Ok(());
+    }
+    let cap = limits.max_points.max(1);
+    let (end, step) = if cloud.has_lod() && n > cap {
+        (cap, 1)
+    } else {
+        (n, (n / cap).max(1))
+    };
+    let (has_normals, color_cnt, base) = (
+        cloud.normal_count() >= n,
+        cloud.color_count(),
+        out.markers.len(),
+    );
+    let mut cloud_bounds = AABB::empty();
+    for i in (0..end).step_by(step) {
         let p = cloud.get_point(i);
         if !p[0].is_finite() || !p[1].is_finite() || !p[2].is_finite() {
             return Err(Error::non_finite("PointCloud point"));
         }
-        let rgba = if i < cloud.color_count() {
+        grow_bounds(&mut cloud_bounds, &p);
+        grow_bounds(&mut out.local_bounds, &p);
+        let rgba = if i < color_cnt {
             let c = cloud.get_color(i);
             [c.r, c.g, c.b, 1.0]
         } else {
             layer_rgba
         };
-        let nrm = if i < cloud.normal_count() {
+        let nrm = if has_normals {
             let v = cloud.get_normal(i);
-            oct32_encode([v[0] as f32, v[1] as f32, v[2] as f32])
+            let enc = oct32_encode([v[0] as f32, v[1] as f32, v[2] as f32]);
+            enc ^ u32::from(enc == NO_NORMAL)
         } else {
             0x8000_8001_u32
         };
-        grow_bounds(&mut out.local_bounds, &p);
         out.markers.push(MarkerDot {
             position: [p[0] as f32, p[1] as f32, p[2] as f32],
-            radius_px: 3.5,
+            radius_px: -20.0,
             color_rgba: pack_rgba8(rgba),
             normal_oct: nrm,
             object_row,
-            sub_id: i as u32,
+            sub_id: cloud.point_id(i),
         });
+    }
+    let drawn = (out.markers.len() - base).max(1) as f64;
+    let mut e = [cloud_bounds.hx, cloud_bounds.hy, cloud_bounds.hz].map(|h| 2.0 * h.max(0.0));
+    e.sort_by(|a, b| b.total_cmp(a));
+    let area = e[0] * e[1];
+    let spacing_mm = if area > 1.0e-9 {
+        (area / drawn).sqrt() as f32
+    } else if e[0] > 1.0e-6 {
+        (e[0] / drawn) as f32
+    } else {
+        20.0
+    };
+    let neg_r = -spacing_mm.max(1.0e-4);
+    for m in &mut out.markers[base..] {
+        m.radius_px = neg_r;
     }
     Ok(())
 }
@@ -211,16 +213,11 @@ pub(crate) fn resolve_stroke_color(
     if authored.a <= 0.0 {
         edge_rgba
     } else if authored.name == "black" {
-        let is_clay = (layer_rgba[0] - 0.84).abs() < 0.12 && (layer_rgba[2] - 0.60).abs() < 0.25;
-        if is_clay {
+        if (layer_rgba[0] - 0.84).abs() < 0.12 && (layer_rgba[2] - 0.60).abs() < 0.25 {
             edge_rgba
         } else {
-            [
-                layer_rgba[0] * 0.78,
-                layer_rgba[1] * 0.78,
-                layer_rgba[2] * 0.78,
-                1.0,
-            ]
+            let [r, g, b, _] = layer_rgba;
+            [r * 0.78, g * 0.78, b * 0.78, 1.0]
         }
     } else {
         [authored.r, authored.g, authored.b, 1.0]
@@ -240,4 +237,39 @@ pub(crate) fn feature_outline_facing(poly: &Polyline) -> u32 {
         n[2] += (a[0] - b[0]) * (a[1] + b[1]);
     }
     unit_f32([n[0] as f32, n[1] as f32, n[2] as f32]).map_or(NO_FACING, |u| pack_facing_oct16(u, u))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn point_cloud_encodes_negative_spacing_and_lod_point_ids_while_cad_point_is_positive() {
+        let s = 100.0 / 9.0;
+        let pts: Vec<Point> = (0..100)
+            .map(|k| Point::new(f64::from(k % 10) * s, f64::from(k / 10) * s, 0.0))
+            .collect();
+        let z = laika_rs::Vector::new(0.0, 0.0, 0.0);
+        let mut cloud = PointCloud::new(pts.clone(), vec![z; 100], vec![]);
+        let [mut b0, mut b1, mut bp] = core::array::from_fn(|_| DisplayBatch::default());
+        push_point_cloud(&mut b0, &cloud, 0, [0.8; 4], ExtractLimits::default()).unwrap();
+        assert_eq!(b0.markers.len(), 100);
+        assert_eq!(b0.markers[0].normal_oct, 0x8000_8001);
+        assert!((b0.markers[0].radius_px + 10.0).abs() < 1.0e-4);
+
+        cloud.build_lod(20.0, 8);
+        let lim = ExtractLimits {
+            max_points: 25,
+            ..ExtractLimits::default()
+        };
+        push_point_cloud(&mut b1, &cloud, 0, [0.8; 4], lim).unwrap();
+        assert_eq!(b1.markers.len(), 25);
+        for (k, m) in b1.markers.iter().enumerate() {
+            assert_eq!(m.sub_id, cloud.point_id(k));
+            let orig = &pts[m.sub_id as usize];
+            assert!((m.position[0] - orig[0] as f32).abs() < 1.0e-4 && m.radius_px < 0.0);
+        }
+        push_point(&mut bp, &Point::new(1.0, 2.0, 3.0), 0, [0.8; 4], 7).unwrap();
+        assert!(bp.markers[0].radius_px > 0.0 && bp.markers[0].normal_oct == NO_NORMAL);
+    }
 }

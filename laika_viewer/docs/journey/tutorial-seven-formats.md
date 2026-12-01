@@ -1,28 +1,34 @@
-# Tutorial 7 · Hostile-input gates, laika_proto .pb/.json, .obj/.xyz and .laika
+# Tutorial 7 · Hostile-input gates, Potree 2.0 octrees, .ply/.xyz/.obj and .laika
 
 ## Goal
 
-Create the `L4` `laika-viewer-io` crate (`limits`, `laika_pb`, `mesh_cloud`, `archive`, and `manifest`) encoding and decoding cross-language `laika_proto` `.pb`/`.pb.gz`/`.json` sessions, `#session=<base64>` Python bridge URLs, Wavefront `.obj` meshes, `.xyz` point clouds, YAML scene manifests (`view_floor.yaml`), and `.laika` project archives behind hostile-input guards.
+Create the `L4` `laika-viewer-io` crate (`limits`, `laika_pb`, `potree`, `ply`, `mesh_cloud`, `archive`, and `manifest`) encoding and decoding cross-language `laika_proto` `.pb`/`.pb.gz`/`.json` sessions, `#session=<base64>` Python bridge URLs, **Potree 2.0 octrees (`metadata.json` + `hierarchy.bin` + `octree.bin`)**, Stanford `.ply` (ASCII & binary little-endian), RGB+normal `.xyz` point clouds, Wavefront `.obj` meshes, YAML scene manifests (`view_floor.yaml`), and `.laika` project archives behind hostile-input guards.
 
-![Lit spherical survey PointCloud scan dome suspended over a perforated BRep plinth and analytical BRep cone](../screenshots/tutorials/t07.png)
+![Dense ribbed RGB Potree/LOD PointCloud dome shaded with sky-safe Reverse-Z Eye-Dome Lighting above a perforated BRep plinth in flat unlit CAD colour](../screenshots/tutorials/t07.png)
 
 ## How it works
 
-Every external byte buffer passes through `validate_bytes_len` (`<= 128 MiB`) and `validate_session` (`<= 500,000` objects, finite world `Xform` entries) before reaching `Document`. `mesh_cloud.rs` parses `.obj` and `.xyz` line-by-line with a `5,000,000`-line iteration ceiling and checks negative/out-of-range face indices without panicking. `LaikaArchive` wraps the binary `laika_proto` payload (hex-encoded so `.laika` files remain diff-friendly UTF-8 JSON) together with `OrbitCamera`, `CPlane`, `SnapConfig`, `DisplaySettings`, and custom `Layer` assignments.
+Every external byte buffer passes through `validate_bytes_len` (`<= 128 MiB`) and `validate_session` (`<= 500,000` objects, finite world `Xform` entries) before reaching `Document`:
 
-![Hostile-input 128 MiB & 500k object firewall, cross-language laika_proto codecs, and .laika archive envelope](../screenshots/tutorials/explain-07-formats.png)
+- **Potree 2.0 Octrees (`potree.rs`):** `decode_potree2` parses `metadata.json` (`scale`, `offset`, `spacing`, `boundingBox`, `hierarchy.firstChunkSize`, `attributes`), walks `22`-byte little-endian records in `hierarchy.bin` (`[u8 node_type, u8 child_mask, u32 num_points, u64 byte_offset, u64 byte_size]`) including `node_type == 2` proxy sub-chunks with a `BTreeSet<u64>` cycle guard, unpacks quantized `int32` positions $\mathbf{p}_{\text{mm}} = (\mathbf{q} \odot \mathbf{s} + \mathbf{o}) \times 1000$ and LAS `uint16` / `uint8` RGB from `octree.bin`, and constructs a `laika_rs::PointCloud` with full `lod_*` octree arrays ready for our `session_viewer` Potree splat + EDL shader!
+- **Stanford `.ply` & RGB `.xyz` (`ply.rs`, `mesh_cloud.rs`):** `import_ply_bytes` decodes both `format ascii 1.0` and `format binary_little_endian 1.0` clouds (auto-skipping trailing `element face` mesh blocks) while `import_xyz_str` parses `x y z [r g b [nx ny nz]]` (`0..1` float or `0..255` byte RGB), building a contiguous `SpatialOctree` (`build_default_lod`) automatically.
+- **Wavefront `.obj` & `.laika` Archives (`mesh_cloud.rs`, `archive.rs`):** `import_obj_str` resolves valid negative relative Wavefront indices while rejecting `0` and out-of-bounds indices without panicking; `LaikaArchive` wraps exact `laika_proto` session bytes (hex-encoded inside diff-friendly UTF-8 JSON) alongside `OrbitCamera`, `CPlane`, `DisplaySettings`, and `Layer` assignments.
+
+![Hostile-input 128 MiB firewall, Potree 2.0 22-byte hierarchy.bin + octree.bin & .ply/.xyz codecs, and .laika archive envelope](../screenshots/tutorials/explain-07-formats.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md). Owns **7 files** in `crates/io/` (every file `<= 272` lines):
+Requires [Tutorial 6](tutorial-six-document.md). Owns **9 files** in `crates/io/` (every file `<= 280` lines):
 
 1. `crates/io/Cargo.toml`
 2. `crates/io/src/lib.rs`
 3. `crates/io/src/limits.rs`
 4. `crates/io/src/laika_pb.rs`
-5. `crates/io/src/mesh_cloud.rs`
-6. `crates/io/src/archive.rs`
-7. `crates/io/src/manifest.rs`
+5. `crates/io/src/potree.rs`
+6. `crates/io/src/ply.rs`
+7. `crates/io/src/mesh_cloud.rs`
+8. `crates/io/src/archive.rs`
+9. `crates/io/src/manifest.rs`
 
 ### Append-only checkpoint slice (`Stage 07`)
 
@@ -49,6 +55,14 @@ pub use laika_viewer_io as io;
 
 ## Core code walkthrough
 
+### Potree 2.0 `22`-byte `hierarchy.bin` BFS & `octree.bin` dequantizer (`crates/io/src/potree.rs:159:224`)
+
+```rust
+--8<-- "laika_viewer/crates/io/src/potree.rs:159:224"
+```
+
+Each `22`-byte record in `hierarchy.bin` carries `node_type` (`0` = inner, `1` = leaf, `2` = proxy chunk pointer), an 8-bit `child_mask` (`bit o` steps `+X` on `o & 4`, `+Y` on `o & 2`, `+Z` on `o & 1`), `num_points`, `byte_offset`, and `byte_size`. `decode_potree2` guards proxy offsets with `seen: BTreeSet<u64>`, checks `byte_size == num_points * bpp`, dequantizes `int32` coordinates into guarded CAD millimetres, normalizes `16`-bit LAS RGB (`v >> 8` when channels exceed `255`), and populates `ProtoCloud`'s `lod_min`, `lod_size`, `lod_spacing`, `lod_level`, `lod_first`, `lod_count`, and compacted `8`-slot `lod_children` in one pass!
+
 ### Versioned `.laika` project envelope (`crates/io/src/archive.rs:13:88`)
 
 ```rust
@@ -61,9 +75,9 @@ pub use laika_viewer_io as io;
 
 ### Step 1 · `crates/io/Cargo.toml`
 
-- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `render`, `doc`, `laika_rs`, `serde`, `serde_json` (`float_roundtrip`), and `serde_yaml_ng`.
-- **Key invariant:** Zero filesystem `std::fs` calls inside `crates/io`—every encoder/decoder operates on `&[u8]` or `&str` so WebAssembly drag-and-drop and native CLI share `100%` of the code!
-- **Watch out for:** Enable `serde_json`'s `float_roundtrip` feature so `f64` camera targets and millimetre coordinates serialize with exact Grisu/Ryu precision.
+- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `render`, `doc`, `laika_rs`, `serde`, `serde_json` (`float_roundtrip`), `flate2`, and `serde_yaml_ng`.
+- **Key invariant:** Every core byte/string parser operates on `&[u8]` or `&str` so WebAssembly `fetch` / drag-and-drop and native `#[cfg(not(target_arch = "wasm32"))]` path helpers share `100%` of the decoding logic!
+- **Watch out for:** Enable `serde_json`'s `float_roundtrip` feature so `f64` camera targets and millimetre coordinates serialize with exact Ryu precision.
 
 ```toml
 --8<-- "laika_viewer/crates/io/Cargo.toml"
@@ -71,9 +85,9 @@ pub use laika_viewer_io as io;
 
 ### Step 2 · `crates/io/src/lib.rs`
 
-- **What you're building:** Public API surface re-exporting `.laika` archives, YAML manifest loaders, `.pb`/`.json` `laika_proto` codecs, `.obj`/`.xyz` converters, and `limits`.
+- **What you're building:** Public API surface re-exporting `.laika` archives, YAML manifest loaders, `.pb`/`.json` `laika_proto` codecs, Potree 2.0 octree decoders (`decode_potree2`, `load_potree2_with`, `load_potree_path`), `.ply` & `.obj`/`.xyz` converters, and `limits`.
 - **Key invariant:** Every public import function returns `laika_viewer_model::Result<...>` after passing hostile-input checks.
-- **Watch out for:** Keep `limits` public so `apps` and `mcp` callers can inspect `MAX_FILE_BYTES` (`128 MiB`) directly.
+- **Watch out for:** Keep `limits` public so `apps`, `ui-egui`, and `mcp` callers can inspect `MAX_FILE_BYTES` (`128 MiB`) directly.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/lib.rs"
@@ -81,7 +95,7 @@ pub use laika_viewer_io as io;
 
 ### Step 3 · `crates/io/src/limits.rs`
 
-- **What you're building:** Hostile-input firewall (`MAX_FILE_BYTES = 128 MiB`, `MAX_SESSION_OBJECTS = 500_000`, `MAX_TEXT_LINES = 5_000_000`) plus `validate_session`.
+- **What you're building:** Hostile-input firewall (`MAX_FILE_BYTES = 128 MiB`, `MAX_SCENE_OBJECTS = 500_000`) plus `validate_session`.
 - **Key invariant:** `validate_session` inspects every entry in `session.world_xforms()` and rejects `NaN`/`Inf` matrices *before* any vertex reaches GPU rebasing.
 - **Watch out for:** Check `bytes.len() > MAX_FILE_BYTES` *before* allocating UTF-8 strings or protobuf decode buffers!
 
@@ -99,31 +113,51 @@ pub use laika_viewer_io as io;
 --8<-- "laika_viewer/crates/io/src/laika_pb.rs"
 ```
 
-### Step 5 · `crates/io/src/mesh_cloud.rs`
+### Step 5 · `crates/io/src/potree.rs`
 
-- **What you're building:** Bounded Wavefront `.obj` mesh importer/exporter and `.xyz` `PointCloud` importer/exporter.
-- **Key invariant:** `import_obj_str` rejects negative (`<= 0`) and out-of-range (`> verts.len()`) `1`-based OBJ face indices with `Error::out_of_bounds` instead of panicking on `verts[idx]`.
+- **What you're building:** Bounded Potree 2.0 (`metadata.json` + `hierarchy.bin` + `octree.bin`) octree decoder (`PotreeOptions`, `PotreeMetadata`, `decode_potree2`, `load_potree2_with`, `load_potree_path`) and `build_default_lod`.
+- **Key invariant:** Validates every `22`-byte hierarchy record, guards `node_type == 2` proxy sub-chunks against cycles, checks `octree.bin` byte ranges before reading, and transfers all octree `lod_*` arrays directly into `PointCloud::from_proto`.
+- **Watch out for:** Potree 2.0 `octant` bit order uses `(o & 4) -> +X`, `(o & 2) -> +Y`, `(o & 1) -> +Z`, and LAS `uint16` RGB channels (`0..65535`) shift right by `8` bits when `max > 255`.
+
+```rust
+--8<-- "laika_viewer/crates/io/src/potree.rs"
+```
+
+### Step 6 · `crates/io/src/ply.rs`
+
+- **What you're building:** Bounded Stanford `.ply` point-cloud importer (`import_ply_bytes`) supporting both `format ascii 1.0` and `format binary_little_endian 1.0` across all 8 PLY scalar types (`char`/`uchar`..`float`/`double`), RGB, and normals.
+- **Key invariant:** Caps header scanning and vertex count (`<= 5,000,000`), ignores trailing `element face` sections cleanly so hybrid mesh/scan `.ply` files load without error, sets `point_size = 3.0`, and builds a default `SpatialOctree` LOD.
+- **Watch out for:** Return `Error::not_supported` cleanly on `binary_big_endian` headers instead of misreading coordinates.
+
+```rust
+--8<-- "laika_viewer/crates/io/src/ply.rs"
+```
+
+### Step 7 · `crates/io/src/mesh_cloud.rs`
+
+- **What you're building:** Bounded Wavefront `.obj` mesh importer/exporter and enhanced `x y z [r g b [nx ny nz]]` `.xyz` `PointCloud` importer/exporter.
+- **Key invariant:** `import_obj_str` resolves valid negative relative indices (`verts.len() + idx`) while rejecting `0` and out-of-range indices with `Error::out_of_bounds`, and `import_xyz_str` auto-detects unit `0.0..=1.0` float RGB vs `0..=255` byte RGB and builds octree LOD.
 - **Watch out for:** `export_document_obj` transforms each extracted vertex by `xform` into world millimetres so exported `.obj` assemblies preserve exact layout in Rhino/Blender.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/mesh_cloud.rs"
 ```
 
-### Step 6 · `crates/io/src/archive.rs`
+### Step 8 · `crates/io/src/archive.rs`
 
 - **What you're building:** Versioned `.laika` project archive (`save_laika_archive`, `load_laika_archive`), `SceneManifest` (`parse_scene_manifest`), and `StageSlideSummary` (`parse_stage_deck_summary`) YAML parsers.
-- **Key invariant:** Hex-encoding `session_pb` inside UTF-8 JSON keeps `.laika` files human-inspectable in Git diffs while preserving bit-exact `BRep` and rational `NURBS` weights.
+- **Key invariant:** Hex-encoding `session_pb` inside UTF-8 JSON keeps `.laika` files human-inspectable in Git diffs while preserving bit-exact `BRep`, rational `NURBS`, and `PointCloud` octrees.
 - **Watch out for:** Reject odd-length or non-hex `session_pb_hex` strings cleanly in `decode_hex` without `unwrap()`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/archive.rs"
 ```
 
-### Step 7 · `crates/io/src/manifest.rs`
+### Step 9 · `crates/io/src/manifest.rs`
 
-- **What you're building:** YAML/JSON scene manifest assembly (`LoadedScene`, `ManifestItem`, `load_manifest_with`, `load_scene_manifest_path` — verified against the `654`-object connected Wood C++ `assets/scenes/view_floor.yaml` + `view_floor.pb` assembly with `quarter_0..3`, `oculus`, `#AD8D68` wedges, cross-lapped column plates, and Ø8/Ø4 pins) plus multi-format `open_document_bytes`, `import_into_document_bytes`, and `open_document_path`.
-- **Key invariant:** `load_manifest_with` resolves item `xform` (`16` affine `f64`s) or `at` (`[dx, dy, dz]`) placements onto each item's root children and grafts every `.pb`/`.pb.gz`/`.json` item into one unified `Session`, while `load_scene_manifest_path` rejects `..` and root-escaping item paths.
-- **Watch out for:** `import_into_document_bytes` appends into `doc.active_layer` via `Document::append_session` without clearing existing scene geometry!
+- **What you're building:** YAML/JSON scene manifest assembly (`LoadedScene`, `ManifestItem` with `point_size` override, `load_manifest_with`, `load_scene_manifest_path` — verified against the `654`-object connected Wood C++ `assets/scenes/view_floor.yaml` assembly) plus multi-format `open_document_bytes`, `import_into_document_bytes`, `open_document_path`, and `import_into_document_path` supporting `.laika`, `.yaml`, Potree directories / `metadata.json`, `.ply`, `.xyz`, `.obj`, `.pb`/`.pb.gz`, and `.json`.
+- **Key invariant:** `load_manifest_with` resolves item `xform` (`16` affine `f64`s) or `at` (`[dx, dy, dz]`) placements, applies optional per-cloud `point_size`, and grafts every `.pb`/`.json`/Potree/`.ply`/`.xyz` item into one unified `Session`, while `load_scene_manifest_path` rejects `..` and root-escaping item paths.
+- **Watch out for:** `import_into_document_bytes` and `import_into_document_path` append into `doc.active_layer` via `Document::append_session` without clearing existing scene geometry!
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/manifest.rs"
@@ -131,35 +165,37 @@ pub use laika_viewer_io as io;
 
 ## Run and observe
 
-Compile and run all `laika-viewer-io` format & hostile-input tests:
+Compile, lint, check `wasm32`, and run all `7` `laika-viewer-io` format, Potree 2.0 octree, `.ply`/`.xyz`, and hostile-input tests:
 
 ```sh
 cargo clippy -p laika-viewer-io --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
-cargo xtest -p laika-viewer-io
+cargo xtest -p laika-viewer-io -- --nocapture
 cargo check -p laika-viewer-io --target wasm32-unknown-unknown
 ```
 
-All `3` unit tests (`protobuf_and_json_round_trip_laika_session_losslessly`, `obj_parser_rejects_out_of_range_face_indices_without_panicking`, and `laika_archive_preserves_camera_layers_and_brep_solids`) pass cleanly.
+All `7` unit tests (`decodes_potree2_proxy_octree_mm_rgb_and_rejects_bad_offsets`, `imports_ascii_and_binary_le_ply_with_rgb_normals_and_trailing_faces`, `xyz_parser_decodes_unit_and_byte_rgb_normals_and_builds_lod`, `obj_parser_rejects_out_of_range_face_indices_without_panicking`, `protobuf_gzip_json_and_hash_session_round_trip_losslessly`, `laika_archive_preserves_camera_layers_and_brep_solids`, and `loads_native_view_floor_yaml_manifest_and_places_items`) pass cleanly!
 
 ## Predict and try
 
-Predict what `import_obj_str("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 -1 99\n")` returns, then run the hostile-OBJ test directly:
+1. **Potree 2.0 dequantization & LAS `uint16` RGB:** Suppose `metadata.json` declares `scale = [0.001, 0.001, 0.001]`, `offset = [-2.0, 1.0, 0.5]` (in SI metres, `unit_scale = 1000.0` mm/m), and a root point in `octree.bin` stores quantized `int32` `[2500, -1000, 500]` and `uint16` RGB `[65280, 32768, 0]`:
+   - Millimetre coordinates: $([2500, -1000, 500] \times 0.001 + [-2.0, 1.0, 0.5]) \times 1000 = \mathbf{[500.0, 0.0, 1000.0]\,\text{mm}}$.
+   - 8-bit RGB (`v >> 8` because `65280 > 255`): **`[255, 128, 0]`**!
+2. **Verify Potree 2.0 proxy chunks & hostile offset rejection directly:**
 
 ```sh
-cargo xtest -p laika-viewer-io -- obj_parser_rejects_out_of_range --nocapture
+cargo xtest -p laika-viewer-io -- decodes_potree2_proxy_octree_mm_rgb_and_rejects_bad_offsets --nocapture
+cargo xtest -p laika-viewer-io -- imports_ascii_and_binary_le_ply --nocapture
 ```
-
-Both `-1` (negative index) and `99` (`> 3` vertices) fail `mesh_cloud.rs`'s bounds gate, returning `Err(Error { kind: OutOfBounds, ... })` with zero allocation spikes or panics. Try round-tripping a `BRep::create_block_with_hole(200.0, 200.0, 80.0, 50.0)` inside `archive::tests` and verify `doc2.records[0].kind == "BRep"`!
 
 ## Question and answer
 
 **Why does `.laika` store geometry via `laika_proto` binary bytes inside a JSON header envelope instead of inventing a separate viewer mesh format?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Compare what `export_document_obj` writes (tessellated triangle vertices and face indices) against what `Session::pb_dumps` writes (exact rational NURBS control points/knots, analytical BRep topology, `ElementFeature` joint polylines, and `Xform` hierarchy).
+    **How to work it out:** Compare what `export_document_obj` writes (tessellated triangle vertices and face indices) against what `Session::pb_dumps` writes (exact rational NURBS control points/knots, analytical BRep topology, `PointCloud` octree `lod_*` arrays, `ElementFeature` joint polylines, and `Xform` hierarchy).
 
-    **The answer:** `laika_proto` is shared identically across `laika_cpp`, `laika_py`, and `laika_rs`. Wrapping exact `Session` protobuf bytes inside `.laika` preserves `100%` of analytical kernel entities across C++, Python, and Rust while adding pure viewer metadata (`OrbitCamera`, `CPlane`, `DisplaySettings`, and `Layer` colours).
+    **The answer:** `laika_proto` is shared identically across `laika_cpp`, `laika_py`, and `laika_rs`. Wrapping exact `Session` protobuf bytes inside `.laika` preserves `100%` of analytical kernel entities and Potree LOD octrees across C++, Python, and Rust while adding pure viewer metadata (`OrbitCamera`, `CPlane`, `DisplaySettings`, and `Layer` colours).
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-io -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-io` (`3/3` passed), `cargo check -p laika-viewer-io --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 07`).
+Verified via `cargo clippy -p laika-viewer-io -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-io` (`7/7` passed), `cargo check -p laika-viewer-io --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 07`).

@@ -1,3 +1,6 @@
+// Potree world-spaced PointCloud splats (pixel-snapped discs + two-sided Lambert)
+// and standalone CAD Point markers (smooth ringed billboards, alpha = 0.5 EDL bypass).
+
 struct FrameUniform {
     view_proj: mat4x4<f32>,
     eye_rel: vec4<f32>,
@@ -26,6 +29,8 @@ struct InstanceRow {
 @group(0) @binding(1) var<storage, read> instances: array<InstanceRow>;
 @group(0) @binding(2) var<storage, read> translations: array<vec4<f32>>;
 
+const CLIP_SLACK: f32 = 7.62939453125e-6;
+
 struct DotIn {
     @builtin(vertex_index) corner: u32,
     @location(0) pos: vec3<f32>,
@@ -39,14 +44,10 @@ struct DotIn {
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
-    @location(1) color: vec4<f32>,
-    @location(2) world_rel: vec3<f32>,
-    @location(3) @interpolate(flat) normal_oct: u32,
-};
-
-struct FsOut {
-    @location(0) color: vec4<f32>,
-    @builtin(frag_depth) depth: f32,
+    @location(1) @interpolate(flat) color: vec4<f32>,
+    @location(2) @interpolate(flat) center: vec2<i32>,
+    @location(3) @interpolate(flat) rr: f32,
+    @location(4) @interpolate(flat) is_cloud: u32,
 };
 
 fn unpack_rgba8(c: u32) -> vec4<f32> {
@@ -72,71 +73,119 @@ fn oct32_decode(packed: u32) -> vec3<f32> {
     return normalize(vec3<f32>(x, y, z));
 }
 
+fn cofactor_normal(m: mat4x4<f32>, n: vec3<f32>) -> vec3<f32> {
+    let c0 = m[0].xyz;
+    let c1 = m[1].xyz;
+    let c2 = m[2].xyz;
+    let world = cross(c1, c2) * n.x + cross(c2, c0) * n.y + cross(c0, c1) * n.z;
+    let len = length(world);
+    return select(vec3<f32>(0.0, 0.0, 1.0), world / len, len > 1.0e-8);
+}
+
+fn culled_dot() -> VsOut {
+    var out: VsOut;
+    out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return out;
+}
+
 @vertex
 fn vs_main(d: DotIn) -> VsOut {
     let inst = instances[d.object_row];
-    var out: VsOut;
-    if ((inst.flags & 4u) != 0u) {
-        out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-        out.uv = vec2<f32>(0.0);
-        out.color = vec4<f32>(0.0);
-        out.world_rel = vec3<f32>(0.0);
-        out.normal_oct = d.normal_oct;
-        return out;
+    if ((inst.flags & 4u) != 0u || d.corner >= 6u) {
+        return culled_dot();
     }
     let world_rel = (inst.model * vec4<f32>(d.pos, 1.0)).xyz + translations[d.object_row].xyz;
+    if ((inst.flags & 32u) == 0u) {
+        let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
+        for (var i = 0u; i < clip_cnt; i++) {
+            let pl = frame.clip_planes[i];
+            let slack = CLIP_SLACK * (abs(world_rel.x) + abs(world_rel.y) + abs(world_rel.z) + abs(pl.w));
+            if (dot(pl.xyz, world_rel) + pl.w - slack < 0.0) {
+                return culled_dot();
+            }
+        }
+    }
     let c = frame.view_proj * vec4<f32>(world_rel, 1.0);
-    var quad = vec2<f32>(-1.0, -1.0);
-    switch (d.corner) {
-        case 0u: { quad = vec2<f32>(-1.0, -1.0); }
-        case 1u: { quad = vec2<f32>( 1.0, -1.0); }
-        case 2u: { quad = vec2<f32>( 1.0,  1.0); }
-        case 3u: { quad = vec2<f32>(-1.0, -1.0); }
-        case 4u: { quad = vec2<f32>( 1.0,  1.0); }
-        default: { quad = vec2<f32>(-1.0,  1.0); }
+    if (c.w <= 1.0e-5) {
+        return culled_dot();
+    }
+    let ndc = c.xyz / c.w;
+    if (ndc.z <= 0.0 || ndc.z > 1.0) {
+        return culled_dot();
     }
     let vp = max(frame.viewport_px.xy, vec2<f32>(1.0, 1.0));
-    let scale = max(frame.view_flags.w * max(inst.point_size_px, 0.25), 0.25);
-    let rad = clamp(d.radius_px * scale, 1.2, 64.0);
-    out.clip_pos = vec4<f32>(c.xy + (quad * rad / (0.5 * vp)) * c.w, c.z + 3.0e-5 * c.w, c.w);
-    out.uv = quad;
+    var out: VsOut;
     var col = select(unpack_rgba8(d.color_rgba), inst.tint_rgba, (inst.flags & 256u) != 0u);
+
+    if (d.radius_px < 0.0) {
+        let base_px = select(max(inst.point_size_px, 0.25), 3.0, abs(inst.point_size_px - 1.0) < 1.0e-3);
+        let eff_px = base_px * max(frame.view_flags.w, 0.25);
+        let r_min = max(0.5 * eff_px, 0.5);
+        let mscale = max(length(inst.model[0].xyz), 1.0e-5);
+        let world_r = (-d.radius_px) * mscale * (eff_px / 6.0);
+        let proj_y = length(vec3<f32>(frame.view_proj[0].y, frame.view_proj[1].y, frame.view_proj[2].y));
+        let rad = clamp(world_r * proj_y * (0.5 * vp.y) / max(c.w, 1.0e-5), r_min, 8.0);
+        let sx = (ndc.x * 0.5 + 0.5) * vp.x;
+        let sy = (0.5 - ndc.y * 0.5) * vp.y;
+        if (sx < -rad || sy < -rad || sx >= vp.x + rad || sy >= vp.y + rad) {
+            return culled_dot();
+        }
+        let px_i = vec2<i32>(i32(sx), i32(sy));
+        let ir = i32(ceil(rad - 0.5));
+        let corner_rr = 2.0 * f32(ir * ir) - 0.001;
+        let lo = vec2<f32>(f32(px_i.x - ir), f32(px_i.y - ir));
+        let hi = vec2<f32>(f32(px_i.x + ir + 1), f32(px_i.y + ir + 1));
+        let right = d.corner == 1u || d.corner == 4u || d.corner == 5u;
+        let bottom = d.corner == 2u || d.corner == 3u || d.corner == 5u;
+        let p = vec2<f32>(select(lo.x, hi.x, right), select(lo.y, hi.y, bottom));
+        out.clip_pos = vec4<f32>(p.x / vp.x * 2.0 - 1.0, 1.0 - p.y / vp.y * 2.0, ndc.z, 1.0);
+        out.uv = vec2<f32>(0.0);
+        out.center = px_i;
+        out.rr = select(rad * rad, min(rad * rad, corner_rr), ir >= 1);
+        out.is_cloud = 1u;
+        if (d.normal_oct != 0x80008001u && d.normal_oct != 0x80008000u && frame.view_flags.x > 0.5) {
+            let nw = cofactor_normal(inst.model, oct32_decode(d.normal_oct));
+            let lambert = 0.25 + 0.75 * abs(dot(nw, normalize(frame.light_dir.xyz)));
+            col = vec4<f32>(col.rgb * lambert, 1.0);
+        } else {
+            col = vec4<f32>(col.rgb, 1.0);
+        }
+    } else {
+        let qx = select(-1.0, 1.0, d.corner == 1u || d.corner == 2u || d.corner == 4u);
+        let qy = select(-1.0, 1.0, d.corner == 2u || d.corner == 4u || d.corner == 5u);
+        let quad = vec2<f32>(qx, qy);
+        let rad = clamp(d.radius_px * max(frame.view_flags.w, 0.25), 2.5, 32.0);
+        out.clip_pos = vec4<f32>(ndc.xy + quad * rad / (0.5 * vp), min(ndc.z + 3.0e-5, 1.0), 1.0);
+        out.uv = quad;
+        out.center = vec2<i32>(0);
+        out.rr = 0.0;
+        out.is_cloud = 0u;
+    }
+
     if ((inst.flags & 1u) != 0u) {
-        col = vec4<f32>(0.90, 0.56, 0.12, 1.0);
+        col = vec4<f32>(1.0, 1.0, 0.0, 1.0);
     } else if ((inst.flags & 2u) != 0u) {
-        col = vec4<f32>(0.12, 0.60, 0.78, 1.0);
+        col = vec4<f32>(mix(col.rgb, vec3<f32>(0.25, 0.72, 1.0), 0.65), 1.0);
     }
     out.color = col;
-    out.world_rel = world_rel;
-    out.normal_oct = d.normal_oct;
     return out;
 }
 
 @fragment
-fn fs_main(in: VsOut) -> FsOut {
-    let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
-    for (var i = 0u; i < clip_cnt; i++) {
-        if (dot(frame.clip_planes[i].xyz, in.world_rel) + frame.clip_planes[i].w < 0.0) {
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    if (in.is_cloud != 0u) {
+        let q = vec2<i32>(floor(in.clip_pos.xy));
+        let dd = q - in.center;
+        if (f32(dd.x * dd.x + dd.y * dd.y) > in.rr) {
             discard;
         }
+        return in.color;
     }
     let r = length(in.uv);
     if (r > 1.0) {
         discard;
     }
-    let z = sqrt(max(1.0 - r * r, 0.0));
-    let depth = clamp(in.clip_pos.z + 1.5e-5 * z, 1.0e-6, 1.0);
-    if (in.normal_oct == 0x80008000u) {
-        // Standalone CAD point marker (`alpha = 0.5` tag bypasses EDL darkening).
-        let ring = smoothstep(0.58, 0.74, r);
-        let rgb = mix(in.color.rgb, vec3<f32>(0.10, 0.11, 0.13), ring);
-        return FsOut(vec4<f32>(rgb, 0.5), depth);
-    }
-    if (in.normal_oct == 0x80008001u) {
-        // Unlit PointCloud splat: subtle spherical dome + full screen-space EDL (`alpha = 1.0`).
-        return FsOut(vec4<f32>(in.color.rgb * (0.86 + 0.14 * z), 1.0), depth);
-    }
-    let n = oct32_decode(in.normal_oct);
-    let lit = 0.55 + 0.45 * max(dot(n, normalize(frame.light_dir.xyz)), 0.0);
-    return FsOut(vec4<f32>(in.color.rgb * lit * (0.82 + 0.18 * z), 1.0), depth);
+    let ring = smoothstep(0.58, 0.74, r);
+    let rgb = mix(in.color.rgb, vec3<f32>(0.10, 0.11, 0.13), ring);
+    return vec4<f32>(rgb, 0.5);
 }

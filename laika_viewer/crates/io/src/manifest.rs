@@ -1,20 +1,24 @@
-//! YAML / JSON scene manifest loader (`view_floor.yaml`, `view_live.yaml`) resolving
-//! `.pb`, `.pb.gz`, and `.json` items with `at` / `xform` placements and `grid` flags,
-//! plus multi-format `Document` open & active-layer import helpers.
+//! YAML / JSON scene manifest loader (`view_floor.yaml`, `view_live.yaml`) and multi-format
+//! `Document` open & active-layer import helpers (`.pb`, `.json`, Potree 2.0, `.ply`, `.xyz`).
 
 use crate::archive::load_laika_archive;
 use crate::laika_pb::{decode_session_json, decode_session_pb};
 use crate::limits::validate_bytes_len;
-use crate::mesh_cloud::{import_obj_str, import_xyz_str};
+use crate::mesh_cloud::{apply_point_size, cloud_into_session, import_obj_str, import_xyz_str};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ply::load_potree_named;
+use crate::ply::{file_stem_label, import_ply_bytes};
+use crate::potree::{PotreeOptions, is_potree2_metadata_path, load_potree2_with};
 use laika_rs::{Session, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
 use serde::Deserialize;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Component as C, Path};
 
 const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_MANIFEST_ITEMS: usize = 100_000;
 
-/// Assembled scene returned by `load_manifest_with` or `load_scene_manifest_path`.
 pub struct LoadedScene {
     pub name: String,
     pub session: Session,
@@ -23,18 +27,16 @@ pub struct LoadedScene {
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
 pub struct ManifestItem {
     pub file: String,
-    #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
     pub at: Option<[f64; 3]>,
-    #[serde(default)]
     pub xform: Option<[f64; 16]>,
+    pub point_size: Option<f64>,
 }
 
 impl ManifestItem {
-    /// Item placement: 16-number column-major affine `xform`, else non-zero `at` translation.
     pub fn placement(&self) -> Result<Option<Xform>> {
         if let Some(m) = self.xform {
             if m.iter().any(|v| !v.is_finite()) {
@@ -49,28 +51,21 @@ impl ManifestItem {
         if at.iter().any(|v| !v.is_finite()) {
             return Err(Error::non_finite("manifest item `at`"));
         }
-        Ok(at
-            .iter()
-            .any(|&v| v != 0.0)
-            .then(|| Xform::translation(at[0], at[1], at[2])))
+        let nz = at.iter().any(|&v| v != 0.0);
+        Ok(nz.then(|| Xform::translation(at[0], at[1], at[2])))
     }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
 struct ManifestWire {
-    #[serde(default)]
     name: Option<String>,
-    #[serde(default)]
     title: Option<String>,
-    #[serde(default)]
     grid: Option<bool>,
-    #[serde(default)]
     items: Vec<ManifestItem>,
-    #[serde(default)]
     files: Vec<ManifestItem>,
 }
 
-/// Parse a YAML/JSON scene manifest and assemble its `Session` via `read_item(file)`.
 pub fn load_manifest_with<F>(yaml_text: &str, label: &str, mut read_item: F) -> Result<LoadedScene>
 where
     F: FnMut(&str) -> Result<Vec<u8>>,
@@ -80,49 +75,48 @@ where
     }
     let wire: ManifestWire = serde_yaml_ng::from_str(yaml_text)
         .map_err(|e| Error::io(format!("{label}: invalid scene manifest: {e}")))?;
-    let entries = if !wire.items.is_empty() {
-        wire.items
-    } else {
-        wire.files
-    };
+    let has = !wire.items.is_empty();
+    let entries = if has { wire.items } else { wire.files };
     if entries.len() > MAX_MANIFEST_ITEMS {
         return Err(Error::out_of_bounds("manifest exceeds 100,000 items"));
     }
-    let name = wire
-        .name
-        .or(wire.title)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "scene".to_owned());
-
+    let name = wire.name.or(wire.title).filter(|s| !s.is_empty());
+    let name = name.unwrap_or_else(|| "scene".into());
     let (mut session, mut count) = (None::<Session>, 0_usize);
     for item in &entries {
         let file = item.file.trim();
         if file.is_empty() {
             continue;
         }
-        let xform = item.placement()?;
-        let bytes = read_item(file)?;
-        let mut part = if file.to_ascii_lowercase().ends_with(".json") {
+        let (xform, bytes, ps) = (item.placement()?, read_item(file)?, item.point_size);
+        let lower = file.to_ascii_lowercase();
+        let custom = item.name.as_deref().filter(|s| !s.is_empty());
+        let stem = custom.map_or_else(|| file_stem_label(file), str::to_owned);
+        let mut part = if is_potree2_metadata_path(file) {
+            let c = load_potree2_with(file, &bytes, PotreeOptions::default(), &mut read_item)?;
+            cloud_into_session(c, custom, &stem, ps)?
+        } else if lower.ends_with(".ply") {
+            cloud_into_session(import_ply_bytes(&bytes)?, custom, &stem, ps)?
+        } else if lower.ends_with(".xyz") {
+            let c = import_xyz_str(utf8_str(&bytes)?)?;
+            cloud_into_session(c, custom, &stem, ps)?
+        } else if lower.ends_with(".json") {
             decode_session_json(utf8_str(&bytes)?)?
         } else {
             decode_session_pb(&bytes)?
         };
+        apply_point_size(&mut part, ps);
         if let Some(xf) = xform
             && let Some(root) = part.tree.root()
         {
-            let tops: Vec<String> = root
-                .borrow()
-                .children()
-                .iter()
-                .map(|c| c.borrow().name.clone())
-                .collect();
-            for top in tops {
+            for child in root.borrow().children() {
+                let top = child.borrow().name.clone();
                 part.set_xform(&top, xf.clone() * part.xform(&top));
             }
         }
         match session.as_mut() {
             None => session = Some(part),
-            Some(whole) => whole
+            Some(w) => w
                 .graft(&part, None)
                 .map_err(|e| Error::io(format!("{file}: {e}")))?,
         }
@@ -137,16 +131,14 @@ where
     })
 }
 
-/// Replace `doc` from in-memory file bytes (`.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.xyz`).
 pub fn open_document_bytes(doc: &mut Document, name: &str, bytes: &[u8]) -> Result<String> {
     validate_bytes_len(bytes.len(), name)?;
     if name.to_ascii_lowercase().ends_with(".laika") {
         doc.adopt_loaded(load_laika_archive(bytes)?);
         return Ok(format!("Opened `{name}` ({} objects)", doc.records.len()));
     }
-    let fresh = Document::new();
     let prev_layer = doc.active_layer;
-    doc.load_session(fresh.session, LayerId::DEFAULT);
+    doc.load_session(Document::new().session, LayerId::DEFAULT);
     doc.active_layer = LayerId::DEFAULT;
     if let Err(err) = import_into_document_bytes(doc, name, bytes) {
         doc.active_layer = prev_layer;
@@ -156,65 +148,54 @@ pub fn open_document_bytes(doc: &mut Document, name: &str, bytes: &[u8]) -> Resu
     Ok(format!("Opened `{name}` ({} objects)", doc.records.len()))
 }
 
-/// Append `.pb`/`.pb.gz`/`.json`/`.obj`/`.xyz`/`.laika` bytes into `doc.active_layer`.
 pub fn import_into_document_bytes(
     doc: &mut Document,
     name: &str,
-    bytes: &[u8],
+    b: &[u8],
 ) -> Result<(String, Vec<EntityId>)> {
-    validate_bytes_len(bytes.len(), name)?;
+    validate_bytes_len(b.len(), name)?;
     let (lower, stem) = (name.to_ascii_lowercase(), file_stem_label(name));
-    let created = if lower.ends_with(".pb") || lower.ends_with(".pb.gz") || lower.ends_with(".gz") {
-        doc.append_session(decode_session_pb(bytes)?, doc.active_layer)?
+    let ids = if lower.ends_with(".pb") || lower.ends_with(".pb.gz") || lower.ends_with(".gz") {
+        doc.append_session(decode_session_pb(b)?, doc.active_layer)?
+    } else if is_potree2_metadata_path(name) {
+        return Err(Error::invalid("Potree metadata.json needs hierarchy.bin"));
     } else if lower.ends_with(".json") {
-        doc.append_session(decode_session_json(utf8_str(bytes)?)?, doc.active_layer)?
+        doc.append_session(decode_session_json(utf8_str(b)?)?, doc.active_layer)?
     } else if lower.ends_with(".laika") {
-        doc.append_session(load_laika_archive(bytes)?.session, doc.active_layer)?
+        doc.append_session(load_laika_archive(b)?.session, doc.active_layer)?
     } else if lower.ends_with(".obj") {
-        vec![doc.add_mesh(import_obj_str(utf8_str(bytes)?)?, &stem)?]
+        vec![doc.add_mesh(import_obj_str(utf8_str(b)?)?, &stem)?]
+    } else if lower.ends_with(".ply") {
+        vec![doc.add_point_cloud(import_ply_bytes(b)?, &stem)?]
     } else if lower.ends_with(".xyz") {
-        vec![doc.add_point_cloud(import_xyz_str(utf8_str(bytes)?)?, &stem)?]
+        vec![doc.add_point_cloud(import_xyz_str(utf8_str(b)?)?, &stem)?]
     } else {
         return Err(Error::invalid(format!("unsupported import `{name}`")));
     };
-    Ok((
-        format!("Imported `{name}` ({} objects)", created.len()),
-        created,
-    ))
+    Ok((format!("Imported `{name}` ({} objects)", ids.len()), ids))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn load_scene_manifest_path(path: &std::path::Path) -> Result<LoadedScene> {
-    use std::path::{Component, Path};
-    let yaml = std::fs::read_to_string(path)
-        .map_err(|e| Error::io(format!("cannot read `{}`: {e}", path.display())))?;
+pub fn load_scene_manifest_path(path: &Path) -> Result<LoadedScene> {
+    let yaml =
+        std::fs::read_to_string(path).map_err(|e| Error::io(format!("{}: {e}", path.display())))?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     load_manifest_with(&yaml, &path.display().to_string(), |rel| {
         let rp = Path::new(rel);
-        if rp.components().any(|c| {
-            matches!(
-                c,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        }) {
+        if rp
+            .components()
+            .any(|c| matches!(c, C::ParentDir | C::RootDir | C::Prefix(_)))
+        {
             return Err(Error::invalid(format!("manifest item `{rel}` escapes dir")));
         }
         let p = base.join(rp);
-        let target = if p.exists() {
-            p
-        } else {
-            base.parent()
-                .map(|up| up.join(rp))
-                .filter(|a| a.exists())
-                .unwrap_or(p)
-        };
-        std::fs::read(&target)
-            .map_err(|e| Error::io(format!("cannot read `{}`: {e}", target.display())))
+        let alt = base.parent().map(|u| u.join(rp)).filter(|a| a.exists());
+        read_fs(&alt.filter(|_| !p.exists()).unwrap_or(p))
     })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn open_document_path(doc: &mut Document, path: &std::path::Path) -> Result<String> {
+pub fn open_document_path(doc: &mut Document, path: &Path) -> Result<String> {
     let name = path.display().to_string();
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".yaml") || lower.ends_with(".yml") {
@@ -224,20 +205,48 @@ pub fn open_document_path(doc: &mut Document, path: &std::path::Path) -> Result<
         }
         doc.load_session(scene.session, LayerId::DEFAULT);
         fit_if_non_empty(doc);
-        return Ok(format!(
-            "Opened scene `{}` ({} objects)",
-            scene.name,
-            doc.records.len()
-        ));
+        let cnt = doc.records.len();
+        return Ok(format!("Opened scene `{}` ({cnt} objects)", scene.name));
     }
-    let bytes = std::fs::read(path).map_err(|e| Error::io(format!("cannot read `{name}`: {e}")))?;
-    open_document_bytes(doc, &name, &bytes)
+    if path.is_dir() || is_potree2_metadata_path(&name) {
+        let (cloud, label) = load_potree_named(path)?;
+        doc.load_session(Document::new().session, LayerId::DEFAULT);
+        doc.active_layer = LayerId::DEFAULT;
+        doc.add_point_cloud(cloud, &label)?;
+        fit_if_non_empty(doc);
+        return Ok(format!("Opened `{name}` ({} objects)", doc.records.len()));
+    }
+    open_document_bytes(doc, &name, &read_fs(path)?)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn import_into_document_path(
+    doc: &mut Document,
+    path: &Path,
+) -> Result<(String, Vec<EntityId>)> {
+    let name = path.display().to_string();
+    let lower = name.to_ascii_lowercase();
+    if path.is_dir() || is_potree2_metadata_path(&name) {
+        let (cloud, label) = load_potree_named(path)?;
+        let ids = vec![doc.add_point_cloud(cloud, &label)?];
+        return Ok((format!("Imported `{name}` (1 objects)"), ids));
+    }
+    if lower.ends_with(".yaml") || lower.ends_with(".yml") {
+        let scene = load_scene_manifest_path(path)?;
+        let ids = doc.append_session(scene.session, doc.active_layer)?;
+        let msg = format!("Imported `{}` ({} objects)", scene.name, ids.len());
+        return Ok((msg, ids));
+    }
+    import_into_document_bytes(doc, &name, &read_fs(path)?)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_fs(p: &Path) -> Result<Vec<u8>> {
+    std::fs::read(p).map_err(|e| Error::io(format!("cannot read `{}`: {e}", p.display())))
+}
 fn utf8_str(bytes: &[u8]) -> Result<&str> {
     core::str::from_utf8(bytes).map_err(|e| Error::io(e.to_string()))
 }
-
 fn fit_if_non_empty(doc: &mut Document) {
     let b = doc.selection_or_scene_bounds();
     if b.is_valid() {
@@ -245,32 +254,17 @@ fn fit_if_non_empty(doc: &mut Document) {
     }
 }
 
-fn file_stem_label(name: &str) -> String {
-    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    match base.split('.').next().unwrap_or("") {
-        "" => "Imported".to_owned(),
-        s => s.to_owned(),
-    }
-}
-
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use std::path::Path;
-
     #[test]
     fn loads_native_view_floor_yaml_manifest_and_places_items() {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenes/view_floor.yaml");
-        if !p.exists() {
-            return;
+        if p.exists() {
+            let mut doc = Document::new();
+            let msg = open_document_path(&mut doc, &p).unwrap();
+            assert!(msg.contains("vaulted floor") && doc.records.len() > 200);
+            assert!(doc.layers.iter().any(|l| l.name.contains("connectors")));
         }
-        let mut doc = Document::new();
-        assert!(
-            open_document_path(&mut doc, &p)
-                .unwrap()
-                .contains("vaulted floor")
-        );
-        assert!(doc.records.len() > 200);
-        assert!(doc.layers.iter().any(|l| l.name.contains("connectors")));
     }
 }

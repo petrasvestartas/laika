@@ -13,15 +13,15 @@ nav:
   - Tutorials:
     - "01 · Layered workspace, SI units, IDs and theme tokens": docs/journey/tutorial-one-model.md
     - "02 · Reverse-Z SI camera, CPlane, OSnap and 13-handle Gumball": docs/journey/tutorial-two-geometry.md
-    - "03 · Octahedral normals, f64 rebasing and 25° crease extraction": docs/journey/tutorial-three-mesh.md
-    - "04 · WGPU 29 Reverse-Z studio passes, Arctic mode and ribbons": docs/journey/tutorial-four-render.md
+    - "03 · Octahedral normals, boundary-only NURBS/BRep and Potree spacing": docs/journey/tutorial-three-mesh.md
+    - "04 · Flat-color default, Potree splat + EDL and half-res Arctic GTAO": docs/journey/tutorial-four-render.md
     - "05 · Cropped Rg32Uint GPU picking, PNG snapshots and Wood diagrams": docs/journey/tutorial-five-picking.md
     - "06 · Session-backed Document, Layer tree and lossless Undo ring": docs/journey/tutorial-six-document.md
-    - "07 · Hostile-input gates, laika_proto .pb/.json, .obj/.xyz and .laika": docs/journey/tutorial-seven-formats.md
-    - "08 · Dotted lowercase engine commands and dual shorthand/JSON parser": docs/journey/tutorial-eight-commands.md
-    - "09 · Data-driven egui workbench and Reverse-Z offscreen viewport": docs/journey/tutorial-nine-ui.md
+    - "07 · Hostile-input gates, Potree 2.0 octrees, .ply/.xyz/.obj and .laika": docs/journey/tutorial-seven-formats.md
+    - "08 · 114 dotted engine commands, EDL, clipping and Session aliases": docs/journey/tutorial-eight-commands.md
+    - "09 · Minimal Session Viewer egui interface, Command Dock and Layers tab": docs/journey/tutorial-nine-ui.md
     - "10 · Pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server": docs/journey/tutorial-ten-mcp.md
-    - "11 · Native desktop app, headless CLI and stage compiler verifier": docs/journey/tutorial-eleven-cli.md
+    - "11 · Headless CLI, 26-PNG gallery and 13-stage compiler verifier": docs/journey/tutorial-eleven-cli.md
     - "12 · Stage math presentations, OpenType MATH TeX, FD and TNA": docs/journey/tutorial-thirteen-stage.md
     - "13 · Zero-JS WebAssembly viewer, Trunk bundle and Chrome WebGPU": docs/journey/tutorial-twelve-web.md
   - Reference guides:

@@ -1,4 +1,4 @@
-//! Authoritative table of all `113` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `114` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_clip as ccl;
 use crate::commands_curves_ext as ccx;
@@ -126,6 +126,7 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "view.edges" | "Surface Edges" | "Show or hide surface crease and boundary edges" | cv::P_OPT_BOOL => false, cr::cmd_view_edges;
     "view.names" | "View Names" | "Show or hide 3D object nameplates in the viewport" | cv::P_OPT_BOOL => false, ctx::cmd_view_names;
     "view.point_size" | "Point Size" | "Set global point and PointCloud radius multiplier" | cr::P_POINT_SIZE => false, cr::cmd_view_point_size;
+    "view.edl" | "PointCloud EDL" | "Set or toggle Eye-Dome Lighting strength in [0.0, 4.0]" | cr::P_EDL => false, cr::cmd_view_edl;
     "view.opacity" | "Surface Opacity" | "Set solid face translucency in [0.05, 1.0]" | cv::P_OPACITY => false, cv::cmd_view_opacity;
     "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
     "view.section_plane" | "Section Plane" | "Enable or disable horizontal Z section clipping" | cv::P_SECTION => false, cv::cmd_view_section_plane;
@@ -193,7 +194,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 113);
+        assert_eq!(COMMANDS.len(), 114);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

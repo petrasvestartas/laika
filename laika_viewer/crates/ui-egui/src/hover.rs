@@ -1,5 +1,5 @@
-//! Rate-limited (`>= 50 ms`) hover controller, 6-tier `OSnap` candidate collector,
-//! AABB-culled dynamic `Near` stroke collector, and active-drag `OSnap` badge painter.
+//! Hover state cleanup, harvested hover-pick applier, drag-only 6-tier `OSnap` candidate
+//! collector, AABB-culled dynamic `Near` stroke collector, and `OSnap` badge painter.
 
 use crate::controls::is_selectable;
 use crate::picking::{ray_hits_aabb, ray_segment_hit, section_ok, to_world};
@@ -10,14 +10,9 @@ use laika_viewer_mesh::FLAG_HIDDEN;
 use laika_viewer_model::EntityId;
 use laika_viewer_render::{PickHit, RenderDevice, SceneGpu, ScenePacket};
 
-/// Minimum interval (`50 ms` = `20 Hz` max) between hover GPU ID passes.
-pub const HOVER_MIN_INTERVAL_MS: f64 = 50.0;
-
-/// Viewport hover pre-selection and `OSnap` state.
+/// Viewport hover-clear state and active-drag `OSnap` indicator slot.
 #[derive(Clone, Debug, Default)]
 pub struct HoverState {
-    last_query_ms: f64,
-    last_pos: Option<egui::Pos2>,
     pub active_osnap: Option<(egui::Pos2, SnapKind)>,
 }
 
@@ -29,18 +24,11 @@ impl HoverState {
         rd: &RenderDevice,
         gpu: &SceneGpu,
     ) {
-        (self.active_osnap, self.last_pos) = (None, None);
+        self.active_osnap = None;
         if doc.selection.hovered.take().is_some() {
             doc.refresh_packet_flags(pkt);
             gpu.write_instances(rd, &pkt.instances);
         }
-    }
-
-    pub fn should_issue_query(&self, pos: egui::Pos2, now_ms: f64) -> bool {
-        let moved = self
-            .last_pos
-            .is_none_or(|prev| pos.distance_sq(prev) >= 0.25);
-        moved && (self.last_query_ms == 0.0 || now_ms - self.last_query_ms >= HOVER_MIN_INTERVAL_MS)
     }
 }
 
@@ -232,14 +220,36 @@ pub fn paint_osnap_badge(painter: &egui::Painter, at: egui::Pos2, kind: SnapKind
 #[cfg(test)]
 mod tests {
     use super::*;
+    use laika_viewer_geometry::laika_rs::{Line, Point};
 
     #[test]
-    fn hover_rate_limiter_enforces_50ms_cooldown_and_stationary_suppression() {
-        let mut h = HoverState::default();
-        assert!(h.should_issue_query(egui::pos2(100.0, 100.0), 10.0));
-        (h.last_query_ms, h.last_pos) = (10.0, Some(egui::pos2(100.0, 100.0)));
-        assert!(!h.should_issue_query(egui::pos2(100.0, 100.0), 120.0));
-        assert!(!h.should_issue_query(egui::pos2(120.0, 100.0), 45.0));
-        assert!(h.should_issue_query(egui::pos2(120.0, 100.0), 61.0));
+    fn drag_only_osnap_collects_unselected_targets_and_ray_nearest() {
+        assert!(HoverState::default().active_osnap.is_none());
+        let mut doc = Document::new();
+        let _ref_id = doc.add_line(
+            Line::from_points(&Point::new(0.0, 0.0, 0.0), &Point::new(100.0, 0.0, 0.0)),
+            "ref",
+        );
+        let sel_id = doc.add_line(
+            Line::from_points(&Point::new(0.0, 200.0, 0.0), &Point::new(100.0, 200.0, 0.0)),
+            "sel",
+        );
+        doc.selection.select_single(sel_id, None);
+        let (pkt, _, _) = doc.build_scene_packet().unwrap();
+
+        let snaps = collect_packet_snaps(&doc, &pkt, true, None, 0.0);
+        assert!(snaps.iter().any(|c| c.kind == SnapKind::Endpoint));
+        assert!(snaps.iter().any(|c| c.kind == SnapKind::Midpoint));
+        assert!(snaps.iter().all(|c| (c.point_mm[1] - 200.0).abs() > 1.0));
+
+        let near = collect_ray_nearest(&doc, &pkt, ([30.0, 0.0, 100.0], [0.0, 0.0, -1.0]), 5.0);
+        assert!(
+            near.iter()
+                .any(|c| c.kind == SnapKind::Nearest && (c.point_mm[0] - 30.0).abs() < 1.0e-3)
+        );
+        assert_eq!(
+            slide_plane(&doc, [10.0, 20.0, 30.0]).origin_mm,
+            [10.0, 20.0, 30.0]
+        );
     }
 }

@@ -1,28 +1,23 @@
 //! Cropped `19x19 px` `Rg32Uint` GPU ID picking (`(entity_slot, sub_id)`) with Reverse-Z
 //! depth testing, sub-object edge/face filtering, and `256`-byte row-aligned readback.
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::device::RenderDevice;
 use crate::pipelines::{
     DEPTH_FORMAT, begin_cad_pass, marker_vbo_layout, mesh_vbo_layout, stroke_vbo_layout,
 };
 use crate::scene_gpu::SceneGpu;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::snapshot::{create_depth_texture, create_tex_2d};
 use laika_viewer_model::EntityId;
 #[cfg(not(target_arch = "wasm32"))]
-use laika_viewer_model::{Error, Result};
+use {
+    crate::device::RenderDevice,
+    crate::snapshot::{create_depth_texture, create_tex_2d},
+    laika_viewer_model::{Error, Result},
+};
 
-/// Embedded `Rg32Uint` GPU ID pick shader (`vs_mesh`, `vs_stroke`, `vs_point`, `fs_pick`).
 pub const PICK_WGSL: &str = include_str!("shaders/pick.wgsl");
-/// Half-width of the `19x19 px` scissored GPU pick window (`±9 px`).
 pub const PICK_RADIUS: u32 = 9;
-/// `256`-byte `wgpu` row pitch for a `19 px * 8 B = 152 B` `Rg32Uint` window.
 pub const PICK_ROW_BYTES: u32 = 256;
-/// High bit tagging `vs_stroke` pixels in `Rg32Uint.y` so edges and faces share one pass.
 pub const EDGE_SUB_TAG: u32 = 0x8000_0000;
 
-/// Sub-object filter applied during `Rg32Uint` pass encoding and window decoding.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PickFilter {
     #[default]
@@ -31,7 +26,6 @@ pub enum PickFilter {
     Faces,
 }
 
-/// Scissored `19x19 px` pixel rectangle clamped inside `[viewport_w, viewport_h]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PickWindow {
     pub x0: u32,
@@ -43,13 +37,21 @@ pub struct PickWindow {
 }
 
 impl PickWindow {
-    pub fn around(cursor: [u32; 2], viewport: [u32; 2]) -> Self {
-        let (vw, vh) = (viewport[0].clamp(1, 8_192), viewport[1].clamp(1, 8_192));
-        let (cursor_x, cursor_y) = (cursor[0].min(vw - 1), cursor[1].min(vh - 1));
+    pub fn around([cx, cy]: [u32; 2], [vw, vh]: [u32; 2]) -> Self {
+        let (vw, vh) = (vw.clamp(1, 8_192), vh.clamp(1, 8_192));
+        let (cursor_x, cursor_y) = (cx.min(vw - 1), cy.min(vh - 1));
         let (x0, y0) = (cursor_x.saturating_sub(9), cursor_y.saturating_sub(9));
-        let w = (cursor_x + PICK_RADIUS + 1).min(vw).saturating_sub(x0).max(1);
-        let h = (cursor_y + PICK_RADIUS + 1).min(vh).saturating_sub(y0).max(1);
-        Self { x0, y0, w, h, cursor_x, cursor_y }
+        let span =
+            |c: u32, o: u32, lim: u32| (c + PICK_RADIUS + 1).min(lim).saturating_sub(o).max(1);
+        let (w, h) = (span(cursor_x, x0, vw), span(cursor_y, y0, vh));
+        Self {
+            x0,
+            y0,
+            w,
+            h,
+            cursor_x,
+            cursor_y,
+        }
     }
 }
 
@@ -119,21 +121,31 @@ pub(crate) fn encode_pick_pass(
             pass.draw(0..6, 0..mrk_cnt);
         }
     }
-    let (x, y, z) = (win.x0, win.y0, 0);
-    let src = wgpu::TexelCopyTextureInfo {
-        texture: id_tex,
-        mip_level: 0,
-        origin: wgpu::Origin3d { x, y, z },
-        aspect: wgpu::TextureAspect::All,
-    };
-    let layout = wgpu::TexelCopyBufferLayout {
-        offset: 0,
-        bytes_per_row: Some(PICK_ROW_BYTES),
-        rows_per_image: Some(win.h),
-    };
-    let dst = wgpu::TexelCopyBufferInfo { buffer: readback, layout };
-    let ext = wgpu::Extent3d { width: win.w, height: win.h, depth_or_array_layers: 1 };
-    enc.copy_texture_to_buffer(src, dst, ext);
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: id_tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: win.x0,
+                y: win.y0,
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(PICK_ROW_BYTES),
+                rows_per_image: Some(win.h),
+            },
+        },
+        wgpu::Extent3d {
+            width: win.w,
+            height: win.h,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 /// Decode a `256`-byte row-aligned `Rg32Uint` readback window into the nearest `PickHit`.
@@ -143,21 +155,30 @@ pub fn decode_pick_window(raw: &[u8], win: PickWindow, filter: PickFilter) -> Op
     for ry in 0..win.h {
         for rx in 0..win.w {
             let off = (ry * PICK_ROW_BYTES + rx * 8) as usize;
-            let Some(c) = raw.get(off..off + 8) else { continue };
-            let slot = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
-            let raw_sub = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
-            let Some(entity) = EntityId::from_pick_slot(slot) else { continue };
+            let Some((entity, raw_sub)) = raw.get(off..off + 8).and_then(|c| {
+                let s = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                let g = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+                EntityId::from_pick_slot(s).map(|e| (e, g))
+            }) else {
+                continue;
+            };
             let is_edge = (raw_sub & EDGE_SUB_TAG) != 0;
             if (filter == PickFilter::Edges && !is_edge) || (filter == PickFilter::Faces && is_edge)
             {
                 continue;
             }
-            let d2 = (win.x0 + rx).abs_diff(win.cursor_x).pow(2)
+            let distance_px_sq = (win.x0 + rx).abs_diff(win.cursor_x).pow(2)
                 + (win.y0 + ry).abs_diff(win.cursor_y).pow(2);
-            if d2 <= max_d2 && best.is_none_or(|b| (d2, !is_edge) < (b.distance_px_sq, !b.is_edge))
-            {
+            let better =
+                best.is_none_or(|b| (distance_px_sq, !is_edge) < (b.distance_px_sq, !b.is_edge));
+            if distance_px_sq <= max_d2 && better {
                 let sub_id = raw_sub & !EDGE_SUB_TAG;
-                best = Some(PickHit { entity, sub_id, distance_px_sq: d2, is_edge });
+                best = Some(PickHit {
+                    entity,
+                    sub_id,
+                    distance_px_sq,
+                    is_edge,
+                });
             }
         }
     }
@@ -179,11 +200,11 @@ pub fn pick_id_at(
     let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
     let id_tex = create_tex_2d(&rd.device, "pick", w, h, wgpu::TextureFormat::Rg32Uint, u);
     let depth_tex = create_depth_texture(&rd.device, w, h);
-    let (id_v, dv) = (
+    let (id_v, dv, win) = (
         id_tex.create_view(&Default::default()),
         depth_tex.create_view(&Default::default()),
+        PickWindow::around([cx, cy], [w, h]),
     );
-    let win = PickWindow::around([cx, cy], [w, h]);
     let rb = rd.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("pick-rb"),
         size: u64::from(PICK_ROW_BYTES) * u64::from(win.h),
@@ -191,9 +212,11 @@ pub fn pick_id_at(
         mapped_at_creation: false,
     });
     let mut enc = rd.device.create_command_encoder(&Default::default());
-    encode_pick_pass(&mut enc, &pipes, gpu, (&id_tex, &id_v, &dv), &rb, win, PickFilter::Any);
+    let tgts = (&id_tex, &id_v, &dv);
+    encode_pick_pass(&mut enc, &pipes, gpu, tgts, &rb, win, PickFilter::Any);
     rd.queue.submit(Some(enc.finish()));
-    Ok(decode_pick_window(&map_buffer_sync(&rd.device, &rb)?, win, PickFilter::Any))
+    let raw = map_buffer_sync(&rd.device, &rb)?;
+    Ok(decode_pick_window(&raw, win, PickFilter::Any))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -216,7 +239,7 @@ pub(crate) fn map_buffer_sync(dev: &wgpu::Device, buf: &wgpu::Buffer) -> Result<
 fn pick_pipeline(
     dev: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
-    shader: &wgpu::ShaderModule,
+    module: &wgpu::ShaderModule,
     vs_entry: &str,
     vbo: wgpu::VertexBufferLayout<'_>,
 ) -> wgpu::RenderPipeline {
@@ -225,17 +248,18 @@ fn pick_pipeline(
         blend: None,
         write_mask: wgpu::ColorWrites::ALL,
     };
+    let compilation_options = Default::default();
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(vs_entry),
         layout: Some(layout),
         vertex: wgpu::VertexState {
-            module: shader,
+            module,
             entry_point: Some(vs_entry),
             buffers: &[vbo],
-            compilation_options: Default::default(),
+            compilation_options,
         },
         fragment: Some(wgpu::FragmentState {
-            module: shader,
+            module,
             entry_point: Some("fs_pick"),
             targets: &[Some(tgt)],
             compilation_options: Default::default(),

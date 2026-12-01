@@ -3,7 +3,7 @@
 
 use crate::limits::{MAX_FILE_BYTES, validate_bytes_len, validate_session};
 use flate2::read::GzDecoder;
-use laika_rs::Session;
+use laika_rs::{Session, TreeNode};
 use laika_viewer_model::{Error, Result};
 use std::borrow::Cow;
 use std::io::Read;
@@ -32,8 +32,9 @@ pub fn unpack_gzip_if_needed<'a>(bytes: &'a [u8], label: &str) -> Result<Cow<'a,
 /// Decode and validate a `laika_proto` binary `.pb` (or gzip-compressed `.pb.gz`) buffer.
 pub fn decode_session_pb(bytes: &[u8]) -> Result<Session> {
     let raw = unpack_gzip_if_needed(bytes, "protobuf .pb")?;
-    let session = Session::pb_loads(&raw)
+    let mut session = Session::pb_loads(&raw)
         .map_err(|e| Error::io(format!("invalid laika protobuf payload: {e}")))?;
+    ensure_session_tree(&mut session);
     validate_session(&session)?;
     Ok(session)
 }
@@ -48,10 +49,29 @@ pub fn encode_session_json(session: &Session) -> Result<String> {
 /// Decode and validate a JSON `Session` string.
 pub fn decode_session_json(json_text: &str) -> Result<Session> {
     validate_bytes_len(json_text.len(), "session .json")?;
-    let session = Session::jsonload(json_text)
+    let mut session = Session::jsonload(json_text)
         .map_err(|e| Error::io(format!("invalid laika JSON payload: {e}")))?;
+    ensure_session_tree(&mut session);
     validate_session(&session)?;
     Ok(session)
+}
+
+fn ensure_session_tree(session: &mut Session) {
+    if session.tree.root().is_none() {
+        let rname = if session.name.is_empty() {
+            "root"
+        } else {
+            &session.name
+        };
+        session.tree.add(&TreeNode::new(rname), None);
+    }
+    if let Some(root) = session.tree.root() {
+        for guid in session.order() {
+            if session.get_node(&guid).is_none() {
+                session.tree.add(&TreeNode::new(&guid), Some(&root));
+            }
+        }
+    }
 }
 
 /// Pure-Rust RFC 4648 standard Base64 encoder (used by tests and `#session=` round-trips).

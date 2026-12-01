@@ -23,7 +23,9 @@ pub mod widget_mesh;
 
 pub use clip::SectionPass;
 pub use device::{DisplayStyle, FrameUniform, MAX_CLIP_PLANES, RenderDevice, RenderOptions};
-pub use diagram::{DiagramCard, DiagramVisual, TechnicalSheet, render_technical_sheet_png};
+pub use diagram::{
+    DiagramCard, DiagramVisual, TechnicalSheet, compose_stage_split_png, render_technical_sheet_png,
+};
 pub use packet::{GizmoDrawState, ScenePacket};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pick::pick_id_at;

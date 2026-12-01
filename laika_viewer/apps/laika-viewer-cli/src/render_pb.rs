@@ -70,12 +70,23 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     doc.display.opacity = opacity;
     doc.display.style = if opacity < 0.99 {
         DisplayStyle::XRay
-    } else if arctic || outlines_off {
+    } else if arctic {
         DisplayStyle::Arctic
     } else {
         DisplayStyle::ShadedEdges
     };
     doc.display.outlines = (arctic || env_on("VIEWER_OUTLINES")) && !outlines_off;
+    if env_on("VIEWER_LIT") {
+        doc.display.lighting = true;
+    } else if std::env::var("VIEWER_LIT").is_ok() {
+        doc.display.lighting = false;
+    }
+    if let Ok(s) = std::env::var("VIEWER_EDL")
+        && let Ok(v) = s.parse::<f32>()
+        && v.is_finite()
+    {
+        doc.display.edl_strength = v.clamp(0.0, 4.0);
+    }
     if std::env::var("VIEWER_GROUND").ok().as_deref() == Some("0") {
         doc.display.ground_shadow = false;
     }

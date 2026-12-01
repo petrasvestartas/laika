@@ -131,7 +131,7 @@ fn collect_workspace_files(
         if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
             collect_workspace_files(&p, root, out)?;
         } else if let Some(ext) = p.extension().and_then(|s| s.to_str())
-            && matches!(ext, "rs" | "wgsl" | "toml")
+            && matches!(ext, "rs" | "wgsl" | "toml" | "html")
         {
             let rel = p
                 .strip_prefix(root)

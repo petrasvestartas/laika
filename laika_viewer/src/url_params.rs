@@ -1,6 +1,6 @@
 //! Browser URL query-parameter, Session Viewer command compatibility (`?style=`, `?arctic=`,
-//! `?shadows=`, `?ortho=`, `?opacity=`, `?outline=`, `?chrome=0`, `?cmd=...`), and `window`
-//! `postMessage` reload listener (`laika-viewer:reload-scene` / `session-viewer:reload-scene`).
+//! `?shadows=`, `?lit=`, `?outlines=`, `?outline=`, `?edl=`, `?point_size=`, `?ortho=`,
+//! `?opacity=`, `?chrome=0`, `?cmd=...`), and `postMessage` reload listener.
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
@@ -86,6 +86,12 @@ mod wasm {
         if let Some(v) = params.get("shadows") {
             let _ = run_by_id(doc, "view.shadows", &json!({ "enabled": on(&v) }));
         }
+        if let Some(v) = params.get("lit").or_else(|| params.get("lighting")) {
+            let _ = run_by_id(doc, "view.lighting", &json!({ "enabled": on(&v) }));
+        }
+        if let Some(v) = params.get("outlines") {
+            let _ = run_by_id(doc, "view.outline", &json!({ "enabled": on(&v) }));
+        }
         if params.get("ortho").is_some_and(|v| on(&v)) {
             let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": true }));
         }
@@ -94,6 +100,26 @@ mod wasm {
         }
         if let Some(v) = params.get("outline").and_then(|v| v.parse::<f32>().ok()) {
             doc.display.outline_px = v.max(0.0);
+            if v > 0.0 && params.get("outlines").is_none() {
+                doc.display.outlines = true;
+            }
+        }
+        if let Some(s) = params.get("edl").filter(|s| !s.trim().is_empty()) {
+            if let Ok(v) = s.parse::<f64>() {
+                if v.is_finite() {
+                    let _ = run_by_id(doc, "view.edl", &json!({ "strength": v }));
+                }
+            } else {
+                let _ = run_by_id(doc, "view.edl", &json!({ "strength": s }));
+            }
+        }
+        if let Some(v) = params
+            .get("point_size")
+            .or_else(|| params.get("cloud"))
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        {
+            let _ = run_by_id(doc, "view.point_size", &json!({ "size": v }));
         }
         if params.get("nogrid").is_some() {
             doc.display.show_grid = false;

@@ -42,7 +42,7 @@ const STAGES: &[(u8, &str, usize, usize)] = &[
     (13, "13-web-stage-complete", 12, 10),
 ];
 
-pub fn verify_all_twelve_stages() -> Result<(), String> {
+pub fn verify_all_thirteen_stages() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()

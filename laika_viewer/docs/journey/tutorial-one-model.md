@@ -16,7 +16,7 @@ Every crate in `laika_viewer` sits on a strict acyclic Craft ladder (`L0` throug
 
 ## Prerequisites and owned files
 
-None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files** (every file `<= 140` lines):
+None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files** (every file `<= 155` lines):
 
 1. `.cargo/config.toml`
 2. `crates/model/Cargo.toml`
@@ -183,7 +183,7 @@ pub use laika_viewer_model as model;
 
 - **What you're building:** Serializable `Rgba8` colour helper and `ThemeTokens::wood_light()` white/paper drafting palette (`#ffffff` dock/panels, `#f5f5f5` cells, `#d2d2d2` hairlines, `#c8def5` completion highlight, warm lamp/lock indicators).
 - **Key invariant:** Every UI panel (`ui-egui`), 3D viewport clear colour (`render`), and technical diagram sheet (`diagram`) reads colours and stroke widths from `ThemeTokens`—zero hard-coded hex literals in widgets.
-- **Watch out for:** `to_f32_array()` normalizes `[0..255]` channels into `[0.0..1.0]` linear floats for `wgpu::Color` and WGSL uniforms.
+- **Watch out for:** `to_f32_array()` normalizes `[0..255]` sRGB channels into `[0.0..1.0]` RGBA floats for `wgpu::Color` and WGSL uniforms.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/theme.rs"
@@ -203,23 +203,31 @@ All `4` unit tests (`unfinished_feature_uses_explicit_not_supported_message`, `s
 
 ## Predict and try
 
-Before running a single-test filter, predict what `VolumeM3::from_mm3(240.0 * 240.0 * 4_800.0)` and `CommandId::parse("Solid.Box")` return:
+Before running the targeted `L0` unit filters below, write down your quantitative predictions for three boundary checks:
+
+1. **Squared-distance ceiling (`MAX_COORD_MM = 1.0e10`):** At `|x|, |y|, |z| <= 10^10 mm` (`10,000 km`, covering national geodetic grids such as Swiss LV95 easting `2,600,000 m = 2.6 × 10^9 mm`), what is the maximum squared origin norm `x^2 + y^2 + z^2`, and what happens on `ensure_bounded_mm([2.0e11, 0.0, 0.0], "p")`?
+2. **Timber volume conversion:** What does `VolumeM3::from_mm3(240.0 * 240.0 * 4_800.0)` return for a `240 × 240 × 4,800 mm` glulam column, and what happens for `-1.0`?
+3. **Dotted `CommandId` edge cases:** Which of `"solid.block_with_hole"`, `"view.display_mode.arctic"`, `"Solid.Box"`, `"solid.2box"`, `"solid..box"`, and `"a.b.c.d"` pass `CommandId::parse`?
+
+Run both unit filters to check:
 
 ```sh
-cargo xtest -p laika-viewer-model -- command_id_enforces --nocapture
+cargo xtest -p laika-viewer-model -- si_metres_and_millimetres_round_trip_and_reject_hostile_floats --nocapture
+cargo xtest -p laika-viewer-model -- command_id_enforces_dotted_lowercase_grammar --nocapture
 ```
 
-- `240 × 240 × 4,800 mm = 276,480,000 mm^3`, which divides by `MM3_PER_M3` (`10^9`) to `Ok(VolumeM3(0.27648))` m^3.
-- `CommandId::parse("Solid.Box")` returns `Err(ErrorKind::InvalidInput)` because uppercase ASCII characters violate `<area>.<thing>`. Try adding `assert!(CommandId::parse("solid.block_with_hole").is_ok());` to `id.rs` and re-running `cargo xtest -p laika-viewer-model`!
+- **Overflow headroom:** `x^2 + y^2 + z^2 <= 3 × (10^10)^2 = 3 × 10^20 mm^2` (and any corner-to-corner `dx^2 + dy^2 + dz^2 <= 1.2 × 10^21 mm^2`), leaving `> 10^287` headroom below `f64::MAX` (`~1.798 × 10^308`), whereas `2.0e11 mm` deterministically returns `Err(ErrorKind::OutOfBounds)`.
+- **Cubic-millimetre scaling:** `240 × 240 × 4,800 = 276,480,000 mm^3`, which divides by `MM3_PER_M3` (`10^9`) to `Ok(VolumeM3(0.27648))` m^3 (`-1.0` returns `Err(ErrorKind::OutOfBounds)`).
+- **Grammar boundaries:** Only `"solid.block_with_hole"` (`2` segments) and `"view.display_mode.arctic"` (`3` segments) return `Ok`. `"Solid.Box"` fails on uppercase ASCII, `"solid.2box"` fails because every segment must start with `a-z` (`!first.is_ascii_lowercase()`), `"solid..box"` fails on the empty middle segment, and `"a.b.c.d"` fails the `2..=3` segment cap. Try temporarily adding those assertions inside `crates/model/src/id.rs` and re-running `cargo xtest -p laika-viewer-model -- command_id_enforces_dotted_lowercase_grammar`!
 
 ## Question and answer
 
-**Why does `laika-viewer-model` store camera/physical distances in SI `Metres` while keeping CAD vertex coordinates in `Millimetres`?**
+**Why does `laika-viewer-model` store camera/physical quantities in SI `Metres` (`m`, `m^3`) while keeping CAD vertex coordinates in guarded `Millimetres` (`|c| <= 10^10 mm`)?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Check `MM_PER_METRE = 1_000.0` and `MM3_PER_M3 = 1.0e9` in `units.rs`. A `240 × 240 × 4,800 mm` architectural column has volume `276,480,000 mm^3`, which is unwieldy in engineering schedules compared to `0.27648 m^3`, whereas CAD users type cross-sections as integer millimetres (`240`).
+    **How to work it out:** Compare three numbers in `units.rs`: (1) a `240 × 240 × 4,800 mm` timber column has an unwieldy raw volume of `276,480,000 mm^3` versus `0.27648 m^3` (`MM3_PER_M3 = 10^9`); (2) at the ceiling `MAX_COORD_MM = 10^10 mm` (`10,000 km`), `x^2 + y^2 + z^2 <= 3 × 10^20 << f64::MAX`, while `1 ULP` of IEEE-754 `f64` is `10^10 × 2^-52 ≈ 2.22 × 10^-6 mm` (`2.2 µm`—still `450×` finer than `1 mm`); and (3) architects and fabricators enter cross-sections as exact integer millimetres (`240`, `4800`).
 
-    **The answer:** Storing physical camera distances and volumes in SI (`m`, `m^3`) keeps clip-plane ratios and engineering quantities scale-invariant, while converting millimetres only at the CAD input/geometry boundary preserves crisp integer dimensions (`Z` up) without scattering `0.001` factors through shaders and UI panels.
+    **The answer:** Keeping physical camera distances and schedules in SI (`Metres`, `VolumeM3`) makes frustum clip ratios and engineering quantities scale-invariant, while converting to `Millimetres` (`Z` up) once at the `ensure_bounded_mm` CAD boundary preserves exact integer drafting inputs, `2.2 µm` worst-case `f64` survey precision, and overflow-free squared norms without scattering `0.001` scale factors across shaders and UI panels.
 
 ## Validation
 

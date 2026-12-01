@@ -1,19 +1,21 @@
-# Tutorial 4 · WGPU 29 Reverse-Z passes, Rhino3D CPlane grid and GTAO Arctic shadows
+# Tutorial 4 · WGPU 29 Reverse-Z passes, flat CAD shading, Potree EDL splats, CPlane grid and GTAO Arctic shadows
 
 ## Goal
 
-Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `packet`, `pipelines`, `shaders`, `ssao`, `scene_gpu`, and six WGSL passes: `mesh`, `ribbon`, `point`, `grid`, `ssao`, and `gizmo`) with `naga` shader validation, a **finite McNeel Rhino3D `CPlane` construction grid** (`grid.wgsl`, zero radial fade!), **`Depth32Float`-driven Jimenez GTAO + 3D ground-contact `Arctic` shadows** (`ssao.wgsl` + `SsaoPass`), cofactor normal lighting, translucent/X-Ray passes, and backface-culled screen-space strokes.
+Build the core rendering pipelines of `L1` `laika-viewer-render` (`clip`, `device`, `gizmo_gpu`, `packet`, `pipelines`, `scene_gpu`, `shaders`, `ssao`, `widget_mesh`, and all **7 WGSL studio shaders**: `mesh`, `ribbon`, `point`, `grid`, `ssao`, `gizmo`, and `clip`) with `naga` shader validation, **flat unlit CAD colors by default**, **`session_viewer` Potree world-spaced `PointCloud` splats + Reverse-Z Eye-Dome Lighting (`fs_edl`)**, a **finite McNeel Rhino3D `CPlane` construction grid** (`grid.wgsl`, zero radial fade!), **half-res `R8Unorm` Jimenez GTAO + 3D `CPlane` floor contact `Arctic` shadows + exterior-only silhouettes** (`ssao.wgsl` + `SsaoPass`), multi-plane solid section caps (`SectionPass`), and `12 px` (`0.60`-aspect) SDF vector arrowheads.
 
 ![McNeel Rhino3D-style Arctic GTAO crease & floor contact shadows over a bicubic NURBS wave canopy, revolved NURBS vessel, cylindrical BRep columns, and finite CPlane grid](../screenshots/tutorials/t04.png)
 
-> **Preview note:** The render above previews the finite Rhino3D `CPlane` grid and `SsaoPass` Arctic contact shadows you write in this tutorial; in the very next lesson ([Tutorial 5](tutorial-five-picking.md)) you wire offscreen PNG readback (`target/tutorial-05-pick.png`), and in [Tutorial 8](tutorial-eight-commands.md)–[Tutorial 9](tutorial-nine-ui.md) typing **`arctic`** in the Command Dock (or pressing `G`) toggles these shadows live at `60 fps`!
+> **Preview note:** The render above previews the finite Rhino3D `CPlane` grid and `SsaoPass` Arctic contact shadows you write in this tutorial; in the very next lesson ([Tutorial 5](tutorial-five-picking.md)) you wire offscreen PNG readback (`target/tutorial-05-pick.png`), and in [Tutorial 8](tutorial-eight-commands.md)–[Tutorial 9](tutorial-nine-ui.md) typing **`arctic`** in the Command Dock (or pressing **`A`**) toggles these shadows live at `60 fps`!
 
 ## How it works
 
-`RenderDevice` wraps `(wgpu::Device, wgpu::Queue)` capped to portable `256 MiB` WebGPU buffer limits so the exact same `SceneGpu` and `SsaoPass` run headlessly in the CLI and interactively inside `eframe` on desktop and WebAssembly:
+`RenderDevice` wraps `(wgpu::Device, wgpu::Queue)` capped to portable `256 MiB` WebGPU buffer limits so the exact same `SceneGpu`, `SectionPass`, and `SsaoPass` run headlessly in the CLI and interactively inside `eframe` on desktop and WebAssembly:
 
+- **Three Shading Regimes (`mesh.wgsl`, `device.rs`) — Flat Color by Default:** `RenderOptions::default()` sets `lighting: false` (`frame.view_flags.x < 0.5`) and `uses_post_pass() == false`, rendering **pure flat unlit CAD colors (`lit = base`) + crisp black edges** with zero AO post-passes for instant viewport clarity. Toggling `View Lighting On` (`view_flags.x > 0.5`) activates `cofactor_normal` + Studio key/fill/hemisphere shading, while `Arctic` (`style == 3`, toggled via `arctic` or **`A`**) renders `0.865` architectural chalk on default solids while preserving `FLAG_NODE_COLOR | FLAG_FACE_OVERRIDE` timber/connector tints beneath half-res GTAO + floor shadows.
+- **`session_viewer` Potree World-Spaced Splats + Reverse-Z Eye-Dome Lighting (`point.wgsl`, `clip.wgsl`):** Dense `PointCloud` scans store negated mean point spacing `d.radius_px = -spacing_mm`, project world disc radius `world_r` identically in perspective and orthographic via `proj_y`, snap each quad `[px_i - ir, px_i + ir + 1]` to integer pixels with exact unbiased `ndc.z` (preserving hardware Early-Z without `frag_depth`), and pass through `SectionPass::encode_points_edl` (`fs_edl`), where scale-invariant `me = -log2(d)` darkens depth discontinuities (`rgb *= max(exp(-sum * 75.0 * edl), 0.25)`) while skipping empty sky (`nd <= 0.0`) and `alpha == 0.5` CAD `Point` markers.
 - **McNeel Rhino3D Finite `CPlane` Grid (`grid.wgsl`):** Instead of a fullscreen fog-faded quad that blurs and disappears at grazing angles, `grid.wgsl` extrudes `123` instanced screen-space anti-aliased physical hairlines (`±30` minor `100 mm` cells = `6 m × 6 m`, major `1,000 mm` lines including the crisp rectangular outer perimeter, full Rhino Red `X` and Green `Y` axes, and a Blue `+Z` `CPlane` normal tick) with exact homogeneous near-plane clipping (`c.w - c.z >= 0`) and **zero radial distance fade**.
-- **Half-Res `R8Unorm` Jimenez GTAO + 3D Floor Contact Shadows (`ssao.wgsl`, `ssao.rs`):** After `draw_base_pass` writes full-resolution `Depth32Float`, `SsaoPass::encode` evaluates AO at `scale = (1.0 / ppp).clamp(0.25, 0.5)` inside two tiny `1 byte/px` `R8Unorm` ping-pong targets (`~4 ms/frame` on the `654`-object connected Wood floor!): `fs_ao` skips empty floor pixels outside the cached scene XY `footprint`, integrates IGN-jittered `3`-slice Jimenez GTAO on solids (`z > 0`) and `12`-direction × `4`-step 3D `CPlane` floor contact shadows (`z == 0`), `fs_blur_x` filters horizontally, and `fs_composite_y` performs a `4`-tap depth-aware bilateral upsample while compositing full-resolution crisp silhouettes before `draw_overlay_pass` draws Session Viewer `12 px` (`0.60`-aspect) SDF vector arrowheads and `4x MSAA` 3D Gumball handles on top!
+- **Half-Res `R8Unorm` Jimenez GTAO, 3D Floor Shadows & Exterior Silhouettes (`ssao.wgsl`, `ssao.rs`):** When `opts.uses_post_pass()` is active, `SsaoPass::encode` evaluates AO at `scale = (1.0 / ppp.max(1.0)).clamp(0.25, 0.5)` inside two `1 byte/px` `R8Unorm` ping-pong targets (`~4 ms/frame` on the `654`-object connected Wood floor!): `fs_ao` culls floor rays outside the cached scene XY `footprint`, integrates `12`-dir × `4`-step 3D `CPlane` floor contact shadows (`z <= 0.0`, `reach = r_gnd * 6.0`, `elev = max(delta.z / length(delta) - 0.04, 0.0)`) and IGN-jittered `3`-slice Jimenez GTAO on solids (`z > 0.0`), `fs_blur_x` runs a `7`-tap depth-aware horizontal blur, and `fs_composite_y` performs a `2×5` depth-aware bilateral upsample while compositing full-resolution exterior-only background silhouettes (`zc <= 0.0` bordering `zq > 0.0`) before `draw_overlay_pass` draws `12 px` (`0.60`-aspect) SDF vector arrowheads and `4x MSAA` 3D Gumball handles on top!
 
 ![304-byte FrameUniform, Rhino3D CPlane grid + half-res GTAO Arctic floor shadows, and SDF ribbon arrowheads](../screenshots/tutorials/explain-04-render.png)
 
@@ -41,7 +43,7 @@ Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-
 
 ### Append-only checkpoint slice (`Stage 04`)
 
-Append `wgpu`, `png`, `ab_glyph`, `pollster`, and `laika-viewer-render` to root `Cargo.toml`, write the 7-module `Stage 04` `crates/render/src/lib.rs` stub below ([Tutorial 5](tutorial-five-picking.md) expands `crates/render/src/lib.rs` with `snapshot`, `pick`, `canvas`, `visuals`, and `diagram`), and append `pub use laika_viewer_render as render;` to `src/lib.rs`:
+Append `wgpu`, `png`, `ab_glyph`, `pollster`, and `laika-viewer-render` to root `Cargo.toml`, write the **9-module** `Stage 04` `crates/render/src/lib.rs` stub below ([Tutorial 5](tutorial-five-picking.md) expands `crates/render/src/lib.rs` to all `15` modules with `snapshot`, `pick`, `pick_async`, `canvas`, `visuals`, and `diagram`), and append `pub use laika_viewer_render as render;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -57,7 +59,7 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 7):
+// Interim 9-module crates/render/src/lib.rs for Stage 04 (completed to 15 modules in Tutorial 5 Step 7):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod clip;
 pub mod device;
@@ -83,7 +85,43 @@ pub use laika_viewer_render as render;
 --8<-- "laika_viewer/crates/render/src/device.rs:115:205"
 ```
 
-`FrameUniform` packs `cplane_x` (`[xx, xy, xz, GRID_HALF_CELLS]`), `cplane_y` (`[yx, yy, yz, major_step_mm]`), and up to `MAX_CLIP_PLANES = 6` camera-anchored `clip_planes`, allowing `grid.wgsl`, `mesh.wgsl`, `ribbon.wgsl`, and `clip.wgsl` to orient the finite Rhino3D drafting grid and evaluate arbitrary solid cross-sections in a single uniform bind.
+`FrameUniform` (`19 × 16 B = 304 B`) packs `cplane_x` (`[xx, xy, xz, GRID_HALF_CELLS]`), `cplane_y` (`[yx, yy, yz, major_step_mm]`), `view_flags` (`[lighting, backfaces, show_edges, point_size]`), `clip_opts` (`[clip_fill, edl_strength, orthographic, outlines]`), and up to `MAX_CLIP_PLANES = 6` camera-anchored `clip_planes`, allowing `grid.wgsl`, `mesh.wgsl`, `ribbon.wgsl`, `point.wgsl`, and `clip.wgsl` to orient the finite Rhino3D drafting grid and evaluate arbitrary cross-sections in a single uniform bind.
+
+### Three shading regimes in `mesh.wgsl` — flat CAD color by default (`crates/render/src/device.rs:57:110`, `crates/render/src/shaders/mesh.wgsl:142:176`)
+
+```rust
+--8<-- "laika_viewer/crates/render/src/device.rs:57:110"
+```
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/mesh.wgsl:142:176"
+```
+
+`mesh.wgsl` separates surface appearance into three clean, orthogonal regimes controlled by `RenderOptions`:
+
+1. **Default — Flat Unlit CAD Color (`RenderOptions::default().lighting == false`, `frame.view_flags.x < 0.5`):** Assigns `lit = base` directly with `show_edges: true` and `uses_post_pass() == false`—delivering exact authored layer/face RGB, crisp black topological/crease strokes, zero AO post-passes, and instant frame times!
+2. **`View Lighting On` (`view.lighting`, `frame.view_flags.x > 0.5`):** Evaluates `cofactor_normal(inst.model, oct32_decode(v.normal_oct))` and shades with Studio hemisphere (`0.30..0.50`), key (`0.52 * ndl`), opposite fill (`0.22`), and subtle Blinn-Phong (`pow(..., 28.0) * 0.09`) lobes.
+3. **`Arctic` (`DisplayStyle::Arctic`, `style == 3`, toggled with `arctic` or `A`):** Paints default solids in `0.865` architectural chalk (`vec3(0.865, 0.865, 0.858) * mix(0.72, 1.0, 0.5 + 0.5 * n.z)`) while preserving authored `FLAG_NODE_COLOR | FLAG_FACE_OVERRIDE` (`(in.flags & 2304u) != 0u`) timber beams and `#AD8D68` connector tints, which `SsaoPass` then sculpts with half-res `R8Unorm` GTAO, 3D floor contact shadows, and exterior silhouettes.
+
+### `session_viewer` Potree world-spaced splats & scale-invariant Reverse-Z Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:120:191`, `crates/render/src/shaders/clip.wgsl:197:230`)
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:120:191"
+```
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:197:230"
+```
+
+Rendering millions of LiDAR/Potree survey points without subpixel shimmer, dropout, or muddy shading rests on three tightly coupled invariants across `point.wgsl` and `clip.wgsl`:
+
+- **Unified Perspective & Orthographic World-Spaced Radius:** `laika-viewer-mesh` stores negated mean point spacing `d.radius_px = -spacing_mm` on `PointCloud` dots (`< 0.0`) vs positive pixel radii on standalone CAD `Point` markers (`>= 0.0`). In `vs_main`, `world_r = (-d.radius_px) * mscale * (eff_px / 6.0)` projects to screen pixels via `proj_y = length(vec3(frame.view_proj[0].y, frame.view_proj[1].y, frame.view_proj[2].y))` (`1 / tan(fov_y / 2)` in perspective where `c.w = -z_cam`, and `1 / ortho_half_height_mm` in orthographic where `c.w = 1.0`), so `rad = clamp(world_r * proj_y * (0.5 * vp.y) / max(c.w, 1.0e-5), r_min, 8.0)` works identically in **both** camera projections!
+- **Pixel-Snapped Integer Discs & Hardware Early-Z:** Subpixel floating-point splat quads flicker between pixel centers, while writing fake spherical `@builtin(frag_depth)` disables GPU Early-Z and turns flat laser scans into blurry shaded beads. Snapping `[px_i - ir, px_i + ir + 1]` to exact integer pixel bounds (`ir = i32(ceil(rad - 0.5))`, trimming extreme corners via `corner_rr = 2.0 * f32(ir * ir) - 0.001`), keeping exact unbiased `ndc.z`, and outputting **flat unlit RGB** (`alpha = 1.0`, or two-sided Lambert `0.25 + 0.75 * abs(dot(nw, L))` when `view.lighting` and valid `oct32` normals are active, plus `#ffff00` yellow selection post-lighting) produces razor-sharp Potree discs at full Early-Z throughput.
+- **Scale-Invariant Reverse-Z Eye-Dome Lighting (`fs_edl`):** `SectionPass::encode_points_edl` draws `point_pipe` into dedicated `cloud_color_tex` + `cloud_depth_tex` targets and resolves `fs_edl` back into the main framebuffer. Because perspective Reverse-Z depth is $d = z_{\text{near}} / z_{\text{eye}}$, taking `me = log_d(d) = -log2(d)` cancels $z_{\text{near}}$ completely between adjacent pixels:
+
+$$\text{me} - \operatorname{log\_d}(\text{nd}) = -\log_2\!\left(\frac{z_{\text{near}}}{z_{\text{eye}}}\right) + \log_2\!\left(\frac{z_{\text{near}}}{z'_{\text{eye}}}\right) = \log_2\!\left(\frac{z_{\text{eye}}}{z'_{\text{eye}}}\right)$$
+
+  Scaling a scan by `1,000×` or shifting `z_near` leaves every positive step-back `max(0.0, me - log_d(nd))` invariant! Crucially, neighbor taps with empty sky (`nd <= 0.0`) or standalone CAD `Point` markers (`alpha == 0.5 <= 0.75`) **must `continue;`**—preventing dark sky silhouettes around cloud borders, keeping `1`-pixel sparse clouds from self-darkening against background `0.0` depth, and ensuring CAD reference points never cast or receive EDL rings before applying Boucheny's Beer-Lambert attenuation `rgb *= max(exp(-sum * 75.0 * edl), 0.25)`.
 
 ### Finite McNeel Rhino3D `CPlane` grid with homogeneous near-plane clip (`crates/render/src/shaders/grid.wgsl:27:124`)
 
@@ -93,13 +131,20 @@ pub use laika_viewer_render as render;
 
 Instances `0..120` draw all non-axis minor (`100 mm`) and major (`1,000 mm` + outer border `±3,000 mm`) lines first, followed by instance `120` (Red `X`-axis), `121` (Green `Y`-axis), and `122` (Blue `+Z` normal tick) so colored axes sit cleanly above grey intersections. Clipping `c0` and `c1` against `d = c.w - c.z >= 0` prevents long `6 m` grid lines from flipping when one endpoint passes behind the eye!
 
-### Half-res `Depth32Float` GTAO & footprint-culled floor contact shadows (`crates/render/src/shaders/ssao.wgsl:101:192`)
+### Half-res `Depth32Float` GTAO, 3D floor shadows & exterior-only silhouettes (`crates/render/src/shaders/ssao.wgsl:101:192`, `crates/render/src/shaders/ssao.wgsl:194:270`)
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/ssao.wgsl:101:192"
 ```
 
-Because `grid_pipe` disables `depth_write`, bare floor and grid-line pixels both carry `z == 0.0` in `Depth32Float`: `fs_ao` tests the ray-`CPlane` hit against `u.footprint` (returning `1.0` immediately on distant empty sky/floor) and marches `12 × 4` IGN-jittered samples against `z > 0` solid occluders (`h = dot(delta, n_up) > 0.8 mm`), while solid pixels (`z > 0`) integrate `3` cosine-weighted Jimenez GTAO horizon slices (`gtao_arc`) before bilateral upsampling in `fs_composite_y`.
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/ssao.wgsl:194:270"
+```
+
+Because `grid_pipe` disables `depth_write`, bare floor and grid-line pixels both carry `z == 0.0` in `Depth32Float`:
+
+1. **`fs_ao` (`R8Unorm` half-res):** On `z <= 0.0` pixels, `fs_ao` intersects the eye ray with `z = ground_height_rel_mm`, exits immediately (`0.0`) outside the cached XY `footprint` (`ubo.light_dir.xyz`), and marches `12` directions × `4` quadratic steps (`reach = r_gnd * 6.0`) accumulating `elev = max(delta.z / length(delta) - 0.04, 0.0)` weighted by `radial * vert^2`. On `z > 0.0` solid pixels, it integrates `3` IGN-rotated Jimenez GTAO slices (`gtao_arc`), clamping both terms to `0.65`.
+2. **`fs_blur_x` (`7`-tap) -> `fs_composite_y` (`2×5` bilateral upsample + exterior silhouette):** `fs_blur_x` filters horizontally (`offsets = [-4, -3, -1, 0, 1, 3, 4]` on floor, `[-3..=3]` on solids) and `fs_composite_y` upsamples across a `2×5` (`ox in 0..2`, `wy_off = [-2..=2]`) neighborhood, rejecting solid/floor crossings (`(zq > 0.0) != is_solid`) and weighting solid taps by relative view-depth difference `diff = abs(ac - along_from_z(zq)) / max(ac * 0.024, 2.0)`. Finally, `silhouette(cf, zc)` runs **exclusively on background pixels (`zc <= 0.0`)** bordering solid neighbors (`load_z(c + offset) > 0.0`), framing outer CAD profiles crisply without ever scratching smooth curved NURBS canopies or vault folds on the interior!
 
 ### Session Viewer `12 px` (`0.60`-aspect) SDF arrowheads & tucked shafts (`crates/render/src/shaders/ribbon.wgsl:128:232`)
 
@@ -123,8 +168,8 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 2 · `crates/render/src/device.rs`
 
-- **What you're building:** `DisplayStyle` (`ShadedEdges`, `Shaded`, `Wireframe`, `Arctic`, `XRay`), `GRID_INSTANCE_COUNT` (`123`), `304 B` `FrameUniform` (`as_bytes`), and `RenderDevice`.
-- **Key invariant:** `DisplayStyle::Arctic.draws_edges()` returns `true` so standalone curves, load arrows, and delicate crease outlines remain visible in Arctic shadow mode.
+- **What you're building:** `DisplayStyle` (`ShadedEdges`, `Shaded`, `Wireframe`, `Arctic`, `XRay`), `RenderOptions` (`lighting: false` flat unlit default, `edl_strength: 0.25`, `uses_ao`, `uses_post_pass`), `GRID_INSTANCE_COUNT` (`123`), `304 B` `FrameUniform` (`19 × 16 B`), and `RenderDevice`.
+- **Key invariant:** `DisplayStyle::Arctic.draws_edges()` returns `true` while `RenderOptions::default()` skips post-passes (`uses_post_pass() == false`) so default `ShadedEdges` renders flat unlit CAD solids and crisp edges with zero overhead.
 - **Watch out for:** Every field in `FrameUniform` is `16`-byte aligned (`19 × 16 = 304 B`), verified at compile time by `size_of::<FrameUniform>() == 304`.
 
 ```rust
@@ -133,7 +178,7 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 3 · `crates/render/src/widget_mesh.rs`
 
-- **What you're building:** Procedural 3D lathed Gumball mesh (`GizmoVertex`, 24-sided `2.2 px` shafts, `5.5 px` cones, `5 px` scale spheres, `1.8 px` quarter-torus rotation arcs, `[22..38]^2 px` planar slabs, and `7 px` grey centre hub) across all `13` handles (`0..=12`).
+- **What you're building:** Procedural 3D lathed Gumball mesh (`GizmoVertex`, `112 B` `GizmoUniform` = `7 × 16 B`, 24-sided `2.2 px` shafts, `5.5 px` cones, `5 px` scale spheres, `1.8 px` quarter-torus rotation arcs, `[22..38]^2 px` planar slabs, and `7 px` grey centre hub) across all `13` handles (`0..=12`).
 - **Key invariant:** Mesh coordinates are authored once in constant CSS pixels and scaled on the GPU by `mm_per_px` inside `gizmo.wgsl`.
 
 ```rust
@@ -160,8 +205,8 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 6 · `crates/render/src/shaders.rs`
 
-- **What you're building:** Compile-time `include_str!` WGSL constants for all `6` core studio passes (`mesh`, `ribbon`, `point`, `grid`, `gizmo`, `ssao`) plus a `naga` front-end parser test.
-- **Key invariant:** `all_six_studio_wgsl_shaders_parse_cleanly_under_naga` catches WGSL syntax or type errors on every `cargo xtest` run even on headless runners without a GPU.
+- **What you're building:** Compile-time `include_str!` WGSL constants for all **`7` studio shaders** (`mesh`, `ribbon`, `point`, `grid`, `gizmo`, `ssao`, and `clip`) plus a `naga` front-end parser and validator test.
+- **Key invariant:** `all_seven_studio_wgsl_shaders_parse_cleanly_under_naga` (`crates/render/src/shaders.rs:17`) catches WGSL syntax or type errors across all `7` shaders on every `cargo xtest` run even on headless runners without a GPU.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/shaders.rs"
@@ -169,7 +214,7 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 7 · `crates/render/src/shaders/mesh.wgsl`
 
-- **What you're building:** Solid surface shader with `oct32_decode`, `cofactor_normal`, multi-plane section discard, Studio lighting, `Arctic` shading preserving authored `FLAG_NODE_COLOR` materials (such as `#AD8D68` timber connectors), and bright Session Viewer yellow selection (`mix(lit, vec3(1.0, 0.95, 0.08), 0.70)`).
+- **What you're building:** Solid surface shader implementing the three shading regimes (flat unlit `lit = base` default when `view_flags.x < 0.5`, `cofactor_normal` Studio key/fill/hemisphere shading when `view_flags.x > 0.5`, and `0.865` `Arctic` chalk preserving `FLAG_NODE_COLOR | FLAG_FACE_OVERRIDE` timber/connector tints), multi-plane section discard, and bright Session Viewer yellow selection (`mix(lit, vec3(1.0, 0.95, 0.08), 0.70)`).
 - **Key invariant:** Keeping unoccluded `Arctic` surfaces crisp lets `SsaoPass`'s alpha-blended GTAO and ground contact shadows sculpt concave creases and floor junctions with clean architectural contrast.
 
 ```wgsl
@@ -187,8 +232,8 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 9 · `crates/render/src/shaders/point.wgsl`
 
-- **What you're building:** Dual-mode billboard shader drawing crisp `1 px`-ringed CAD reference points (`0x80008000u`) and lit spherical `PointCloud` splats (`oct32` normal).
-- **Key invariant:** Reconstructing `z = sqrt(1 - r^2)` across each circular splat gives dense `.xyz` survey scans true 3D relief even without surface triangulation.
+- **What you're building:** Dual-mode `session_viewer` Potree world-spaced `PointCloud` splat shader (`d.radius_px < 0.0`: integer-pixel-snapped discs `[px_i - ir, px_i + ir + 1]`, `corner_rr = 2 * ir^2 - 0.001`, flat unlit RGB or optional two-sided Lambert `0.25 + 0.75 * abs(dot(nw, L))`, `alpha = 1.0`) and standalone ringed CAD `Point` billboard shader (`d.radius_px >= 0.0`, `alpha = 0.5` EDL bypass).
+- **Key invariant:** Emitting exact unbiased `ndc.z` without `@builtin(frag_depth)` preserves full hardware Early-Z while feeding clean step-back depths into `fs_edl` Eye-Dome Lighting.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/point.wgsl"
@@ -205,8 +250,8 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 11 · `crates/render/src/shaders/ssao.wgsl`
 
-- **What you're building:** `SsaoUniform` (`144 B`), `fs_ao` (half-res IGN-jittered Jimenez GTAO + footprint-culled `12 × 4` 3D `CPlane` floor contact shadow), `fs_blur_x`, and `fs_composite_y` (depth-aware bilateral upsample + anti-aliased exterior-only `silhouette` against `z <= 0` background so smooth NURBS/vault interiors never receive false depth-jump scratches).
-- **Key invariant:** Checking actual 3D height `h = dot(delta, n_up)` and planar reach `d_xy <= r_gnd` prevents foreground objects near the camera from casting false screen-space halos onto distant floors, while bilateral depth weights preserve razor-sharp full-res object silhouettes!
+- **What you're building:** `SsaoUniform` (`144 B`), `fs_ao` (half-res IGN-jittered `3`-slice Jimenez GTAO + footprint-culled `12`-dir × `4`-step 3D `CPlane` floor contact shadow with `reach = r_gnd * 6.0` and `elev = max(delta.z / length(delta) - 0.04, 0.0)`), `fs_blur_x` (`7`-tap horizontal bilateral blur), and `fs_composite_y` (`2×5` depth-aware bilateral upsample + exterior-only `silhouette` on `zc <= 0.0` background pixels bordering `zq > 0.0` solids).
+- **Key invariant:** Bounding 3D floor shadow elevation (`0 < delta.z < reach`) prevents foreground objects near the camera from casting false screen-space halos onto distant floors, while restricting `silhouette` to `zc <= 0.0` guarantees smooth curved NURBS/vault interiors never receive false depth-jump scratches!
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/ssao.wgsl"
@@ -223,7 +268,7 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 13 · `crates/render/src/ssao.rs`
 
-- **What you're building:** `SsaoUniform::from_camera` and `SsaoPass` managing half/DPR-scaled (`(1.0 / ppp).clamp(0.25, 0.5)`) `R8Unorm` ping-pong textures (`ping_tex`, `pong_tex`) and the 3-stage `ao_pipe` -> `blur_x_pipe` -> `composite_pipe` pass encoder.
+- **What you're building:** `SsaoUniform::from_camera` and `SsaoPass` managing half/DPR-scaled (`(1.0 / ppp.max(1.0)).clamp(0.25, 0.5)`) `R8Unorm` ping-pong textures (`ping_tex`, `pong_tex`) and the 3-stage `ao_pipe` -> `blur_x_pipe` -> `composite_pipe` pass encoder.
 - **Key invariant:** `Depth32Float` is never bound as both a `depth_stencil_attachment` and a `TEXTURE_BINDING` in the same `wgpu::RenderPass`, satisfying strict WebGPU resource barrier rules.
 
 ```rust
@@ -241,7 +286,7 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 15 · `crates/render/src/gizmo_gpu.rs`
 
-- **What you're building:** `GizmoOverlayGpu` managing the dedicated `4x MSAA` cropped Gumball color/resolve/depth tile and `GizmoUniform` (`128 B`) sub-viewport projection.
+- **What you're building:** `GizmoOverlayGpu` managing the dedicated `4x MSAA` cropped Gumball color/resolve/depth tile and `GizmoUniform` (`112 B` = `7 × 16 B`) sub-viewport projection.
 - **Key invariant:** Clearing the tile's `Depth32Float` attachment to `0.0` lets the 3D shafts, cones, scale spheres, and rotation torus arcs self-occlude cleanly while always compositing on top of scene solids.
 
 ```rust
@@ -250,8 +295,8 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 16 · `crates/render/src/clip.rs`
 
-- **What you're building:** `SectionPass` encoding up to `6` arbitrary `Clipping Plane`s with additive `R16Float` front/back winding accumulation (`winding > 0.5`) for solid cross-section caps plus Eye-Dome Lighting (`EDL`) for dense `PointCloud` scans.
-- **Key invariant:** Only `FLAG_CLOSED_SOLID` objects contribute to the signed winding count, so open shells and curves clip cleanly without false section fills.
+- **What you're building:** `SectionPass` (`80 B` `CapUniform`) encoding up to `6` arbitrary `Clipping Plane`s with additive `R16Float` front/back crossing-count accumulation (`count_val > 0.5`, `vs_count`/`fs_count` + `vs_fs`/`fs_cap`) for solid cross-section caps plus `encode_points_edl` (`vs_fs`/`fs_edl`) over dedicated `cloud_color_tex` + `cloud_depth_tex` attachments for `PointCloud` Eye-Dome Lighting.
+- **Key invariant:** Only opaque `FLAG_CLOSED_SOLID` objects contribute to the signed crossing count, so open shells and curves clip cleanly without false section fills.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/clip.rs"
@@ -259,8 +304,8 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 17 · `crates/render/src/shaders/clip.wgsl`
 
-- **What you're building:** `clip.wgsl` multi-plane solid section-cap winding & resolve shaders (`vs_winding`, `fs_winding`, `fs_cap_resolve`) plus `fs_edl` `Depth32Float` Eye-Dome Lighting shader.
-- **Key invariant:** Intersecting the eye ray with each active clip plane in camera-anchored millimetre space reconstructs exact Reverse-Z cap depth so subsequent edge and Gumball passes depth-test accurately against section caps!
+- **What you're building:** `clip.wgsl` multi-plane solid section-cap crossing-count & resolve entry points (`vs_count`, `fs_count`, `vs_fs`, and `fs_cap`) plus the scale-invariant Reverse-Z `fs_edl` `Depth32Float` Eye-Dome Lighting fragment shader.
+- **Key invariant:** Intersecting the eye ray with each active clip plane in camera-anchored millimetre space reconstructs exact Reverse-Z cap depth (`@builtin(frag_depth)`) so subsequent edge and Gumball passes depth-test accurately against section caps!
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl"
@@ -268,7 +313,7 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ## Run and observe
 
-Validate all six studio WGSL shaders (`mesh`, `ribbon`, `point`, `grid`, `gizmo`, `ssao`) under `naga` and check both native and `wasm32` targets right now:
+Validate all seven studio WGSL shaders (`mesh`, `ribbon`, `point`, `grid`, `gizmo`, `ssao`, `clip`) under `naga` (`all_seven_studio_wgsl_shaders_parse_cleanly_under_naga`) and check both native and `wasm32` targets right now:
 
 ```sh
 cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -280,7 +325,7 @@ cargo check -p laika-viewer-render --target wasm32-unknown-unknown
 
 Predict what happens in `ssao.wgsl` if `grid_pipe` in `scene_gpu.rs` had `depth_write = true` instead of `depth_write = false`:
 
-- Every `1 px` Rhino3D grid line on `Z = 0` would write `z > 0.0` into `Depth32Float`, causing `fs_ao` to treat grid pixels as solid geometry rather than `z == 0.0` floor pixels and interrupting smooth ground contact shadows along grid lines!
+- Every `1 px` Rhino3D grid line on `Z = 0` would write `z > 0.0` into `Depth32Float`, causing `fs_ao` to treat grid pixels as solid geometry rather than `z <= 0.0` floor pixels and interrupting smooth ground contact shadows along grid lines!
 - Keeping `depth_write = false` on `grid_pipe` lets `Depth32Float` occlude grid lines behind solids while keeping `z == 0.0` across the entire `CPlane` floor so `SsaoPass` casts continuous soft shadows right over the grid.
 
 ## Question and answer
@@ -294,4 +339,4 @@ Predict what happens in `ssao.wgsl` if `grid_pipe` in `scene_gpu.rs` had `depth_
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-render -- -D warnings` (`0` warnings), `naga` WGSL validation of all `6` studio shaders, `cargo check -p laika-viewer-render --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 04`).
+Verified via `cargo clippy -p laika-viewer-render -- -D warnings` (`0` warnings), `naga` WGSL validation of all `7` studio shaders (`all_seven_studio_wgsl_shaders_parse_cleanly_under_naga`), `cargo check -p laika-viewer-render --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 04`).

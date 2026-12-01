@@ -2,13 +2,13 @@
 
 ## Goal
 
-Create the `L3` `laika-viewer-doc` crate (`layer`, `selection`, `display`, `document`, `undo`, and `sync`) uniting `laika_rs::Session` geometry, hierarchical `Layer` visibility/locking, `SelectionState`, `DisplaySettings`, a bounded `64`-step lossless `UndoStack`, and `ScenePacket` synchronization.
+Create the `L3` `laika-viewer-doc` crate across all **9 submodules** (`bounds`, `clip_doc`, `display`, `document`, `ext`, `layer`, `selection`, `sync`, and `undo`) uniting `laika_rs::Session` geometry, hierarchical `Layer` visibility/locking, `SelectionState`, flat-unlit-default `DisplaySettings`, a bounded `64`-step lossless `UndoStack`, and `O(records)` `ScenePacket` synchronization.
 
 ![Horizontal Z = 595 mm section plane slicing the multi-layer showcase pavilion and tinting interior cut faces](../screenshots/tutorials/t06.png)
 
 ## How it works
 
-`Document` is the single source of truth shared across the desktop window, WebAssembly canvas, CLI, and MCP server. Each added or imported `laika_rs` object (`BRep`, `NurbsSurface`, `NurbsCurve`, `Element`, `Mesh`, `PointCloud`) receives a monotonic 1-based `EntityId` paired with its `Session` GUID and `LayerId`. To make dragging hundreds of connected timber solids (`quarter_0` / `Select All`) instantaneous, `Document` separates **`geom_revision`** (bumped when topology/vertices change) from **`revision`** (`bump_instance_revision()`, bumped on `Xform` drags or flag toggles): `refresh_packet_instances` updates `InstanceRow.model` and `world_translations_mm` in `O(records)` (`~20 µs`) without re-tessellating a single `BRep`! Before any mutating command runs, `undo.rs`'s `snapshot_for_undo()` serializes `Session::pb_dumps()` plus the `records` and `layers` tables into a bounded `64`-entry ring buffer, guaranteeing lossless `undo()` and `redo()`.
+`Document` is the single source of truth shared across the desktop window, WebAssembly canvas, CLI, and MCP server. Each added or imported `laika_rs` object (`BRep`, `NurbsSurface`, `NurbsCurve`, `Element`, `Mesh`, `PointCloud`, `Plane`) receives a monotonic 1-based `EntityId` paired with its `Session` GUID and `LayerId`. By default, `DisplaySettings::default()` opens in **flat unlit CAD colour** (`style: DisplayStyle::ShadedEdges`, `lighting: false`, `outlines: false`, `shadows: false`, `edl_strength: 0.25`) so layer and `TreeNode` engineering colour-coding (`#AD8D68` connectors, `#D4B288` timber) reads unambiguously without directional shadow darkening and with **zero idle AO/silhouette post-passes** (`uses_post_pass() == false`). Inside `sync.rs`, `build_scene_packet` forwards `FLAG_NODE_COLOR`, `FLAG_POINT_CLOUD`, and `(pc.point_size as f32).clamp(0.25, 16.0)` into `InstanceRow.point_size_px`, while `Document` separates **`geom_revision`** (bumped when topology/vertices change) from **`revision`** (`bump_instance_revision()`, bumped on `Xform` drags or flag toggles): `refresh_packet_instances` updates `InstanceRow.model`, `world_translations_mm`, and `solid_min_z_mm` in `O(records)` (`< 0.1 ms` across `654`-element timber pavilion drags!) without re-tessellating a single `BRep`. Before any mutating command runs, `undo.rs`'s `snapshot_for_undo()` serializes `Session::pb_dumps()` plus the `records` and `layers` tables into a bounded `64`-entry ring buffer, guaranteeing lossless `undo()` and `redo()`.
 
 ![Session-backed EntityId index, 64-step protobuf undo/redo ring, and ScenePacket extraction](../screenshots/tutorials/explain-06-document.png)
 
@@ -50,6 +50,14 @@ pub use laika_viewer_doc as doc;
 
 ## Core code walkthrough
 
+### Flat unlit CAD defaults & zero idle AO post-passes (`crates/doc/src/display.rs:87:115`)
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/display.rs:87:115"
+```
+
+`DisplaySettings::default()` opens in `DisplayStyle::ShadedEdges` with `lighting: false`, `outlines: false`, `shadows: false`, `show_edges: true`, and `edl_strength: 0.25`: layer and `TreeNode` engineering colours (`#AD8D68` connectors, `#D4B288` timber) render at exact unshifted chromaticity on every orientation, and `uses_post_pass()` stays `false` until the user opts into `Arctic`, `Shadows`, or `Outlines`.
+
 ### Bounded 64-step protobuf `UndoStack` (`crates/doc/src/undo.rs:13:97`)
 
 ```rust
@@ -58,13 +66,21 @@ pub use laika_viewer_doc as doc;
 
 `snapshot_for_undo` caps `undo_stack` at `MAX_UNDO_STEPS = 64` (`AGENTS.md` bounded-memory rule) and clears `redo_stack` on new edits; `restore_entry` decodes `Session::pb_loads`, prunes any `SelectionState` IDs that no longer exist in the restored snapshot, and bumps `self.revision` + `self.geom_revision` so `SceneGpu` re-uploads automatically on the next frame.
 
-### `O(records)` multi-element `Xform` drag updates (`crates/doc/src/bounds.rs:185:208`)
+### `FLAG_POINT_CLOUD`, `FLAG_NODE_COLOR` & `O(records)` drag sync (`crates/doc/src/sync.rs:88:108`)
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/sync.rs:88:108"
+```
+
+During `build_scene_packet`, `sync.rs` tags inherited `TreeNode` sRGB tints with `FLAG_NODE_COLOR` and forwards `FLAG_POINT_CLOUD` alongside `(pc.point_size as f32).clamp(0.25, 16.0)` into `InstanceRow.point_size_px`.
+
+### Separating `geom_revision` from `revision` on `Xform` drags (`crates/doc/src/bounds.rs:185:208`)
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/bounds.rs:185:208"
 ```
 
-When moving non-clipping entities, `transform_entities` calls `bump_instance_revision()` (leaving `geom_revision` untouched) so `ViewportTarget::sync_packet` refreshes `InstanceRow` matrices in place without re-running `extract_geometry`.
+When moving non-clipping entities, `transform_entities` calls `bump_instance_revision()` (leaving `geom_revision` untouched) so `refresh_packet_instances` (`undo.rs:199:243`) updates `InstanceRow.model`, `world_translations_mm`, and `solid_min_z_mm` in `< 0.1 ms` during `654`-element drags without re-running `extract_geometry`.
 
 ## Build
 
@@ -80,9 +96,9 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ### Step 2 · `crates/doc/src/lib.rs`
 
-- **What you're building:** Crate root exporting `Document`, `EntityRecord`, `Layer`, `SelectionMode`, `SelectionState`, `DisplaySettings`, and `MAX_UNDO_STEPS`.
-- **Key invariant:** Splitting `document` (entity/layer mutations), `undo` (`pb_dumps` snapshots & `load_session`), and `sync` (`ScenePacket` & `AABB` assembly) keeps every module under `275` lines.
-- **Watch out for:** Re-export `SelectionMode` so `L5` engine commands and `L6` UI toolbars share the exact same `Object | Edge | Face` enum.
+- **What you're building:** Crate root declaring all **9 submodules** (`bounds`, `clip_doc`, `display`, `document`, `ext`, `layer`, `selection`, `sync`, and `undo`) and re-exporting `Document`, `EntityRecord`, `Layer`, `SelectionMode`, `SelectionState`, `ControlNet`, `DisplaySettings`, `ClipMode`, and `MAX_UNDO_STEPS`.
+- **Key invariant:** Splitting `document`, `bounds`, `clip_doc`, `ext`, `layer`, `selection`, `display`, `undo`, and `sync` by responsibility keeps **every module `<= 280` lines** (`document.rs` peaks at `271` lines).
+- **Watch out for:** Re-export `SelectionMode` (`Object | Edge | Face | Controls`) so `L5` engine commands and `L6` UI toolbars share one canonical selection-granularity enum.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/lib.rs"
@@ -100,9 +116,9 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ### Step 4 · `crates/doc/src/selection.rs`
 
-- **What you're building:** `SelectionMode` and `SelectionState` (`selected: Vec<EntityId>`, `hovered: Option<EntityId>`, `sub_id: Option<u32>`).
-- **Key invariant:** `toggle(id)` supports `Shift`-click multi-selection cleanly without duplicating `EntityId`s.
-- **Watch out for:** `primary()` returns the first selected entity (`selected.first().copied()`), used by single-target commands like `solid.cut_plane`.
+- **What you're building:** `SelectionMode` (`Object | Edge | Face | Controls`), `SubTarget`, `ControlNet` (`F10` control-polygon extraction & `move_control_point`), and `SelectionState` (`selected: Vec<EntityId>`, `hovered: Option<EntityId>`, `active_sub_id: Option<u32>`).
+- **Key invariant:** `toggle(id)` supports `Shift`-click multi-selection cleanly without duplicating `EntityId`s, while `escape()` steps out of `lasso_armed` / `Controls` / sub-object mode before clearing object selection.
+- **Watch out for:** `primary()` returns the active pivot entity (`selected.last().copied()`), aligning the 3D Gumball in `GizmoAlign::Object` mode to the most recently picked object.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/selection.rs"
@@ -110,8 +126,8 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ### Step 5 · `crates/doc/src/display.rs`
 
-- **What you're building:** `DisplaySettings` (`DisplayStyle`, `show_grid`, `opacity`, `section_plane`, `outline_px`, `ground_shadow`, and `layers_panel` default `false`).
-- **Key invariant:** `section_plane = Some([nx, ny, nz, d_mm])` keeps the half-space `nx*x + ny*y + nz*z + d_mm >= 0` in world millimetres (`[0, 0, -1, 595]` keeps `z <= 595 mm`).
+- **What you're building:** `DisplaySettings` (`style: DisplayStyle::ShadedEdges`, `lighting: false`, `outlines: false`, `shadows: false`, `edl_strength: 0.25`, `point_size: 1.0`, `show_grid: true`, `layers_panel: false`, and `<= 6` `clip_planes`), `SNAP_*` bitmasks, and `to_render_options`.
+- **Key invariant:** Opening in flat unlit `ShadedEdges` (`lighting: false`, `uses_post_pass() == false`) guarantees engineering layer/`TreeNode` colours (`#AD8D68` connectors, `#D4B288` timber) read identically on sunlit and back-turned faces with zero idle SSAO/outline GPU overhead, while `section_plane = Some([nx, ny, nz, d_mm])` keeps `nx*x + ny*y + nz*z + d_mm >= 0`.
 - **Watch out for:** Default `layers_panel` to `false` so the viewer opens in its minimal full-canvas state until `Layers` / `Layers On` is invoked.
 
 ```rust
@@ -130,8 +146,8 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ### Step 7 · `crates/doc/src/undo.rs`
 
-- **What you're building:** `MAX_UNDO_STEPS`, `UndoEntry`, `snapshot_for_undo`, `undo`, `redo`, `load_session` (collapsing raw GUID wrapper nodes so imported Wood assemblies appear cleanly as `quarter_0..3` and `oculus`), and `refresh_packet_instances`.
-- **Key invariant:** `refresh_packet_instances` updates `InstanceRow` matrices, `world_translations_mm`, and flags in `O(records)` whenever `geom_revision` is unchanged.
+- **What you're building:** `MAX_UNDO_STEPS`, `UndoEntry`, `snapshot_for_undo`, `undo`, `redo`, `load_session` (mapping nested `Session` `TreeNode` groups into hierarchical sublayers such as `quarter_0..3` and `oculus`), and `refresh_packet_instances`.
+- **Key invariant:** `refresh_packet_instances` updates `InstanceRow.model`, `world_translations_mm`, `solid_min_z_mm`, and selection/visibility flags in `O(records)` (`< 0.1 ms` across `654` timber elements) whenever `geom_revision` is unchanged.
 - **Watch out for:** Always prune deleted `EntityId`s from `self.selection.selected` inside `restore_entry`.
 
 ```rust
@@ -140,8 +156,8 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ### Step 8 · `crates/doc/src/sync.rs`
 
-- **What you're building:** `Document::build_scene_packet` (inheriting `TreeNode` ancestor sRGB colours via `FLAG_NODE_COLOR` without double-gamma so `#AD8D68` timber wedges render accurately, and respecting `!geo.is_visible()` on hidden Boolean cutters) plus a headless section-plane snapshot test (`target/tutorial-06-section.png`).
-- **Key invariant:** Hidden layers and hidden cutters (`!geo.is_visible()`) set `FLAG_HIDDEN` on `InstanceRow.flags` and skip `scene_bounds` / `OSnap` aggregation so `view.fit` frames only visible geometry.
+- **What you're building:** `Document::build_scene_packet` (inheriting `TreeNode` ancestor sRGB colours via `FLAG_NODE_COLOR` without double-gamma so `#AD8D68` connectors and `#D4B288` timber beams render accurately, forwarding `FLAG_POINT_CLOUD` + `pc.point_size` into `InstanceRow.point_size_px`, and respecting `!geo.is_visible()` on hidden Boolean cutters) plus empty-bounds and headless section-plane snapshot tests (`target/tutorial-06-section.png`).
+- **Key invariant:** Hidden layers, hidden cutters (`!geo.is_visible()`), and empty-drawn batches (`!DisplayBatch::default().local_bounds.is_valid()`) set `FLAG_HIDDEN` or skip bounds/OSnap aggregation so `view.fit` never pulls the camera toward `(0, 0, 0)` or invisible cutters.
 - **Watch out for:** Offset each object's `batch.indices` by `base_v = packet.vertices.len() as u32` when merging multiple `laika_rs` objects into one `ScenePacket`!
 
 ```rust
@@ -161,7 +177,7 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 ### Step 10 · `crates/doc/src/bounds.rs`
 
 - **What you're building:** `is_layer_visible`, `is_layer_locked`, `selection_or_scene_bounds`, `active_gizmo_with_packet` (`4 µs` Gumball placement from cached `ScenePacket.local_bounds`), `refresh_packet_flags`, and `transform_entities`.
-- **Key invariant:** Transforming a selected `ClippingPlane` `Plane` entity automatically triggers `sync_clipping_planes()` so dragging a clipping plane with the 3D Gumball updates solid section caps live!
+- **Key invariant:** Transforming a selected `"Clipping Plane"` `Plane` entity automatically triggers `sync_clipping_planes()` and `bump_revision()` so dragging a clipping plane with the 3D Gumball updates solid section caps live, while non-clipping drags call `bump_instance_revision()`!
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/bounds.rs"
@@ -169,7 +185,7 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ### Step 11 · `crates/doc/src/clip_doc.rs`
 
-- **What you're building:** `ClipMode` (`XY | YZ | ZX | Normal | ThreePoint`), `build_clipping_plane`, and `Document::sync_clipping_planes` gathering up to `6` visible `"ClippingPlane*"` `Plane` entities into `DisplaySettings.clip_planes`.
+- **What you're building:** `ClipMode` (`Normal | ThreePoint | Xy | Yz | Zx`), `clip_plane_from_mode`, `world_clip_equation`, and `Document::sync_clipping_planes` gathering up to `6` visible `"Clipping Plane"` `Plane` entities into `DisplaySettings.clip_planes`.
 - **Key invariant:** Storing clipping planes as first-class `laika_rs::Plane` entities in `Session` gives them selection, Gumball transforms, layer visibility, undo/redo, and `.laika` serialization for free.
 
 ```rust
@@ -178,7 +194,7 @@ When moving non-clipping entities, `transform_entities` calls `bump_instance_rev
 
 ## Run and observe
 
-Lint, verify `wasm32`, and run the `laika-viewer-doc` tests—which verify lossless protobuf undo/redo AND render a **section-clipped multi-layer `BRep` + `NurbsSurface` PNG**:
+Lint, verify `wasm32`, and run all `4` `laika-viewer-doc` unit tests (plus the `lib.rs` doctest)—verifying lossless protobuf undo/redo, non-destructive parent-layer lamp inheritance, empty-batch bounds safety, AND a **section-clipped multi-layer `BRep` + `NurbsSurface` PNG**:
 
 ```sh
 cargo clippy -p laika-viewer-doc --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -187,17 +203,24 @@ cargo check -p laika-viewer-doc --target wasm32-unknown-unknown
 ls -lh target/tutorial-06-section.png
 ```
 
-Open `target/tutorial-06-section.png` to observe `BRep::create_block_with_hole` (`Solids` warm timber layer) and `Primitives::wave_surface` (`Shells` steel-blue layer) sliced cleanly at `Z = 165 mm` with terracotta interior cut faces!
+All `4` unit tests (`undo_and_redo_restore_exact_document_records_and_geometry`, `parent_lamp_hides_descendants_without_overwriting_child_lamp_state`, `object_drawn_empty_adds_no_bounds`, and `section_plane_clips_multi_layer_brep_and_nurbs_document_to_png`) pass; open `target/tutorial-06-section.png` to observe `BRep::create_block_with_hole` (`Solids` warm timber layer) and `Primitives::wave_surface` (`Shells` steel-blue layer) sliced cleanly at `Z = 165 mm` with terracotta interior cut faces!
 
 ## Predict and try
 
-Predict what `doc.transform_entities(&[id], &Xform::translation(100.0, 0.0, 0.0))` returns when `id` sits on a child layer whose *parent* layer has `locked = true`:
+Before running the layer-hierarchy and undo tests below, predict two outcomes:
+
+1. **Inherited lock & lamp semantics:** What does `doc.transform_entities(&[id], &Xform::translation(100.0, 0.0, 0.0))` return when `id` sits on an unlocked child layer whose *parent* layer has `locked = true`, and does toggling `parent.visible = false` overwrite `child.visible`?
+2. **`geom_revision` vs `revision` during drags:** When `transform_entities` moves `654` unlocked timber elements (none named `"Clipping Plane"`), which of `(doc.revision, doc.geom_revision)` increments?
+
+Verify with:
 
 ```sh
-cargo xtest -p laika-viewer-doc -- undo_and_redo --nocapture
+cargo xtest -p laika-viewer-doc -- parent_lamp_hides_descendants_without_overwriting_child_lamp_state --nocapture
+cargo xtest -p laika-viewer-doc -- undo_and_redo_restore_exact_document_records_and_geometry --nocapture
 ```
 
-Because `is_layer_locked` walks up `layer.parent` (`32`-hop cap), locking a parent layer locks every child layer beneath it—`transform_entities` returns `0` moved objects and leaves `doc.revision` untouched. Try setting `doc.display.section_plane = Some([1.0, 0.0, 0.0, 0.0])` (vertical `X >= 0` cut!) in `sync.rs` and re-running `cargo xtest -p laika-viewer-doc` to see a vertical architectural cross-section in `target/tutorial-06-section.png`!
+- **Parent lock & lamp:** `is_layer_locked` walks up `layer.parent` (`32`-hop cap), so locking a parent locks every descendant—`transform_entities` returns `0` moved objects and leaves both `revision` and `geom_revision` untouched. Similarly, `parent.visible = false` makes `doc.is_layer_visible(child)` return `false` while keeping `doc.layer(child).unwrap().visible == true`.
+- **Fast `O(records)` drag path:** Moving non-clipping entities calls `bump_instance_revision()`, incrementing *only* `doc.revision` so `refresh_packet_instances` updates `InstanceRow.model` and `world_translations_mm` in `< 0.1 ms` with zero `BRep` re-tessellation! Try setting `doc.display.section_plane = Some([1.0, 0.0, 0.0, 0.0])` (vertical `X >= 0` cut) in `sync.rs:235` and re-running `cargo xtest -p laika-viewer-doc -- section_plane_clips` to inspect a vertical architectural cross-section in `target/tutorial-06-section.png`.
 
 ## Question and answer
 
@@ -210,4 +233,4 @@ Because `is_layer_locked` walks up `layer.parent` (`32`-hop cap), locking a pare
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-doc -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-doc` (`2/2` passed + `target/tutorial-06-section.png` verified), `cargo check -p laika-viewer-doc --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 06`).
+Verified via `cargo clippy -p laika-viewer-doc -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-doc` (`4/4` unit tests + `1/1` doctest passed + `target/tutorial-06-section.png` verified), `cargo check -p laika-viewer-doc --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 06`).

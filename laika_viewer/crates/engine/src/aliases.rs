@@ -39,6 +39,9 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("View Outline Off", "view.outline", "false"),
     ("View Outline", "view.outline", ""),
     ("View Lighting", "view.lighting", ""),
+    ("Lighting", "view.lighting", ""),
+    ("View EDL", "view.edl", ""),
+    ("EDL", "view.edl", ""),
     ("View Backfaces", "view.backfaces", ""),
     ("View Point Size", "view.point_size", ""),
     ("View Names On", "view.names", "true"),
@@ -251,29 +254,26 @@ pub fn resolve_command_head(trimmed: &str) -> (&str, String) {
     if first.contains('.') {
         return (first, trimmed[first.len()..].trim().to_owned());
     }
-    let best = PHRASE_ALIASES
+    let Some((_, nw, id, pfx)) = PHRASE_ALIASES
         .iter()
         .filter_map(|&(p, id, pfx)| spells(p, &words).map(|(nw, nc)| (nc, nw, id, pfx)))
-        .max_by_key(|&(nc, nw, _, _)| (nc, nw));
-    let Some((_, nw, id, pfx)) = best else {
+        .max_by_key(|&(nc, nw, _, _)| (nc, nw))
+    else {
         return (first, trimmed[first.len()..].trim().to_owned());
     };
     let tail = slice_after_n_words(trimmed, nw);
     let rest = match (pfx.is_empty(), tail.is_empty()) {
         (true, _) => tail.to_owned(),
-        (false, true) => pfx.to_owned(),
-        (false, false) => format!("{pfx} {tail}"),
+        (_, true) => pfx.to_owned(),
+        _ => format!("{pfx} {tail}"),
     };
     (id, rest)
 }
 
 fn slice_after_n_words(s: &str, n: usize) -> &str {
-    let mut rest = s.trim_start();
-    for _ in 0..n {
-        let Some(idx) = rest.find(char::is_whitespace) else {
-            return "";
-        };
-        rest = rest[idx..].trim_start();
-    }
-    rest.trim()
+    (0..n)
+        .try_fold(s.trim_start(), |r, _| {
+            r.find(char::is_whitespace).map(|i| r[i..].trim_start())
+        })
+        .map_or("", str::trim)
 }

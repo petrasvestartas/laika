@@ -14,7 +14,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_six_studio_wgsl_shaders_parse_cleanly_under_naga() {
+    fn all_seven_studio_wgsl_shaders_parse_cleanly_under_naga() {
         for (name, src) in [
             ("mesh.wgsl", MESH_WGSL),
             ("ribbon.wgsl", RIBBON_WGSL),

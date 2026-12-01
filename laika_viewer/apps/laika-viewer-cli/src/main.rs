@@ -59,7 +59,7 @@ mod cli {
                 Ok(())
             }
             Some("render-pb") => crate::render_pb::run_render_pb(&args[1..]),
-            Some("verify-stages") => crate::verify::verify_all_twelve_stages(),
+            Some("verify-stages") => crate::verify::verify_all_thirteen_stages(),
             Some("-h" | "--help" | "help") | None => {
                 println!(
                     "Usage:\n  \
@@ -101,7 +101,11 @@ mod cli {
                 }
                 "--export-obj" => {
                     i += 1;
-                    obj_path = Some(args.get(i).ok_or("missing path after --export-obj")?.clone());
+                    obj_path = Some(
+                        args.get(i)
+                            .ok_or("missing path after --export-obj")?
+                            .clone(),
+                    );
                 }
                 "--render" => {
                     i += 1;
@@ -141,7 +145,10 @@ mod cli {
 
         for line in &cmds {
             let out = run_command_line(&mut doc, line).map_err(|e| e.to_string())?;
-            println!("{}", serde_json::to_string(&out).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&out).map_err(|e| e.to_string())?
+            );
         }
 
         if let Some(p) = save_path {
@@ -219,7 +226,10 @@ mod cli {
             .iter()
             .map(|c| json!({ "id": c.id, "label": c.label, "summary": c.summary, "schema": c.json_schema() }))
             .collect();
-        println!("{}", serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?
+        );
         Ok(())
     }
 }

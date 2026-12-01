@@ -166,6 +166,14 @@ pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
                 {
                     let url = resolve_item_url(base, f);
                     payloads.insert(f.to_owned(), fetch_bytes(&url).await?);
+                    if let Some((hier, oct)) = laika_viewer_io::potree2_sibling_paths(f) {
+                        for sib in [hier, oct] {
+                            if !payloads.contains_key(&sib) {
+                                let sib_url = resolve_item_url(base, &sib);
+                                payloads.insert(sib, fetch_bytes(&sib_url).await?);
+                            }
+                        }
+                    }
                 }
             }
         }

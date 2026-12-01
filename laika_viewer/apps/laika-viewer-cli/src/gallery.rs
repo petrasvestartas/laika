@@ -1,6 +1,6 @@
-//! Pure-Rust generator for all 12 real `wgpu` tutorial viewport screenshots (`t01..t12.png`)
-//! and all 12 Wood-style 3-panel technical diagrams (`explain-01..12.png`), using authentic
-//! `laika_rs` BRep, trimmed hole, plane-cut, rational NURBS curve/surface, and `Element` geometry.
+//! Pure-Rust generator for all 13 real `wgpu` tutorial viewport screenshots (`t01..t13.png`)
+//! and all 13 Wood-style 3-panel technical diagrams (`explain-01..13.png`), using authentic
+//! `laika_rs` BRep, trimmed hole, plane-cut, rational NURBS, Potree/LOD `PointCloud`, and Stage geometry.
 
 use crate::scenes::{
     build_mcp_timber_portal_scene, build_two_bay_colonnade_scene, load_diagram_font,
@@ -12,8 +12,8 @@ use laika_viewer_engine::{run_by_id, run_command_line};
 use laika_viewer_geometry::{Gizmo, GizmoAxis, GizmoHandle};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 use laika_viewer_render::{
-    DisplayStyle, GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_with_options,
-    render_technical_sheet_png,
+    DisplayStyle, GizmoDrawState, RenderDevice, compose_stage_split_png, encode_rgba_png,
+    render_scene_with_options, render_technical_sheet_png,
 };
 use serde_json::json;
 use std::path::Path;
@@ -35,7 +35,16 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
     }
 
     for stage in 1..=13_u8 {
-        let (doc, gizmo) = build_stage_scene(stage)?;
+        let (mut doc, gizmo) = build_stage_scene(stage)?;
+        let (w_px, h_px) = if stage == 13 {
+            (640, 720)
+        } else {
+            (1_280, 720)
+        };
+        if stage == 13 {
+            let b = doc.selection_or_scene_bounds();
+            let _ = doc.camera.fit_bounds(&b, 640.0 / 720.0);
+        }
         let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
         let opts = doc.display.to_render_options();
         let rgba = render_scene_with_options(
@@ -43,14 +52,18 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
             &pkt,
             &doc.camera,
             &doc.cplane,
-            1_280,
-            720,
+            w_px,
+            h_px,
             doc.theme.viewport_bg,
             &opts,
             gizmo.as_ref(),
         )
         .map_err(|e| e.to_string())?;
-        let png = encode_rgba_png(1_280, 720, &rgba).map_err(|e| e.to_string())?;
+        let png = if stage == 13 {
+            compose_stage_split_png(&rgba, &tokens, &font_bytes).map_err(|e| e.to_string())?
+        } else {
+            encode_rgba_png(w_px, h_px, &rgba).map_err(|e| e.to_string())?
+        };
         let file = out_dir.join(format!("t{stage:02}.png"));
         std::fs::write(&file, png).map_err(|e| e.to_string())?;
         written.push(file.display().to_string());
@@ -134,22 +147,35 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             doc.display.section_plane = Some([0.0, 0.0, -1.0, 595.0]);
         }
         7 => {
-            let mut cloud = PointCloud::default();
-            for ix in -14..=14 {
-                for iy in -14..=14 {
-                    let (x, y) = (f64::from(ix) * 34.0, f64::from(iy) * 34.0);
-                    let r = (x * x + y * y).sqrt() / 240.0;
-                    cloud.add_point(&Point::new(x, y, 290.0 + 95.0 * r.cos()));
+            let (mut coords, mut colors) = (Vec::new(), Vec::new());
+            for ix in -64..=64 {
+                for iy in -64..=64 {
+                    let (x, y) = (f64::from(ix) * 7.5, f64::from(iy) * 7.5);
+                    let r2 = x * x + y * y;
+                    if !(68.0 * 68.0..=480.0 * 480.0).contains(&r2) {
+                        continue;
+                    }
+                    let rad = r2.sqrt();
+                    let rib = (y.atan2(x) * 6.0).cos() * 22.0;
+                    let z = 110.0 + 220.0 * (1.0 - r2 / (480.0 * 480.0)).max(0.0).sqrt() + rib;
+                    coords.extend_from_slice(&[x, y, z]);
+                    let t = ((z - 100.0) / 250.0).clamp(0.0, 1.0);
+                    colors.extend_from_slice(&[
+                        (182.0 + 48.0 * t) as i32,
+                        (148.0 + 42.0 * (1.0 - (rad / 480.0))) as i32,
+                        (112.0 + 76.0 * (1.0 - t)) as i32,
+                        255,
+                    ]);
                 }
             }
-            let surf_layer = doc.create_layer("Scan", Rgba8::rgb(64, 132, 168), None);
+            let mut cloud = PointCloud::from_coords(coords, colors, Vec::new());
+            cloud.point_size = 3.6;
+            cloud.build_lod(24.0, 2_048);
             let solid_layer = doc.create_layer("Monument", Rgba8::rgb(212, 180, 140), None);
-            doc.active_layer = surf_layer;
-            doc.add_point_cloud(cloud, "ScanDome")
-                .map_err(|e| e.to_string())?;
             doc.active_layer = solid_layer;
-            exec(&mut doc, "solid.block_with_hole 0,0,0 320 320 64 90")?;
-            exec(&mut doc, "solid.cone 0,0,64 85 190")?;
+            doc.add_point_cloud(cloud, "PotreeRibbedDome")
+                .map_err(|e| e.to_string())?;
+            exec(&mut doc, "solid.block_with_hole 0,0,0 360 360 64 120")?;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }
@@ -240,7 +266,8 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
                 doc.active_layer = net;
             }
             doc.selection.clear();
-            exec(&mut doc, "arctic")?;
+            doc.display.show_grid = false;
+            doc.camera.orthographic = true;
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }
     }

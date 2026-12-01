@@ -120,11 +120,12 @@ impl ControlNet {
         })
     }
 
-    fn push_curve(&mut self, curve: &laika_rs::NurbsCurve, ci: u32, xf: &Xform) {
+    fn push_curve(&mut self, curve_geo: &laika_rs::NurbsCurve, curve: u32, xf: &Xform) {
         let mut prev = None;
-        for pi in 0..curve.cv_count() {
-            let cid = ControlId::CurvePoint { curve: ci, point: pi as u32 };
-            let cur = curve.get_cv(pi).and_then(|pt| self.push(cid, pt, xf));
+        for pi in 0..curve_geo.cv_count() {
+            let point = pi as u32;
+            let cid = ControlId::CurvePoint { curve, point };
+            let cur = curve_geo.get_cv(pi).and_then(|pt| self.push(cid, pt, xf));
             if let (Some(a), Some(b)) = (prev, cur) {
                 self.links.push([a, b]);
             }
@@ -132,19 +133,19 @@ impl ControlNet {
         }
     }
 
-    fn push_surface(&mut self, srf: &laika_rs::NurbsSurface, si: u32, xf: &Xform) {
+    fn push_surface(&mut self, srf: &laika_rs::NurbsSurface, surface: u32, xf: &Xform) {
         let (nu, nv) = (srf.cv_count(0), srf.cv_count(1));
         let mut col_prev = vec![None; nv];
-        for u in 0..nu {
+        for ui in 0..nu {
             let mut row_prev = None;
-            for (v, above) in col_prev.iter_mut().enumerate() {
-                let cid = ControlId::SurfaceUv { surface: si, u: u as u32, v: v as u32 };
-                let cur = srf.get_cv(u, v).and_then(|pt| self.push(cid, pt, xf));
-                if let (Some(a), Some(b)) = (*above, cur) {
-                    self.links.push([a, b]);
-                }
-                if let (Some(a), Some(b)) = (row_prev, cur) {
-                    self.links.push([a, b]);
+            for (vi, above) in col_prev.iter_mut().enumerate() {
+                let (u, v) = (ui as u32, vi as u32);
+                let cid = ControlId::SurfaceUv { surface, u, v };
+                let cur = srf.get_cv(ui, vi).and_then(|pt| self.push(cid, pt, xf));
+                for adj in [*above, row_prev].into_iter().flatten() {
+                    if let Some(b) = cur {
+                        self.links.push([adj, b]);
+                    }
                 }
                 (*above, row_prev) = (cur, cur);
             }
@@ -204,16 +205,26 @@ impl Document {
 
     /// Move one control vertex of `id` to `w_mm` in unlocked layers.
     pub fn move_control_point(&mut self, id: EntityId, ctrl: ControlId, w_mm: [f64; 3]) -> bool {
-        let Some(rec) = self.record(id).filter(|r| !self.is_layer_locked(r.layer)).cloned() else {
+        let Some(r) = self.record(id).filter(|r| !self.is_layer_locked(r.layer)) else {
             return false;
         };
-        let wx = self.session.world_xforms();
-        let inv = wx.get(&rec.guid).and_then(Xform::inverse).unwrap_or_else(Xform::identity);
+        let guid = r.guid.clone();
+        let inv = self
+            .session
+            .world_xforms()
+            .get(&guid)
+            .and_then(Xform::inverse)
+            .unwrap_or_else(Xform::identity);
         let lp = Point::new(w_mm[0], w_mm[1], w_mm[2]).transformed(&inv);
-        let Some(new_geo) = self.session.get_object(&rec.guid).cloned().and_then(|g| edit_cv(g, ctrl, lp)) else {
+        let Some(g) = self
+            .session
+            .get_object(&guid)
+            .cloned()
+            .and_then(|g| edit_cv(g, ctrl, lp))
+        else {
             return false;
         };
-        self.session.replace(&rec.guid, new_geo) && {
+        self.session.replace(&guid, g) && {
             self.bump_revision();
             true
         }
@@ -228,10 +239,18 @@ fn edit_cv(geo: Geometry, ctrl: ControlId, lp: Point) -> Option<Geometry> {
             Some(Geometry::Point(Rc::new(p)))
         }
         (Geometry::Line(ln), ControlId::Vertex(idx)) if idx <= 1 => {
-            let (a, b) = if idx == 0 { (lp, ln.end()) } else { (ln.start(), lp) };
+            let (a, b) = if idx == 0 {
+                (lp, ln.end())
+            } else {
+                (ln.start(), lp)
+            };
             let mut n = Line::from_points(&a, &b);
-            n.name.clone_from(&ln.name);
-            (n.width, n.linecolor, n.arrowhead) = (ln.width, ln.linecolor.clone(), ln.arrowhead);
+            (n.name, n.width, n.linecolor, n.arrowhead) = (
+                ln.name.clone(),
+                ln.width,
+                ln.linecolor.clone(),
+                ln.arrowhead,
+            );
             Some(Geometry::Line(Rc::new(n)))
         }
         (Geometry::Polyline(pl), ControlId::Vertex(idx)) => {
@@ -241,11 +260,13 @@ fn edit_cv(geo: Geometry, ctrl: ControlId, lp: Point) -> Option<Geometry> {
         }
         (Geometry::NurbsCurve(c), ControlId::CurvePoint { curve: 0, point }) => {
             let mut n = (*c).clone();
-            n.set_cv(point as usize, &lp).then(|| Geometry::NurbsCurve(Rc::new(n)))
+            n.set_cv(point as usize, &lp)
+                .then(|| Geometry::NurbsCurve(Rc::new(n)))
         }
         (Geometry::NurbsSurface(s), ControlId::SurfaceUv { surface: 0, u, v }) => {
             let mut n = (*s).clone();
-            n.set_cv(u as usize, v as usize, &lp).then(|| Geometry::NurbsSurface(Rc::new(n)))
+            n.set_cv(u as usize, v as usize, &lp)
+                .then(|| Geometry::NurbsSurface(Rc::new(n)))
         }
         (Geometry::Mesh(m), ControlId::Vertex(k)) => {
             let mut n = (*m).clone();

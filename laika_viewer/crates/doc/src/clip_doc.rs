@@ -68,7 +68,9 @@ pub fn clip_plane_from_mode(
         ClipMode::Normal => {
             let n = [pts[1][0] - o[0], pts[1][1] - o[1], pts[1][2] - o[2]];
             if vec_len(n) <= 1.0e-9 {
-                return Err(Error::invalid("normal target must differ from plane origin"));
+                return Err(Error::invalid(
+                    "normal target must differ from plane origin",
+                ));
             }
             let f = Plane::from_point_normal(
                 Point::new(o[0], o[1], o[2]),

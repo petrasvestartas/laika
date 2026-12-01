@@ -129,7 +129,6 @@ mod web_app {
         if !opened && stage_q.is_none() {
             let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
         }
-        let _ = run_by_id(&mut doc, "view.arctic", &json!({ "enabled": true }));
         let chrome = apply_url_params(&mut doc, &search);
         if opened {
             let bounds = doc.selection_or_scene_bounds();

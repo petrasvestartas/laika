@@ -1,4 +1,4 @@
-//! Appearance & shading-mode engine commands (`view.{outline,lighting,backfaces,edges,point_size}`,
+//! Appearance & shading-mode engine commands (`view.{outline,lighting,backfaces,edges,point_size,edl}`,
 //! per-object `edit.{color,alpha}` overrides, and hex/RGB/named colour parser).
 
 use crate::commands_clip::out;
@@ -13,6 +13,11 @@ pub const P_POINT_SIZE: &[ParamSpec] = &[ParamSpec::req(
     "f64",
     "Global point & PointCloud radius multiplier in [0.25, 16.0]",
 )];
+pub const P_EDL: &[ParamSpec] = &[ParamSpec::opt(
+    "strength",
+    "string",
+    "Eye-Dome Lighting strength in [0.0, 4.0], `on`, or `off` (omit to toggle)",
+)];
 pub const P_COLOR: &[ParamSpec] = &[
     ParamSpec::req("color", "string", "#RRGGBB | r,g,b | named colour | reset"),
     ParamSpec::opt("edge", "bool", "true = override edge stroke colour"),
@@ -23,78 +28,60 @@ pub const P_ALPHA: &[ParamSpec] = &[ParamSpec::req(
     "Per-object opacity in [0.0, 1.0] or `reset`",
 )];
 
-pub fn cmd_view_outline(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let currently_on = doc.display.to_render_options().outlines;
-    let on = args
-        .get("enabled")
+fn enabled_or(args: &Value, fallback: bool) -> bool {
+    args.get("enabled")
         .and_then(Value::as_bool)
-        .unwrap_or(!currently_on);
+        .unwrap_or(fallback)
+}
+
+pub fn cmd_view_outline(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let on = enabled_or(args, !doc.display.to_render_options().outlines);
     doc.display.outlines = on;
     if !on {
         doc.display.outline_px = 0.0;
     } else if doc.display.outline_px <= 0.0 {
         doc.display.outline_px = 0.5;
     }
-    out(
-        "view.outline",
-        if on { "Outline On" } else { "Outline Off" },
-        Vec::new(),
-        json!({ "outlines": on }),
-    )
+    let msg = if on { "Outline On" } else { "Outline Off" };
+    out("view.outline", msg, Vec::new(), json!({ "outlines": on }))
 }
 
 pub fn cmd_view_lighting(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(!doc.display.lighting);
+    let on = enabled_or(args, !doc.display.lighting);
     doc.display.lighting = on;
-    out(
-        "view.lighting",
-        if on {
-            "View Lighting On"
-        } else {
-            "View Lighting Off"
-        },
-        Vec::new(),
-        json!({ "lighting": on }),
-    )
+    let msg = if on {
+        "View Lighting On"
+    } else {
+        "View Lighting Off"
+    };
+    out("view.lighting", msg, Vec::new(), json!({ "lighting": on }))
 }
 
 pub fn cmd_view_backfaces(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(!doc.display.backfaces);
+    let on = enabled_or(args, !doc.display.backfaces);
     doc.display.backfaces = on;
+    let msg = if on {
+        "View Backfaces On"
+    } else {
+        "View Backfaces Off"
+    };
     out(
         "view.backfaces",
-        if on {
-            "View Backfaces On"
-        } else {
-            "View Backfaces Off"
-        },
+        msg,
         Vec::new(),
         json!({ "backfaces": on }),
     )
 }
 
 pub fn cmd_view_edges(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(!doc.display.show_edges);
+    let on = enabled_or(args, !doc.display.show_edges);
     doc.display.show_edges = on;
-    out(
-        "view.edges",
-        if on {
-            "Surface Edges Shown"
-        } else {
-            "Surface Edges Hidden"
-        },
-        Vec::new(),
-        json!({ "show_edges": on }),
-    )
+    let msg = if on {
+        "Surface Edges Shown"
+    } else {
+        "Surface Edges Hidden"
+    };
+    out("view.edges", msg, Vec::new(), json!({ "show_edges": on }))
 }
 
 pub fn cmd_view_point_size(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -112,6 +99,39 @@ pub fn cmd_view_point_size(doc: &mut Document, args: &Value) -> Result<CommandOu
         format!("Point size scale: {:.2}x", doc.display.point_size),
         Vec::new(),
         json!({ "point_size": doc.display.point_size }),
+    )
+}
+
+pub fn cmd_view_edl(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let next = match args.get("strength") {
+        None | Some(Value::Null) => f32::from(doc.display.edl_strength <= 0.0) * 0.25,
+        Some(Value::Bool(b)) => f32::from(*b) * 0.25,
+        Some(v) => {
+            let raw = match v {
+                Value::Number(n) => n
+                    .as_f64()
+                    .ok_or_else(|| Error::invalid("`strength` must be in [0.0, 4.0]"))?,
+                Value::String(s) if s.trim().eq_ignore_ascii_case("off") => 0.0,
+                Value::String(s) if s.trim().eq_ignore_ascii_case("on") => 0.25,
+                Value::String(s) => s
+                    .trim()
+                    .parse::<f64>()
+                    .map_err(|_| Error::invalid("`strength` must be 0..4, `on`, or `off`"))?,
+                _ => return Err(Error::invalid("`strength` must be in [0.0, 4.0]")),
+            };
+            ensure_finite(raw, "strength")?;
+            if !(0.0..=4.0).contains(&raw) {
+                return Err(Error::out_of_bounds("`strength` must be in [0.0, 4.0]"));
+            }
+            raw as f32
+        }
+    };
+    doc.display.edl_strength = next;
+    out(
+        "view.edl",
+        format!("PointCloud EDL: {:.2}", doc.display.edl_strength),
+        Vec::new(),
+        json!({ "edl_strength": doc.display.edl_strength }),
     )
 }
 

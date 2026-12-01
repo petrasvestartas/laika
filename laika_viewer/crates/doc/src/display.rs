@@ -27,7 +27,7 @@ const fn default_one() -> f32 {
     1.0
 }
 const fn default_edl() -> f32 {
-    0.35
+    0.25
 }
 
 /// Alignment mode and optional relocated pivot for the 3D Gumball manipulator.
@@ -62,7 +62,7 @@ pub struct DisplaySettings {
     pub snap_mask: u8,
     #[serde(default)]
     pub outlines: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub lighting: bool,
     #[serde(default)]
     pub backfaces: bool,
@@ -100,7 +100,7 @@ impl Default for DisplaySettings {
             element_interactions: true,
             snap_mask: SNAP_ALL,
             outlines: false,
-            lighting: true,
+            lighting: false,
             backfaces: false,
             show_edges: true,
             point_size: 1.0,

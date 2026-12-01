@@ -116,11 +116,7 @@ fn open_or_import(doc: &mut Document, args: &Value, is_open: bool) -> Result<Com
                 doc.records.iter().map(|r| r.id).collect(),
             )
         } else {
-            import_into_document_bytes(
-                doc,
-                p,
-                &std::fs::read(p).map_err(|e| Error::io(e.to_string()))?,
-            )?
+            laika_viewer_io::import_into_document_path(doc, path)?
         };
         let data = json!({ "path": p, "objects": doc.records.len() });
         return ok_ids(id, msg, ids, data);
@@ -146,11 +142,10 @@ pub fn cmd_view_screenshot(doc: &mut Document, args: &Value) -> Result<CommandOu
     );
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(p) = path_opt {
-        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8_ao};
+        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_with_options};
         let rd = RenderDevice::open_headless()?;
         let (pkt, _, _) = doc.build_scene_packet()?;
-        let d = &doc.display;
-        let rgba = render_scene_rgba8_ao(
+        let rgba = render_scene_with_options(
             &rd,
             &pkt,
             &doc.camera,
@@ -158,12 +153,8 @@ pub fn cmd_view_screenshot(doc: &mut Document, args: &Value) -> Result<CommandOu
             w,
             h,
             doc.theme.viewport_bg,
-            d.style,
-            d.opacity,
-            d.section_plane,
+            &doc.display.to_render_options(),
             None,
-            d.show_grid,
-            d.uses_ao(),
         )?;
         let png = encode_rgba_png(w, h, &rgba)?;
         write_with_dirs(p, &png)?;

@@ -1,4 +1,4 @@
-//! Multi-element architectural assemblies for Tutorials 10 & 12 (`build_mcp_timber_portal_scene`,
+//! Multi-element architectural assemblies for Tutorials 10 & 13 (`build_mcp_timber_portal_scene`,
 //! `build_two_bay_colonnade_scene`) and graceful TrueType font discovery (`load_diagram_font`).
 
 use laika_rs::element::ElementFeature;
