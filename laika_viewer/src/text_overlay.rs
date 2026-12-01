@@ -33,7 +33,10 @@ impl CadTextPainter {
     }
 
     pub fn paint(&mut self, painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
-        let has_any = doc.display.view_names || doc.records.iter().any(|r| r.text.is_some());
+        let single_sel = (doc.selection.selected.len() == 1).then(|| doc.selection.selected[0]);
+        let has_any = doc.display.view_names
+            || single_sel.is_some()
+            || doc.records.iter().any(|r| r.text.is_some());
         if !has_any {
             return;
         }
@@ -47,6 +50,14 @@ impl CadTextPainter {
 
         for rec in &doc.records {
             if !rec.visible || !doc.is_layer_visible(rec.layer) {
+                continue;
+            }
+            if single_sel == Some(rec.id) && rec.text.is_none() && !doc.display.view_names {
+                if let Some(anc) = entity_label_anchor_mm(doc, rec.id)
+                    && let Some(pt) = project_mm_to_rect(doc, rect, anc)
+                {
+                    paint_nameplate_pill(&clipped, pt, &rec.name);
+                }
                 continue;
             }
             let raw = rec
@@ -109,4 +120,19 @@ impl CadTextPainter {
             }
         }
     }
+}
+
+fn paint_nameplate_pill(painter: &egui::Painter, at: egui::Pos2, name: &str) {
+    let label = name.trim();
+    if label.is_empty() {
+        return;
+    }
+    let font = egui::FontId::proportional(13.0);
+    let galley = painter.layout_no_wrap(label.to_owned(), font, egui::Color32::WHITE);
+    let sz = galley.size();
+    let pad = egui::vec2(10.0, 4.0);
+    let rect = egui::Rect::from_center_size(at, sz + pad * 2.0);
+    let bg = egui::Color32::from_rgba_unmultiplied(12, 12, 12, 232);
+    painter.rect_filled(rect, 11.0, bg);
+    painter.galley(rect.min + pad, galley, egui::Color32::WHITE);
 }

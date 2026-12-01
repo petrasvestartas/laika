@@ -66,16 +66,7 @@ fn vs_main(v: GizmoVertexIn) -> MeshVarying {
 
 @fragment
 fn fs_main(in: MeshVarying) -> @location(0) vec4<f32> {
-    let n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(in.world_nrm), length(in.world_nrm) > 1.0e-5);
-    let to_eye = frame.eye_rel.xyz - in.world_rel;
-    let v = select(vec3<f32>(0.0, 0.0, 1.0), normalize(to_eye), length(to_eye) > 1.0e-4);
-    let key = normalize(v * 0.72 + frame.light_dir.xyz * 0.42 + vec3<f32>(0.0, 0.0, 0.22));
-    let wrap = clamp(0.5 + 0.5 * abs(dot(n, key)), 0.0, 1.0);
-    let rim = abs(dot(n, v));
-    let shade = 0.80 + 0.16 * wrap + 0.07 * rim;
-    let spec = pow(max(abs(dot(n, normalize(v + key))), 0.0), 28.0) * 0.09;
-    let rgb = clamp(in.base_rgb * shade + vec3<f32>(spec), vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(rgb, 1.0);
+    return vec4<f32>(in.base_rgb, 1.0);
 }
 
 struct CompositeOut {
@@ -98,5 +89,6 @@ fn vs_composite(@builtin(vertex_index) idx: u32) -> CompositeOut {
 
 @fragment
 fn fs_composite(in: CompositeOut) -> @location(0) vec4<f32> {
-    return textureSample(tile_tex, tile_smp, in.uv);
+    let pixel = textureSample(tile_tex, tile_smp, in.uv);
+    return vec4<f32>(pixel.rgb / max(pixel.a, 0.00001), pixel.a);
 }

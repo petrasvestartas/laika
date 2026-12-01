@@ -216,12 +216,12 @@ pub(crate) fn compute_gizmo_placement(
     if rw <= 0.0 || rh <= 0.0 {
         return None;
     }
-    let (wi, hi) = (rw as u32, rh as u32);
+    let (wi, hi) = ((rw * 2.0).ceil() as u32, (rh * 2.0).ceil() as u32);
     let tile = [
         wi.div_ceil(64).clamp(1, 16) * 64,
         hi.div_ceil(64).clamp(1, 16) * 64,
     ];
-    let vp = [wi.min(tile[0]).max(1), hi.min(tile[1]).max(1)];
+    let vp = tile;
     let active = gs.active_handle.map_or(-1.0_f32, |h| h.shader_id() as f32);
     let ax = gs.gizmo.axes;
     let ubo = GizmoUniform {

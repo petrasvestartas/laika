@@ -5,11 +5,11 @@ use crate::projection::{cross3, dot3};
 use laika_rs::{Point, Xform};
 use serde::{Deserialize, Serialize};
 
-pub const ARM: f64 = 90.0;
-pub const HUB: f64 = 7.0;
-pub const BALL_AT: f64 = 56.0;
+pub const ARM: f64 = 96.0;
+pub const HUB: f64 = 6.0;
+pub const BALL_AT: f64 = 48.0;
 pub const PLANE_MIN: f64 = 22.0;
-pub const PLANE_MAX: f64 = 38.0;
+pub const PLANE_MAX: f64 = 34.0;
 pub const GRAB_PX: f64 = 8.0;
 type V3 = [f64; 3];
 pub type RayMm = (V3, V3);

@@ -199,6 +199,7 @@ impl AsyncPicker {
         }
         let inf = self.inflight.take()?;
         if status == 2 {
+            self.readback.unmap();
             self.ready.store(0, Ordering::Release);
             return None;
         }

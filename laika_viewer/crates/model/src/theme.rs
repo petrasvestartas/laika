@@ -112,7 +112,7 @@ impl ThemeTokens {
             ink_primary: Rgba8::rgb(17, 17, 17),    // #111111
             ink_muted: Rgba8::rgb(112, 116, 122),   // #70747a
             accent_primary: Rgba8::rgb(0, 124, 85), // #007c55
-            selection_gold: Rgba8::rgb(214, 134, 32), // #d68620
+            selection_gold: Rgba8::rgb(255, 255, 0), // #ffff00 Session Viewer selection yellow
             hover_cyan: Rgba8::rgb(18, 138, 178),   // #128ab2
             surface_clay: Rgba8::rgb(214, 188, 152), // warm architectural model tone
             edge_ink: Rgba8::rgb(30, 33, 38),       // sharp crease ink
