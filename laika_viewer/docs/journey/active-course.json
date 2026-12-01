@@ -92,18 +92,18 @@
       "acceptance": "pending"
     },
     {
-      "id": "web",
-      "title": "Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU",
-      "page": "journey/tutorial-twelve-web.md",
-      "prerequisites": ["cli", "stage"],
-      "chapters": [],
-      "acceptance": "pending"
-    },
-    {
       "id": "stage",
       "title": "Stage math presentations, OpenType MATH TeX, Force Density and TNA",
       "page": "journey/tutorial-thirteen-stage.md",
       "prerequisites": ["document", "ui"],
+      "chapters": [],
+      "acceptance": "pending"
+    },
+    {
+      "id": "web",
+      "title": "Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU",
+      "page": "journey/tutorial-twelve-web.md",
+      "prerequisites": ["cli", "stage"],
       "chapters": [],
       "acceptance": "pending"
     }
