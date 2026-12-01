@@ -188,7 +188,7 @@ pub(crate) fn push_point_cloud(
             let v = cloud.get_normal(i);
             oct32_encode([v[0] as f32, v[1] as f32, v[2] as f32])
         } else {
-            NO_NORMAL
+            0x8000_8001_u32
         };
         grow_bounds(&mut out.local_bounds, &p);
         out.markers.push(MarkerDot {

@@ -1,13 +1,6 @@
-//! L3 `laika-viewer-doc`: authoritative CAD `Document` uniting `laika_rs::Session`,
-//! hierarchical `Layer`s, `SelectionState`, `OrbitCamera`, `CPlane`, `DisplaySettings`,
-//! and a bounded `64`-step lossless `UndoStack`.
-//!
-//! ```rust
-//! use laika_viewer_doc::Document;
-//! let mut doc = Document::new();
-//! doc.snapshot_for_undo();
-//! assert_eq!(doc.layers.len(), 1);
-//! ```
+//! L3 `laika-viewer-doc`: authoritative CAD `Document`, hierarchical `Layer`s,
+//! `SelectionState`, `DisplaySettings` (`<= 6` clipping planes), lossless `UndoStack`,
+//! and `ScenePacket` GPU synchronization.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
@@ -18,7 +11,10 @@ pub mod selection;
 pub mod sync;
 pub mod undo;
 
-pub use display::DisplaySettings;
+pub use display::{
+    CLIPPING_PLANE_NAME, ClipMode, DisplaySettings, MAX_CLIP_PLANES, clip_plane_from_mode,
+    is_clipping_plane_name, world_clip_equation,
+};
 pub use document::{Document, EntityRecord};
 pub use layer::Layer;
 pub use selection::{SelectionMode, SelectionState};

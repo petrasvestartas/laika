@@ -14,6 +14,9 @@ pub struct ScenePacket {
     pub revision: u64,
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u32>,
+    pub opaque_index_count: u32,
+    pub has_translucent: bool,
+    pub solid_min_z_mm: Option<f64>,
     pub strokes: Vec<StrokeSegment>,
     pub markers: Vec<MarkerDot>,
     pub instances: Vec<InstanceRow>,
@@ -34,6 +37,7 @@ pub(crate) struct UploadedGeometry {
     pub stroke_buf: wgpu::Buffer,
     pub marker_buf: wgpu::Buffer,
     pub index_count: u32,
+    pub opaque_index_count: u32,
     pub stroke_count: u32,
     pub marker_count: u32,
 }
@@ -52,13 +56,20 @@ impl ScenePacket {
         });
         let vbo = wgpu::BufferUsages::VERTEX;
         let ibo = wgpu::BufferUsages::INDEX;
+        let total_idx = self.indices.len() as u32;
+        let opaque_idx = if self.has_translucent || self.opaque_index_count > 0 {
+            self.opaque_index_count.min(total_idx)
+        } else {
+            total_idx
+        };
         UploadedGeometry {
             instance_buf,
             vertex_buf: upload_or_dummy(dev, "mesh-vbo", &self.vertices, vbo, 24),
             index_buf: upload_or_dummy(dev, "mesh-ibo", &self.indices, ibo, 16),
             stroke_buf: upload_or_dummy(dev, "stroke-vbo", &self.strokes, vbo, 48),
             marker_buf: upload_or_dummy(dev, "marker-vbo", &self.markers, vbo, 32),
-            index_count: self.indices.len() as u32,
+            index_count: total_idx,
+            opaque_index_count: opaque_idx,
             stroke_count: self.strokes.len() as u32,
             marker_count: self.markers.len() as u32,
         }
@@ -120,4 +131,118 @@ pub(crate) fn build_gizmo_segments(
         });
     }
     out
+}
+
+pub(crate) fn tex_bgl_entry(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+pub(crate) fn create_tex_2d(
+    dev: &wgpu::Device,
+    label: &str,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    dev.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    })
+}
+
+pub(crate) fn begin_color_pass<'a>(
+    enc: &'a mut wgpu::CommandEncoder,
+    label: &'a str,
+    view: &'a wgpu::TextureView,
+    clear_zero: bool,
+) -> wgpu::RenderPass<'a> {
+    let load = if clear_zero {
+        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+    } else {
+        wgpu::LoadOp::Load
+    };
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            resolve_target: None,
+            depth_slice: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_entry_pipeline(
+    dev: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    vs: &str,
+    fs: &str,
+    buffers: &[wgpu::VertexBufferLayout<'_>],
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+    use_depth: bool,
+) -> wgpu::RenderPipeline {
+    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(fs),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some(vs),
+            buffers,
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(fs),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: use_depth.then_some(wgpu::DepthStencilState {
+            format: crate::pipelines::DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }

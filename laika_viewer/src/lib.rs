@@ -48,15 +48,10 @@ mod web_app {
 
     async fn start_on_canvas() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or_else(|| JsValue::from_str("missing window"))?;
-        let dom = window
-            .document()
-            .ok_or_else(|| JsValue::from_str("missing document"))?;
-        let el = dom
-            .get_element_by_id("canvas")
-            .ok_or_else(|| JsValue::from_str("missing #canvas"))?;
+        let dom = window.document().ok_or_else(|| JsValue::from_str("missing document"))?;
+        let el = dom.get_element_by_id("canvas").ok_or_else(|| JsValue::from_str("missing #canvas"))?;
         let canvas: web_sys::HtmlCanvasElement = el.dyn_into()?;
 
-        // the scene the URL names, the live scene by default, the way the Session Viewer opened it; the demo only when none opens
         let mut doc = Document::new();
         let search = window.location().search().unwrap_or_default();
         let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
@@ -80,13 +75,11 @@ mod web_app {
         if !opened {
             let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
         }
-        // the Session Viewer's look: Arctic, its solids outlined; the URL may set another
         let _ = run_by_id(&mut doc, "view.arctic", &json!({ "enabled": true }));
         let chrome = apply_url_params(&mut doc, &search);
         if opened {
-            let aspect = window_aspect(&window);
             let bounds = doc.selection_or_scene_bounds();
-            let _ = doc.camera.fit_bounds(&bounds, aspect);
+            let _ = doc.camera.fit_bounds(&bounds, window_aspect(&window));
         }
         let initial_objects = doc.records.len();
 
@@ -110,114 +103,90 @@ mod web_app {
             )
             .await?;
 
-        // the docs link in the corner goes with the panels
         if !chrome && let Some(link) = dom.get_element_by_id("viewer-docs") {
             let _ = link.set_attribute("hidden", "");
             let _ = link.set_attribute("style", "display:none");
         }
         let _ = canvas.set_attribute("data-laika-ready", "1");
         let _ = canvas.set_attribute("data-laika-objects", &initial_objects.to_string());
-        RUNNER.with(|slot| {
-            *slot.borrow_mut() = Some(runner);
-        });
+        RUNNER.with(|slot| *slot.borrow_mut() = Some(runner));
         Ok(())
     }
 
-    /// The window's width over its height, for framing the scene before the canvas has its size.
     fn window_aspect(window: &web_sys::Window) -> f64 {
         let w = window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(16.0);
         let h = window.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(9.0);
         (w / h.max(1.0)).max(0.1)
     }
 
-    /// The URL's view settings and commands; false when the page should show the canvas alone (the docs' screenshots).
     fn apply_url_params(doc: &mut Document, search: &str) -> bool {
         let mut chrome = true;
         let Ok(params) = web_sys::UrlSearchParams::new_with_str(search) else {
             return chrome;
         };
-        let on = |val: &str| val == "1" || val.eq_ignore_ascii_case("true") || val.eq_ignore_ascii_case("on");
-        if let Some(val) = params.get("style") {
-            let _ = run_by_id(doc, "view.display_mode", &json!({ "style": val }));
+        let on = |v: &str| v == "1" || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("on");
+        if let Some(v) = params.get("style") {
+            let _ = run_by_id(doc, "view.display_mode", &json!({ "style": v }));
         }
-        if let Some(val) = params.get("arctic") {
-            let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": on(&val) }));
+        if let Some(v) = params.get("arctic") {
+            let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": on(&v) }));
         }
-        if let Some(val) = params.get("shadows") {
-            let _ = run_by_id(doc, "view.shadows", &json!({ "enabled": on(&val) }));
+        if let Some(v) = params.get("shadows") {
+            let _ = run_by_id(doc, "view.shadows", &json!({ "enabled": on(&v) }));
         }
-        if params.get("ortho").is_some_and(|val| on(&val)) {
+        if params.get("ortho").is_some_and(|v| on(&v)) {
             let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": true }));
         }
-        if let Some(val) = params.get("opacity").and_then(|val| val.parse::<f64>().ok()) {
-            let _ = run_by_id(doc, "view.opacity", &json!({ "opacity": val }));
+        if let Some(v) = params.get("opacity").and_then(|v| v.parse::<f64>().ok()) {
+            let _ = run_by_id(doc, "view.opacity", &json!({ "opacity": v }));
         }
-        if let Some(val) = params.get("outline").and_then(|val| val.parse::<f32>().ok()) {
-            doc.display.outline_px = val.max(0.0);
+        if let Some(v) = params.get("outline").and_then(|v| v.parse::<f32>().ok()) {
+            doc.display.outline_px = v.max(0.0);
+            doc.display.outlines = v > 0.0;
+        }
+        if let Some(v) = params.get("edl").and_then(|v| v.parse::<f32>().ok()) {
+            doc.display.edl_strength = v.clamp(0.0, 4.0);
+        }
+        if let Some(v) = params.get("cloud").and_then(|v| v.parse::<f64>().ok()) {
+            let _ = run_by_id(doc, "view.point_size", &json!({ "size": v }));
+        }
+        if let Some(v) = params.get("lit") {
+            let _ = run_by_id(doc, "view.lighting", &json!({ "enabled": on(&v) }));
+        }
+        if let Some(v) = params.get("backface") {
+            let _ = run_by_id(doc, "view.backfaces", &json!({ "enabled": on(&v) }));
         }
         if params.get("nogrid").is_some() {
             doc.display.show_grid = false;
         }
-        if params.get("chrome").is_some_and(|val| !on(&val)) {
+        if params.get("chrome").is_some_and(|v| !on(&v)) {
             chrome = false;
         }
-        if params.get("ground").is_some_and(|val| !on(&val)) {
+        if params.get("ground").is_some_and(|v| !on(&v)) {
             doc.display.ground_shadow = false;
         }
-
-        // commands, `;` apart in one `cmd` or one per `cmd`: the engine's own, or the Session Viewer's names the docs use
-        let lines = params.get_all("cmd");
-        for value in lines.iter() {
-            let Some(value) = value.as_string() else {
-                continue;
-            };
-            for line in value.split(';').map(str::trim).filter(|line| !line.is_empty()) {
-                chrome &= run_session_viewer_command(doc, line);
+        for value in params.get_all("cmd").iter() {
+            if let Some(s) = value.as_string() {
+                for line in s.split(';').map(str::trim).filter(|l| !l.is_empty()) {
+                    chrome &= run_session_viewer_command(doc, line);
+                }
             }
         }
-        // the canvas alone, as the docs' screenshots take it: no shadow on the plane under the objects either
         if !chrome {
             doc.display.ground_shadow = false;
         }
         chrome
     }
 
-    /// One command line: the Session Viewer's names the docs' screenshots send, else the engine's own; false for one that
-    /// hides the page's panels (`Layers Off`).
     fn run_session_viewer_command(doc: &mut Document, line: &str) -> bool {
-        let preset = |doc: &mut Document, name: &str| {
-            let _ = run_by_id(doc, "view.standard", &json!({ "preset": name }));
-        };
         match line.to_ascii_lowercase().as_str() {
-            "arctic on" => {
-                let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": true }));
-            }
-            "arctic off" => {
-                let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": false }));
-            }
-            "view isometric" => preset(doc, "isometric"),
-            "view top" => preset(doc, "top"),
-            "view front" => preset(doc, "front"),
-            "view right" => preset(doc, "right"),
-            "view back" => preset(doc, "back"),
-            "view left" => preset(doc, "left"),
             "view bottom" => {
-                preset(doc, "top");
+                let _ = run_by_id(doc, "view.standard", &json!({ "preset": "top" }));
                 doc.camera.yaw_rad = -core::f64::consts::FRAC_PI_2;
                 doc.camera.pitch_rad = -1.560;
             }
-            "view orthographic" => {
-                let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": true }));
-            }
-            "view perspective" => {
-                let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": false }));
-            }
-            "fit" => {
-                let _ = run_by_id(doc, "view.fit", &json!({}));
-            }
             "layers off" => return false,
-            "select all" | "escape" | "outline off" | "outline on" | "view names" | "element interactions off"
-            | "element attributes off" | "layers on" => {}
+            "view names" | "element interactions off" | "element attributes off" | "layers on" => {}
             _ => {
                 let _ = run_command_line(doc, line);
             }
@@ -225,7 +194,6 @@ mod web_app {
         true
     }
 
-    /// Execute any dotted engine command line against the live browser `LaikaWorkbench`.
     #[wasm_bindgen]
     pub fn execute_command_json(line: &str) -> String {
         RUNNER.with(|slot| {
@@ -238,11 +206,7 @@ mod web_app {
             };
             match app.execute_line(line) {
                 Ok(msg) => {
-                    EGUI_CTX.with(|c| {
-                        if let Some(ctx) = c.borrow().as_ref() {
-                            ctx.request_repaint();
-                        }
-                    });
+                    EGUI_CTX.with(|c| if let Some(ctx) = c.borrow().as_ref() { ctx.request_repaint(); });
                     json!({
                         "ok": true,
                         "message": msg,
@@ -256,15 +220,11 @@ mod web_app {
         })
     }
 
-    /// Read the live `serde` `UiState` JSON from the browser workbench (`AGENTS.md`).
     #[wasm_bindgen]
     pub fn ui_state_json() -> String {
         RUNNER.with(|slot| {
             let mut borrow = slot.borrow_mut();
-            let Some(runner) = borrow.as_mut() else {
-                return "{}".to_owned();
-            };
-            let Some(app) = runner.app_mut::<LaikaWorkbench>() else {
+            let Some(app) = borrow.as_mut().and_then(|r| r.app_mut::<LaikaWorkbench>()) else {
                 return "{}".to_owned();
             };
             serde_json::to_string(&app.ui_state).unwrap_or_else(|_| "{}".to_owned())

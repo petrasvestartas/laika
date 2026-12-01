@@ -1,6 +1,7 @@
 # The scene the page opens when its URL names none: the vaulted floor (wood's Floor template), served with the page so it opens
 # whatever the bucket does. Its file is stored gzip and unpacked by the viewer. Other scenes come with `?scene=` (and `?data=`).
 name: "vaulted floor"
+grid: false
 
 items:
   - file: "view_floor.pb"

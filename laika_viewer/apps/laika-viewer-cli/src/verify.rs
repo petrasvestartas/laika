@@ -122,6 +122,7 @@ fn materialize_stage(
                 dir.join("crates/render/Cargo.toml"),
             )?;
             for f in [
+                "clip.rs",
                 "device.rs",
                 "packet.rs",
                 "pipelines.rs",
@@ -132,6 +133,7 @@ fn materialize_stage(
                 copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
             }
             for f in [
+                "clip.wgsl",
                 "mesh.wgsl",
                 "ribbon.wgsl",
                 "point.wgsl",
@@ -144,7 +146,7 @@ fn materialize_stage(
                     r_dir.join("shaders").join(f),
                 )?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;

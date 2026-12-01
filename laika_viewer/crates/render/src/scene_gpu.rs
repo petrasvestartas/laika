@@ -1,18 +1,17 @@
 //! `SceneGpu`: manages `wgpu` uniform/storage/vertex buffers, camera-rebased `[f32; 4]`
-//! translations, and Reverse-Z CAD passes (`grid` -> `solids` -> `[ssao]` -> `ribbons` -> `points` -> `gizmo`).
+//! translations, and Reverse-Z CAD passes (`grid`, `solids`, `ribbons`, `points`, `gizmo`).
 
-use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice};
+use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice, RenderOptions};
 pub use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::packet::{build_gizmo_segments, upload_rebased_translations};
 pub use crate::pipelines::DEPTH_FORMAT;
 use crate::pipelines::{
     bgl_entry, build_gizmo_pipeline, build_pipeline, empty_buf, make_bind_group, marker_vbo_layout,
-    mesh_vbo_layout, stroke_vbo_layout,
+    mesh_vbo_layout, stroke_vbo_layout, upload_or_dummy,
 };
 use crate::shaders::{GRID_WGSL, MESH_WGSL, POINT_WGSL, RIBBON_WGSL};
 use laika_viewer_geometry::{CPlane, OrbitCamera};
 use laika_viewer_mesh::{AnchorRebase, InstanceRow};
-use wgpu::util::DeviceExt;
 
 /// GPU-resident buffers and cached pipelines for a `wgpu::TextureFormat`.
 pub struct SceneGpu {
@@ -26,7 +25,7 @@ pub struct SceneGpu {
     marker_buf: wgpu::Buffer,
     gizmo_buf: wgpu::Buffer,
     bind_layout: wgpu::BindGroupLayout,
-    bind_group: wgpu::BindGroup,
+    pub(crate) bind_group: wgpu::BindGroup,
     grid_pipe: wgpu::RenderPipeline,
     mesh_pipe: wgpu::RenderPipeline,
     translucent_pipe: wgpu::RenderPipeline,
@@ -35,11 +34,13 @@ pub struct SceneGpu {
     point_pipe: wgpu::RenderPipeline,
     gizmo_pipe: wgpu::RenderPipeline,
     index_count: u32,
+    pub(crate) opaque_index_count: u32,
     stroke_count: u32,
-    marker_count: u32,
+    pub(crate) marker_count: u32,
     gizmo_count: u32,
     uploaded_revision: u64,
     world_translations_mm: Vec<[f64; 3]>,
+    pub solid_min_z_mm: Option<f64>,
     pub rebase: AnchorRebase,
 }
 
@@ -61,28 +62,13 @@ impl SceneGpu {
             bind_group_layouts: &[Some(&bind_layout)],
             immediate_size: 0,
         });
-
         let zero_ubo: FrameUniform = bytemuck::Zeroable::zeroed();
-        let init = |label, bytes: &[u8], usage| {
-            dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: bytes,
-                usage,
-            })
-        };
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        let ubo_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let frame_buf = init("frame-ubo", bytemuck::bytes_of(&zero_ubo), ubo_usage);
-        let instance_buf = init(
-            "instances-ssbo",
-            bytemuck::cast_slice(&[InstanceRow::default()]),
-            ssbo,
-        );
-        let translation_buf = init(
-            "translations-ssbo",
-            bytemuck::cast_slice(&[[0.0_f32; 4]]),
-            ssbo,
-        );
+        let ubo_u = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+        let frame_buf = upload_or_dummy(dev, "frame-ubo", &[zero_ubo], ubo_u, 304);
+        let instance_buf =
+            upload_or_dummy(dev, "instances-ssbo", &[InstanceRow::default()], ssbo, 112);
+        let translation_buf = upload_or_dummy(dev, "translations-ssbo", &[[0.0_f32; 4]], ssbo, 16);
         let bind_group = make_bind_group(
             dev,
             &bind_layout,
@@ -90,12 +76,15 @@ impl SceneGpu {
             &instance_buf,
             &translation_buf,
         );
-        let (vbo, mv, sv, pv) = (
-            wgpu::BufferUsages::VERTEX,
+        let vbo = wgpu::BufferUsages::VERTEX;
+        let (mv, sv, pv) = (
             [mesh_vbo_layout()],
             [stroke_vbo_layout()],
             [marker_vbo_layout()],
         );
+        let bp = |l, w, b: &[wgpu::VertexBufferLayout<'_>], dw, ab| {
+            build_pipeline(dev, &pl, l, w, b, fmt, dw, ab)
+        };
 
         Self {
             target_format: fmt,
@@ -109,19 +98,21 @@ impl SceneGpu {
             gizmo_buf: empty_buf(dev, "gizmo-vbo", vbo, 48 * 24),
             bind_layout,
             bind_group,
-            grid_pipe: build_pipeline(dev, &pl, "grid", GRID_WGSL, &[], fmt, false, true),
-            mesh_pipe: build_pipeline(dev, &pl, "mesh", MESH_WGSL, &mv, fmt, true, false),
-            translucent_pipe: build_pipeline(dev, &pl, "trans", MESH_WGSL, &mv, fmt, true, true),
-            xray_pipe: build_pipeline(dev, &pl, "xray", MESH_WGSL, &mv, fmt, false, true),
-            ribbon_pipe: build_pipeline(dev, &pl, "ribbon", RIBBON_WGSL, &sv, fmt, false, true),
-            point_pipe: build_pipeline(dev, &pl, "point", POINT_WGSL, &pv, fmt, false, true),
+            grid_pipe: bp("grid", GRID_WGSL, &[], false, true),
+            mesh_pipe: bp("mesh", MESH_WGSL, &mv, true, false),
+            translucent_pipe: bp("trans", MESH_WGSL, &mv, false, true),
+            xray_pipe: bp("xray", MESH_WGSL, &mv, false, true),
+            ribbon_pipe: bp("ribbon", RIBBON_WGSL, &sv, false, true),
+            point_pipe: bp("point", POINT_WGSL, &pv, true, false),
             gizmo_pipe: build_gizmo_pipeline(dev, &pl, fmt),
             index_count: 0,
+            opaque_index_count: 0,
             stroke_count: 0,
             marker_count: 0,
             gizmo_count: 0,
             uploaded_revision: 0,
             world_translations_mm: Vec::new(),
+            solid_min_z_mm: None,
             rebase: AnchorRebase::default(),
         }
     }
@@ -129,22 +120,25 @@ impl SceneGpu {
     pub fn target_format(&self) -> wgpu::TextureFormat {
         self.target_format
     }
+    pub fn bind_group_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.bind_layout
+    }
 
-    /// Synchronize scene geometry and instance tables whenever `pkt.revision` advances.
     pub fn upload(&mut self, rd: &RenderDevice, pkt: &ScenePacket, camera_target_mm: [f64; 3]) {
         let dev = &rd.device;
         let rev_changed = pkt.revision != self.uploaded_revision || pkt.revision == 0;
         let anchor_changed = self.rebase.update(camera_target_mm);
         if rev_changed {
             self.uploaded_revision = pkt.revision;
+            self.solid_min_z_mm = pkt.solid_min_z_mm;
             self.world_translations_mm
                 .clone_from(&pkt.world_translations_mm);
             let up = pkt.upload_buffers(dev);
             (self.instance_buf, self.vertex_buf, self.index_buf) =
                 (up.instance_buf, up.vertex_buf, up.index_buf);
             (self.stroke_buf, self.marker_buf) = (up.stroke_buf, up.marker_buf);
-            (self.index_count, self.stroke_count, self.marker_count) =
-                (up.index_count, up.stroke_count, up.marker_count);
+            (self.index_count, self.opaque_index_count) = (up.index_count, up.opaque_index_count);
+            (self.stroke_count, self.marker_count) = (up.stroke_count, up.marker_count);
         }
         if rev_changed || anchor_changed {
             self.translation_buf =
@@ -159,7 +153,6 @@ impl SceneGpu {
         }
     }
 
-    /// Update per-frame camera/section uniforms and optional Gumball handle segments.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_frame(
         &mut self,
@@ -171,37 +164,35 @@ impl SceneGpu {
         style: DisplayStyle,
         opacity: f32,
         sec: Option<[f64; 4]>,
-        gizmo_state: Option<&GizmoDrawState>,
+        gizmo: Option<&GizmoDrawState>,
+    ) {
+        let opts = RenderOptions::from_legacy(style, opacity, sec, true, false);
+        self.prepare_frame_opts(rd, cam, cplane, [vw, vh], &opts, gizmo);
+    }
+
+    pub fn prepare_frame_opts(
+        &mut self,
+        rd: &RenderDevice,
+        cam: &OrbitCamera,
+        cplane: &CPlane,
+        [vw, vh]: [u32; 2],
+        opts: &RenderOptions,
+        gizmo: Option<&GizmoDrawState>,
     ) {
         self.rebase.update(cam.target_mm());
-        let ubo = FrameUniform::from_camera(
-            cam,
-            cplane,
-            self.rebase.anchor_mm,
-            [vw, vh],
-            style,
-            opacity,
-            sec,
-        );
+        let ubo = FrameUniform::from_options(cam, cplane, self.rebase.anchor_mm, [vw, vh], opts);
         rd.queue
             .write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&ubo));
-        if let Some(gs) = gizmo_state {
-            let segs = build_gizmo_segments(gs, cam, vh as f64, self.rebase.anchor_mm);
-            self.gizmo_count = segs.len() as u32;
-            if !segs.is_empty() {
-                let desc = wgpu::util::BufferInitDescriptor {
-                    label: Some("gizmo-vbo"),
-                    contents: bytemuck::cast_slice(&segs),
-                    usage: wgpu::BufferUsages::VERTEX,
-                };
-                self.gizmo_buf = rd.device.create_buffer_init(&desc);
-            }
-        } else {
-            self.gizmo_count = 0;
+        let segs = gizmo
+            .map(|gs| build_gizmo_segments(gs, cam, f64::from(vh), self.rebase.anchor_mm))
+            .unwrap_or_default();
+        self.gizmo_count = segs.len() as u32;
+        if !segs.is_empty() {
+            let vbo = wgpu::BufferUsages::VERTEX;
+            self.gizmo_buf = upload_or_dummy(&rd.device, "gizmo-vbo", &segs, vbo, 48);
         }
     }
 
-    /// Draw the finite Rhino3D `CPlane` grid and solid surfaces (populating `Depth32Float`).
     pub fn draw_base_pass<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
@@ -215,32 +206,55 @@ impl SceneGpu {
             pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
         }
         if style.draws_solids() && self.index_count > 0 {
-            let pipe = if style == DisplayStyle::XRay {
-                &self.xray_pipe
-            } else if opacity < 0.999 {
-                &self.translucent_pipe
-            } else {
-                &self.mesh_pipe
-            };
-            pass.set_pipeline(pipe);
             pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
             pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.index_count, 0, 0..1);
+            let xray = style == DisplayStyle::XRay;
+            if self.opaque_index_count > 0 {
+                let p = if xray {
+                    &self.xray_pipe
+                } else if opacity < 0.999 {
+                    &self.translucent_pipe
+                } else {
+                    &self.mesh_pipe
+                };
+                pass.set_pipeline(p);
+                pass.draw_indexed(0..self.opaque_index_count, 0, 0..1);
+            }
+            if self.index_count > self.opaque_index_count {
+                pass.set_pipeline(if xray {
+                    &self.xray_pipe
+                } else {
+                    &self.translucent_pipe
+                });
+                pass.draw_indexed(self.opaque_index_count..self.index_count, 0, 0..1);
+            }
         }
     }
 
-    /// Draw crisp silhouette/crease ribbons, point glyphs, and always-on-top Gumball handles.
-    pub fn draw_overlay_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, style: DisplayStyle) {
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        if (style.draws_edges() || self.index_count == 0) && self.stroke_count > 0 {
-            pass.set_pipeline(&self.ribbon_pipe);
-            pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
-            pass.draw(0..9, 0..self.stroke_count);
+    pub fn draw_opaque_triangles<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.opaque_index_count > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+            pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.opaque_index_count, 0, 0..1);
         }
+    }
+
+    pub fn draw_points_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         if self.marker_count > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_pipeline(&self.point_pipe);
             pass.set_vertex_buffer(0, self.marker_buf.slice(..));
             pass.draw(0..6, 0..self.marker_count);
+        }
+    }
+
+    pub fn draw_overlay_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, _style: DisplayStyle) {
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        if self.stroke_count > 0 {
+            pass.set_pipeline(&self.ribbon_pipe);
+            pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
+            pass.draw(0..9, 0..self.stroke_count);
         }
         if self.gizmo_count > 0 {
             pass.set_pipeline(&self.gizmo_pipe);
@@ -249,15 +263,8 @@ impl SceneGpu {
         }
     }
 
-    /// Convenience single-pass recorder when screen-space AO is not interleaved.
-    pub fn draw_into_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        style: DisplayStyle,
-        show_grid: bool,
-    ) {
-        self.draw_base_pass(pass, style, 1.0, show_grid);
-        self.draw_overlay_pass(pass, style);
+    pub fn frame_bind_group(&self) -> &wgpu::BindGroup {
+        &self.bind_group
     }
 
     pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 3], [u32; 2]) {
@@ -266,9 +273,5 @@ impl SceneGpu {
             [&self.vertex_buf, &self.index_buf, &self.stroke_buf],
             [self.index_count, self.stroke_count],
         )
-    }
-
-    pub fn bind_group_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.bind_layout
     }
 }

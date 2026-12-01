@@ -21,8 +21,10 @@ pub mod rebase;
 
 pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
 pub use layout::{
-    FLAG_CONTACT, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuVertex,
-    InstanceRow, MarkerDot, StrokeSegment, pack_rgba8,
+    FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_CONTACT, FLAG_EDGE_OVERRIDE,
+    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_POINT_CLOUD, FLAG_SELECTED,
+    FLAG_WIREFRAME_ONLY, GpuVertex, InstanceRow, MarkerDot, STROKE_ARROWHEAD, STROKE_SURFACE_EDGE,
+    StrokeSegment, pack_rgba8,
 };
 pub use octahedral::{
     NO_FACING, NO_NORMAL, oct16_encode, oct32_decode, oct32_encode, pack_facing_oct16,

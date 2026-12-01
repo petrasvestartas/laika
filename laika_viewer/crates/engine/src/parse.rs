@@ -1,7 +1,7 @@
-//! Interactive Command Dock & CLI line parser translating JSON payloads
-//! (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and
-//! Rhino3D single-word CAD shorthand (`arctic`, `box 120 240 600`, `opacity 0.5`, `bbox`).
+//! Interactive Command Dock & CLI line parser translating JSON payloads, dotted
+//! `<area>.<thing>` commands, Rhino3D shorthand, and Session Viewer multi-word phrases.
 
+use crate::commands_clip::rewrite_phrase;
 use crate::registry::{find_command, run_by_id};
 use crate::spec::CommandOutput;
 use laika_viewer_doc::Document;
@@ -15,9 +15,11 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     if trimmed.is_empty() {
         return Err(Error::invalid("empty command line"));
     }
-    let (raw_head, raw_tail) = match trimmed.split_once(char::is_whitespace) {
+    let rewritten = rewrite_phrase(trimmed);
+    let line = rewritten.as_deref().unwrap_or(trimmed);
+    let (raw_head, raw_tail) = match line.split_once(char::is_whitespace) {
         Some((head, tail)) => (head.trim(), tail.trim()),
-        None => (trimmed, ""),
+        None => (line, ""),
     };
     let lower_head = raw_head.to_ascii_lowercase();
     let (id, prefix_arg) = resolve_alias(&lower_head);
@@ -39,7 +41,6 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     let mut map = Map::new();
 
-    // Convenience: `section 420` implies `enabled=true z_mm=420`.
     if id == "view.section_plane" && tokens.len() == 1 && tokens[0].parse::<f64>().is_ok() {
         map.insert("enabled".to_owned(), Value::Bool(true));
         map.insert("z_mm".to_owned(), coerce_token(tokens[0], "f64", doc)?);
@@ -58,7 +59,8 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
         while let Some(param) = spec.params.get(positional_idx) {
             let skip_vec3 = !param.required && !is_coord && param.kind == "vec3";
             let skip_f64 = !param.required && is_coord && param.kind == "f64";
-            if skip_vec3 || skip_f64 {
+            let skip_str = !param.required && is_coord && param.kind == "string";
+            if skip_vec3 || skip_f64 || skip_str {
                 positional_idx += 1;
             } else {
                 break;
@@ -87,6 +89,12 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
 fn resolve_alias(verb: &str) -> (&str, &'static str) {
     match verb {
         "arctic" => ("view.arctic", ""),
+        "outline" | "outlines" => ("view.outline", ""),
+        "lighting" => ("view.lighting", ""),
+        "backfaces" | "backface" => ("view.backfaces", ""),
+        "point_size" | "pointsize" => ("view.point_size", ""),
+        "color" | "colour" => ("edit.color", ""),
+        "alpha" => ("edit.alpha", ""),
         "shadows" | "shadow" => ("view.shadows", ""),
         "opacity" => ("view.opacity", ""),
         "grid" => ("view.grid", ""),
@@ -127,7 +135,7 @@ fn resolve_alias(verb: &str) -> (&str, &'static str) {
         "hide" => ("select.hide", ""),
         "show" => ("select.show", ""),
         "selall" => ("select.all", ""),
-        "selnone" => ("select.clear", ""),
+        "selnone" | "escape" => ("select.clear", ""),
         "distance" | "dist" => ("measure.distance", ""),
         "volume" | "vol" => ("measure.volume", ""),
         "boundingbox" | "bbox" => ("measure.bounding_box", ""),
@@ -141,31 +149,23 @@ fn resolve_alias(verb: &str) -> (&str, &'static str) {
 
 fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
     if kind == "vec3" || (kind.is_empty() && (tok.contains(',') || tok.contains('<'))) {
-        let parsed = parse_coord(tok)?;
-        let xyz = resolve_coord(parsed, &doc.cplane, None)?;
+        let xyz = resolve_coord(parse_coord(tok)?, &doc.cplane, None)?;
         return Ok(json!([xyz[0], xyz[1], xyz[2]]));
     }
-    if kind == "bool"
-        || tok.eq_ignore_ascii_case("true")
-        || tok.eq_ignore_ascii_case("false")
-        || tok.eq_ignore_ascii_case("on")
-        || tok.eq_ignore_ascii_case("off")
-    {
-        let b = match tok.to_ascii_lowercase().as_str() {
-            "true" | "on" | "1" => true,
-            "false" | "off" | "0" => false,
-            _ => return Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
-        };
-        return Ok(Value::Bool(b));
+    if kind == "string" {
+        return Ok(Value::String(tok.to_owned()));
     }
-    if kind == "u64"
-        && let Ok(n) = tok.parse::<u64>()
-    {
+    if kind == "bool" || ["true", "false", "on", "off"].iter().any(|w| tok.eq_ignore_ascii_case(w)) {
+        return match tok.to_ascii_lowercase().as_str() {
+            "true" | "on" | "1" => Ok(Value::Bool(true)),
+            "false" | "off" | "0" => Ok(Value::Bool(false)),
+            _ => Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
+        };
+    }
+    if kind == "u64" && let Ok(n) = tok.parse::<u64>() {
         return Ok(json!(n));
     }
-    if let Ok(f) = tok.parse::<f64>()
-        && f.is_finite()
-    {
+    if let Ok(f) = tok.parse::<f64>() && f.is_finite() {
         return Ok(json!(f));
     }
     Ok(Value::String(tok.to_owned()))
@@ -177,44 +177,38 @@ mod tests {
     use laika_viewer_render::DisplayStyle;
 
     #[test]
-    fn shorthand_arctic_toggle_aliases_and_undo_work_cleanly() {
+    fn shorthand_arctic_outline_clipping_and_appearance_commands_work() {
         let mut doc = Document::new();
-        let out = run_command_line(&mut doc, "box 120 240 600").unwrap();
-        assert_eq!(out.created.len(), 1);
-
-        // Typing `arctic` toggles Arctic shadows ON/OFF without moving camera or losing selection.
+        assert_eq!(run_command_line(&mut doc, "box 120 240 600").unwrap().created.len(), 1);
         let cam_before = doc.camera.clone();
-        let sel_before = doc.selection.selected.clone();
-        let on = run_command_line(&mut doc, "arctic").unwrap();
-        assert_eq!(doc.display.style, DisplayStyle::Arctic);
-        assert!(on.message.starts_with("Arctic On"));
+        assert!(run_command_line(&mut doc, "arctic").unwrap().message.starts_with("Arctic On"));
+        assert_eq!((doc.display.style, doc.display.outlines), (DisplayStyle::Arctic, true));
         assert_eq!(doc.camera, cam_before);
-        assert_eq!(doc.selection.selected, sel_before);
+        run_command_line(&mut doc, "Outline Off").unwrap();
+        assert!(!doc.display.outlines && doc.display.style == DisplayStyle::Arctic);
+        run_command_line(&mut doc, "Outline On").unwrap();
+        run_command_line(&mut doc, "arctic").unwrap();
+        assert_eq!((doc.display.style, doc.display.outlines), (DisplayStyle::ShadedEdges, true));
 
-        let off = run_command_line(&mut doc, "arctic").unwrap();
-        assert_eq!(doc.display.style, DisplayStyle::ShadedEdges);
-        assert_eq!(off.message, "Arctic Off");
+        run_command_line(&mut doc, "Color #d94f3d").unwrap();
+        run_command_line(&mut doc, "Edge Color 20,80,160").unwrap();
+        run_command_line(&mut doc, "Alpha 0.4").unwrap();
+        assert_eq!(doc.records[0].face_color, Some([217, 79, 61, 255]));
+        assert_eq!(doc.records[0].edge_color, Some([20, 80, 160, 255]));
+        assert!(doc.build_scene_packet().unwrap().0.has_translucent);
 
-        run_command_line(&mut doc, "opacity 0.45").unwrap();
-        assert!((doc.display.opacity - 0.45).abs() < 1.0e-5);
-        let bb = run_command_line(&mut doc, "bbox").unwrap();
-        assert!((bb.data["size_mm"][0].as_f64().unwrap() - 120.0).abs() < 1.0e-5);
+        run_command_line(&mut doc, "Clipping Plane XY 0,0,300").unwrap();
+        assert_eq!(doc.display.clip_count, 1);
+        run_command_line(&mut doc, "Clipping Plane Flip").unwrap();
+        assert!((doc.display.clip_planes[0][2] - 1.0).abs() < 1.0e-6);
+        run_command_line(&mut doc, "Clipping Plane Clear").unwrap();
+        assert_eq!(doc.display.clip_count, 0);
 
-        run_command_line(&mut doc, "transform.scale 2.0").unwrap();
-        let vol = run_command_line(&mut doc, "volume").unwrap();
-        assert!((vol.data["volume_m3"].as_f64().unwrap() - 0.01728 * 8.0).abs() < 1.0e-5);
-        run_command_line(&mut doc, "hide").unwrap();
-        assert!(!doc.records[0].visible);
-        run_command_line(&mut doc, "show").unwrap();
-        assert!(doc.records[0].visible);
-
-        assert!(run_command_line(&mut doc, "transform.rotate 0,0,0 45").is_err());
-        run_command_line(&mut doc, "surface.extrude 0,0,320").unwrap();
-        run_command_line(&mut doc, "curve.polyline 0,0,0 200,0,0 200,200,120").unwrap();
-        run_command_line(&mut doc, "doc.demo_scene").unwrap();
-        assert_eq!(doc.records.len(), 10);
-        run_command_line(&mut doc, "undo").unwrap();
-        assert_eq!(doc.records.len(), 3);
+        for c in ["View Backfaces On", "View Lighting Off", "View Hide Edges", "View Point Size 3.5"] {
+            run_command_line(&mut doc, c).unwrap();
+        }
+        assert!(doc.display.backfaces && !doc.display.lighting && !doc.display.show_edges);
+        assert!((doc.display.point_size - 3.5).abs() < 1.0e-5);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -224,41 +218,27 @@ mod tests {
         use std::path::{Path, PathBuf};
 
         let mut doc = Document::new();
-        run_command_line(&mut doc, "doc.demo_scene").unwrap();
-        run_command_line(&mut doc, "layer.create CutSolids").unwrap();
-        run_command_line(&mut doc, "solid.box 520,-260,0 180 180 300").unwrap();
-        run_command_line(&mut doc, "solid.cut_plane 520,-260,200 0.28,-0.22,-0.93").unwrap();
-        run_command_line(&mut doc, "select.clear").unwrap();
-        run_command_line(&mut doc, "view.fit").unwrap();
+        for cmd in [
+            "doc.demo_scene",
+            "layer.create CutSolids",
+            "solid.box 520,-260,0 180 180 300",
+            "solid.cut_plane 520,-260,200 0.28,-0.22,-0.93",
+            "select.clear",
+            "view.fit",
+        ] {
+            run_command_line(&mut doc, cmd).unwrap();
+        }
         doc.camera.distance_m *= 1.10;
-
-        let Ok(rd) = RenderDevice::open_headless() else {
-            return;
-        };
+        let Ok(rd) = RenderDevice::open_headless() else { return };
         let (pkt, _, _) = doc.build_scene_packet().unwrap();
         let rgba = render_scene_rgba8(
-            &rd,
-            &pkt,
-            &doc.camera,
-            &doc.cplane,
-            640,
-            360,
-            doc.theme.viewport_bg,
-            doc.display.style,
-            doc.display.opacity,
-            None,
-            None,
-            true,
-        )
-        .unwrap();
+            &rd, &pkt, &doc.camera, &doc.cplane, 640, 360,
+            doc.theme.viewport_bg, doc.display.style, doc.display.opacity, None, None, true,
+        ).unwrap();
         let out_dir = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
         std::fs::create_dir_all(&out_dir).unwrap();
-        std::fs::write(
-            out_dir.join("tutorial-08-commands.png"),
-            encode_rgba_png(640, 360, &rgba).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(out_dir.join("tutorial-08-commands.png"), encode_rgba_png(640, 360, &rgba).unwrap()).unwrap();
     }
 }

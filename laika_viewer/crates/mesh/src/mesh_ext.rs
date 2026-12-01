@@ -4,7 +4,7 @@
 use crate::extract::{
     DisplayBatch, ExtractLimits, dot3, grow_bounds, resolve_surface_color, unit_f32,
 };
-use crate::layout::{GpuVertex, StrokeSegment, pack_rgba8};
+use crate::layout::{GpuVertex, STROKE_SURFACE_EDGE, StrokeSegment, pack_rgba8};
 use crate::octahedral::{NO_FACING, oct32_encode, pack_facing_oct16};
 use laika_rs::{Mesh, Point};
 use laika_viewer_model::{Error, Result};
@@ -34,6 +34,9 @@ pub(crate) fn push_mesh(
         )));
     }
 
+    let closed = mesh.is_closed();
+    let flip = closed && mesh.volume() < 0.0;
+    out.is_closed_solid |= closed;
     let fallback_rgba = resolve_surface_color(mesh.objectcolor(), layer_rgba);
     let use_authored_colors = mesh.color_mode != laika_rs::mesh::ColorMode::OBJECTCOLOR
         || mesh.objectcolor().name != "lightgrey";
@@ -65,11 +68,17 @@ pub(crate) fn push_mesh(
             ) else {
                 return Err(Error::out_of_bounds("mesh triangle index out of bounds"));
             };
+            let (i1, i2) = if flip {
+                (tri[2], tri[1])
+            } else {
+                (tri[1], tri[2])
+            };
             out.indices.extend_from_slice(&[
                 base_vertex + tri[0],
-                base_vertex + tri[1],
-                base_vertex + tri[2],
+                base_vertex + i1,
+                base_vertex + i2,
             ]);
+            let (v1, v2) = if flip { (v2, v1) } else { (v1, v2) };
             let fnrm = triangle_normal(v0.position, v1.position, v2.position);
             for (a, b) in [
                 (v0.position, v1.position),
@@ -88,6 +97,7 @@ pub(crate) fn push_mesh(
             ) else {
                 return Err(Error::out_of_bounds("mesh triangle index out of bounds"));
             };
+            let (v1, v2) = if flip { (v2, v1) } else { (v1, v2) };
             let fnrm = triangle_normal(v0.position, v1.position, v2.position);
             let (oct, idx0) = (oct32_encode(fnrm), out.vertices.len() as u32);
             for v in [v0, v1, v2] {
@@ -134,7 +144,7 @@ pub(crate) fn push_mesh(
                 p1: pb,
                 object_row,
                 color_rgba: packed_edge,
-                head_kind: 0,
+                head_kind: STROKE_SURFACE_EDGE,
                 sub_id: edge_idx as u32,
                 facing_oct,
             });

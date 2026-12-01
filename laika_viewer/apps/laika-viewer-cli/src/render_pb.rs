@@ -4,8 +4,26 @@ use laika_viewer_doc::Document;
 use laika_viewer_engine::run_by_id;
 use laika_viewer_io::decode_session_pb;
 use laika_viewer_model::{LayerId, Rgba8};
-use laika_viewer_render::{DisplayStyle, RenderDevice, encode_rgba_png, render_scene_rgba8};
+use laika_viewer_render::{DisplayStyle, RenderDevice, encode_rgba_png, render_scene_with_options};
 use serde_json::json;
+use std::io::Read;
+
+/// Transparently unpack gzipped `.pb` files (capped at `128 MiB` decompressed).
+pub fn unpack_maybe_gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        return Ok(bytes.to_vec());
+    }
+    let mut out = Vec::new();
+    let cap = 128 * 1024 * 1024_u64;
+    flate2::read::GzDecoder::new(bytes)
+        .take(cap + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("gzip unpack failed: {e}"))?;
+    if out.len() as u64 > cap {
+        return Err("decompressed .pb exceeds 128 MiB limit".to_owned());
+    }
+    Ok(out)
+}
 
 pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     let out_path = args
@@ -14,24 +32,30 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     let pb_path = args
         .get(1)
         .ok_or("usage: render-pb <out.png|out.ppm> <in.pb>")?;
-    let bytes = std::fs::read(pb_path).map_err(|e| e.to_string())?;
-    let session = decode_session_pb(&bytes).map_err(|e| e.to_string())?;
+    let raw = unpack_maybe_gzip(&std::fs::read(pb_path).map_err(|e| e.to_string())?)?;
+    let session = decode_session_pb(&raw).map_err(|e| e.to_string())?;
     let mut doc = Document::new();
     doc.load_session(session, LayerId::DEFAULT);
 
-    let width: u32 = std::env::var("VIEWER_W")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(1_920);
-    let height: u32 = std::env::var("VIEWER_H")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(1_280);
+    let env_u32 = |k, d| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let env_on = |k| {
+        std::env::var(k).ok().is_some_and(|v| {
+            v != "0" && !v.eq_ignore_ascii_case("off") && !v.eq_ignore_ascii_case("false")
+        })
+    };
+    let (width, height) = (env_u32("VIEWER_W", 1_920), env_u32("VIEWER_H", 1_280));
     let opacity: f32 = std::env::var("VIEWER_OPACITY")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(1.0);
     let no_grid = std::env::var("VIEWER_NO_GRID").ok().as_deref() == Some("1");
+    let arctic = env_on("VIEWER_ARCTIC");
+    let outlines_off = std::env::var("VIEWER_OUTLINES").ok().as_deref() == Some("0");
     let view = std::env::var("VIEWER_VIEW").unwrap_or_else(|_| "iso".to_owned());
     let preset = match view.to_ascii_lowercase().as_str() {
         "top" => "top",
@@ -41,19 +65,22 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
         "left" => "left",
         _ => "isometric",
     };
-    let outlines = std::env::var("VIEWER_OUTLINES").ok().as_deref() != Some("0");
 
     doc.display.show_grid = !no_grid;
     doc.display.opacity = opacity;
     doc.display.style = if opacity < 0.99 {
         DisplayStyle::XRay
-    } else if outlines {
-        DisplayStyle::ShadedEdges
-    } else {
+    } else if arctic || outlines_off {
         DisplayStyle::Arctic
+    } else {
+        DisplayStyle::ShadedEdges
     };
+    doc.display.outlines = (arctic || env_on("VIEWER_OUTLINES")) && !outlines_off;
+    if std::env::var("VIEWER_GROUND").ok().as_deref() == Some("0") {
+        doc.display.ground_shadow = false;
+    }
     doc.theme.viewport_bg = Rgba8::rgb(247, 247, 247);
-    doc.camera.orthographic = !view.eq_ignore_ascii_case("eye");
+    doc.camera.orthographic = !view.eq_ignore_ascii_case("eye") && !env_on("VIEWER_PERSP");
     let _ = run_by_id(&mut doc, "view.standard", &json!({ "preset": preset }));
     if view.eq_ignore_ascii_case("bottom") {
         doc.camera.yaw_rad = 0.0;
@@ -76,7 +103,8 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     }
 
     let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
-    let rgba = render_scene_rgba8(
+    let opts = doc.display.to_render_options();
+    let rgba = render_scene_with_options(
         &rd,
         &pkt,
         &doc.camera,
@@ -84,11 +112,8 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
         width,
         height,
         doc.theme.viewport_bg,
-        doc.display.style,
-        doc.display.opacity,
-        doc.display.section_plane,
+        &opts,
         None,
-        doc.display.show_grid,
     )
     .map_err(|e| e.to_string())?;
 

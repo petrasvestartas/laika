@@ -28,7 +28,9 @@ pub struct Scene {
 
 /// True for a URL on this machine.
 fn is_local_url(url: &str) -> bool {
-    url.starts_with("http://localhost:") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://[::1]:")
+    url.starts_with("http://localhost:")
+        || url.starts_with("http://127.0.0.1:")
+        || url.starts_with("http://[::1]:")
 }
 
 /// The base a relative path joins, ending in a slash: `?data=` when it is https or local, else the bucket; none for `off`.
@@ -39,7 +41,11 @@ fn data_base(data: Option<&str>) -> String {
         Some(url) if url.starts_with("https://") || is_local_url(url) => url.to_owned(),
         Some(_) => DATA_BASE.to_owned(),
     };
-    if base.is_empty() || base.ends_with('/') { base } else { format!("{base}/") }
+    if base.is_empty() || base.ends_with('/') {
+        base
+    } else {
+        format!("{base}/")
+    }
 }
 
 /// A `?scene=` value that stays inside the tree, else none.
@@ -58,8 +64,16 @@ fn safe_scene(scene: Option<String>) -> Option<String> {
 pub fn route(scene: Option<String>, data: Option<&str>, live: bool) -> (String, String) {
     let base = data_base(data);
     if let Some(scene) = safe_scene(scene) {
-        let path = if scene.contains('.') { scene } else { format!("{scene}.yaml") };
-        let path = if path.contains('/') { path } else { format!("scenes/{path}") };
+        let path = if scene.contains('.') {
+            scene
+        } else {
+            format!("{scene}.yaml")
+        };
+        let path = if path.contains('/') {
+            path
+        } else {
+            format!("scenes/{path}")
+        };
         return (format!("{base}{path}"), base);
     }
     if live {
@@ -71,8 +85,12 @@ pub fn route(scene: Option<String>, data: Option<&str>, live: bool) -> (String, 
 /// The bytes at url; an error names the URL and the HTTP status.
 async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let window = web_sys::window().ok_or("no window")?;
-    let reply = JsFuture::from(window.fetch_with_str(url)).await.map_err(|e| format!("{url}: {e:?}"))?;
-    let reply: web_sys::Response = reply.dyn_into().map_err(|_| format!("{url}: not a response"))?;
+    let reply = JsFuture::from(window.fetch_with_str(url))
+        .await
+        .map_err(|e| format!("{url}: {e:?}"))?;
+    let reply: web_sys::Response = reply
+        .dyn_into()
+        .map_err(|_| format!("{url}: not a response"))?;
     if !reply.ok() {
         return Err(format!("{url}: HTTP {}", reply.status()));
     }
@@ -88,7 +106,11 @@ fn unpacked(bytes: Vec<u8>, url: &str) -> Result<Vec<u8>, String> {
         return Ok(bytes);
     }
     let mut out = Vec::new();
-    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes.as_slice()), &mut out).map_err(|e| format!("{url}: {e}"))?;
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(bytes.as_slice()),
+        &mut out,
+    )
+    .map_err(|e| format!("{url}: {e}"))?;
     Ok(out)
 }
 
@@ -113,10 +135,19 @@ fn placement(item: &Value) -> Option<Xform> {
 /// The scene the manifest at url names, its files under base.
 pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
     let text = String::from_utf8(fetch(manifest).await?).map_err(|e| format!("{manifest}: {e}"))?;
-    let value: Value = serde_yaml_ng::from_str(&text).map_err(|e| format!("{manifest}: not a YAML or JSON scene: {e}"))?;
-    let name = value.get("name").and_then(Value::as_str).unwrap_or("scene").to_owned();
+    let value: Value = serde_yaml_ng::from_str(&text)
+        .map_err(|e| format!("{manifest}: not a YAML or JSON scene: {e}"))?;
+    let name = value
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("scene")
+        .to_owned();
     let grid = value.get("grid").and_then(Value::as_bool);
-    let items = value.get("items").and_then(Value::as_sequence).cloned().unwrap_or_default();
+    let items = value
+        .get("items")
+        .and_then(Value::as_sequence)
+        .cloned()
+        .unwrap_or_default();
 
     let mut session: Option<Session> = None;
     let mut read = 0;
@@ -124,14 +155,24 @@ pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
         let Some(file) = item.get("file").and_then(Value::as_str) else {
             continue;
         };
-        let url = if file.starts_with("https://") || is_local_url(file) { file.to_owned() } else { format!("{base}{file}") };
-        let mut part = decode_session_pb(&unpacked(fetch(&url).await?, &url)?).map_err(|e| format!("{url}: {e}"))?;
+        let url = if file.starts_with("https://") || is_local_url(file) {
+            file.to_owned()
+        } else {
+            format!("{base}{file}")
+        };
+        let mut part = decode_session_pb(&unpacked(fetch(&url).await?, &url)?)
+            .map_err(|e| format!("{url}: {e}"))?;
 
         // the item placed by its own transform on every top node of its session
         if let Some(xform) = placement(item)
             && let Some(root) = part.tree.root()
         {
-            let tops: Vec<String> = root.borrow().children().iter().map(|child| child.borrow().name.clone()).collect();
+            let tops: Vec<String> = root
+                .borrow()
+                .children()
+                .iter()
+                .map(|child| child.borrow().name.clone())
+                .collect();
             for top in tops {
                 let placed = xform.clone() * part.xform(&top);
                 part.set_xform(&top, placed);
@@ -140,11 +181,18 @@ pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
 
         match session.as_mut() {
             None => session = Some(part),
-            Some(whole) => whole.graft(&part, None).map_err(|e| format!("{url}: {e}"))?,
+            Some(whole) => whole
+                .graft(&part, None)
+                .map_err(|e| format!("{url}: {e}"))?,
         }
         read += 1;
     }
 
     let session = session.ok_or_else(|| format!("{manifest}: no file to open"))?;
-    Ok(Scene { name, session, items: read, grid })
+    Ok(Scene {
+        name,
+        session,
+        items: read,
+        grid,
+    })
 }

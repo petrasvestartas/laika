@@ -1355,6 +1355,7 @@ dependencies = [
 name = "laika-viewer-cli"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "laika-viewer-doc",
  "laika-viewer-engine",
  "laika-viewer-geometry",

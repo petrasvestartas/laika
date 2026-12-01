@@ -1,7 +1,9 @@
-//! Authoritative table of all `45` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `56` dotted lowercase `<area>.<thing>` engine commands.
 
+use crate::commands_clip as cc;
 use crate::commands_edit as ce;
 use crate::commands_nurbs as cn;
+use crate::commands_render as cr;
 use crate::commands_scene as sc;
 use crate::commands_solids as cs;
 use crate::commands_view as cv;
@@ -37,6 +39,8 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "transform.rotate" | "Rotate Selection" | "Rotate selected objects around their bounding centroid" | ce::P_ROTATE => true, ce::cmd_transform_rotate;
     "transform.scale" | "Scale Selection" | "Uniformly scale selected objects around their centroid" | ce::P_SCALE => true, ce::cmd_transform_scale;
     "transform.delete" | "Delete Selection" | "Remove selected unlocked objects from the document" | &[] => true, ce::cmd_transform_delete;
+    "edit.color" | "Object Color" | "Override face or edge RGB colour on selected objects" | cr::P_COLOR => true, cr::cmd_edit_color;
+    "edit.alpha" | "Object Alpha" | "Override per-object translucency alpha in [0, 1] or Reset" | cr::P_ALPHA => true, cr::cmd_edit_alpha;
     "select.all" | "Select All" | "Select all visible unlocked objects" | &[] => false, ce::cmd_select_all;
     "select.by_id" | "Select By ID" | "Select a single object by its 1-based EntityId" | ce::P_BY_ID => false, ce::cmd_select_by_id;
     "select.clear" | "Clear Selection" | "Deselect all objects" | &[] => false, ce::cmd_select_clear;
@@ -45,12 +49,21 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "select.show" | "Show Hidden" | "Restore all hidden objects (S shortcut)" | &[] => true, ce::cmd_select_show;
     "layer.create" | "Create Layer" | "Create and activate a named CAD layer" | ce::P_LAYER_CREATE => true, ce::cmd_layer_create;
     "layer.set_visible" | "Set Layer Visibility" | "Show or hide a layer by LayerId" | ce::P_LAYER_VIS => false, ce::cmd_layer_set_visible;
+    "clip.add" | "Add Clipping Plane" | "Add an oriented Clipping Plane (XY, YZ, ZX, Normal, 3Point; <= 6)" | cc::P_CLIP_ADD => true, cc::cmd_clip_add;
+    "clip.flip" | "Flip Clipping Plane" | "Reverse the kept and cut sides of selected/active clipping planes" | &[] => true, cc::cmd_clip_flip;
+    "clip.toggle" | "Toggle Clipping" | "Enable/disable clipping planes or section-cut cap fill" | cc::P_CLIP_TOGGLE => false, cc::cmd_clip_toggle;
+    "clip.clear" | "Clear Clipping Planes" | "Remove all clipping planes from the document" | &[] => true, cc::cmd_clip_clear;
     "view.fit" | "Fit View" | "Frame camera to selected objects or entire scene" | &[] => false, cv::cmd_view_fit;
     "view.standard" | "Standard View" | "Snap camera to Isometric, Top, Front, Right, Back, or Left" | cv::P_VIEW_STD => false, cv::cmd_view_standard;
     "view.projection" | "Toggle Projection" | "Switch between Perspective and scale-matched Orthographic" | cv::P_VIEW_PROJ => false, cv::cmd_view_projection;
     "view.display_mode" | "Display Mode" | "Switch shading (shaded_edges, shaded, wireframe, arctic, xray)" | cv::P_VIEW_STYLE => false, cv::cmd_view_display_mode;
     "view.arctic" | "Arctic Shadows" | "Toggle McNeel Rhino3D-style Arctic GTAO and ground contact shadows" | cv::P_OPT_BOOL => false, cv::cmd_view_arctic;
+    "view.outline" | "Silhouette Outline" | "Toggle black silhouette outlines around solids (Outline On/Off)" | cv::P_OPT_BOOL => false, cr::cmd_view_outline;
     "view.shadows" | "Contact Shadows" | "Toggle GTAO and ground contact shadows in any display mode" | cv::P_OPT_BOOL => false, cv::cmd_view_shadows;
+    "view.lighting" | "Surface Lighting" | "Toggle studio headlight vs flat authored colour (View Lighting)" | cv::P_OPT_BOOL => false, cr::cmd_view_lighting;
+    "view.backfaces" | "Diagnostic Backfaces" | "Tint back-facing triangles vivid diagnostic red (View Backfaces)" | cv::P_OPT_BOOL => false, cr::cmd_view_backfaces;
+    "view.edges" | "Surface Edges" | "Show or hide surface/mesh crease edges (View Show|Hide Edges)" | cv::P_OPT_BOOL => false, cr::cmd_view_edges;
+    "view.point_size" | "Point Size" | "Set global point and PointCloud radius multiplier (0.25..=16.0)" | cr::P_POINT_SIZE => false, cr::cmd_view_point_size;
     "view.opacity" | "Surface Opacity" | "Set solid face translucency in [0.05, 1.0]" | cv::P_OPACITY => false, cv::cmd_view_opacity;
     "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
     "view.section_plane" | "Section Plane" | "Enable or disable horizontal Z section clipping" | cv::P_SECTION => false, cv::cmd_view_section_plane;
@@ -110,7 +123,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 45);
+        assert_eq!(COMMANDS.len(), 56);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

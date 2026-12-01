@@ -39,7 +39,7 @@ mod cli {
     };
     use laika_viewer_mcp::McpServer;
     use laika_viewer_model::LayerId;
-    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8_ao};
+    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_with_options};
     use serde_json::json;
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -153,7 +153,8 @@ mod cli {
             }
             let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
             let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
-            let rgba = render_scene_rgba8_ao(
+            let opts = doc.display.to_render_options();
+            let rgba = render_scene_with_options(
                 &rd,
                 &pkt,
                 &doc.camera,
@@ -161,12 +162,8 @@ mod cli {
                 width,
                 height,
                 doc.theme.viewport_bg,
-                doc.display.style,
-                doc.display.opacity,
-                doc.display.section_plane,
+                &opts,
                 None,
-                doc.display.show_grid,
-                doc.display.uses_ao(),
             )
             .map_err(|e| e.to_string())?;
             let png = encode_rgba_png(width, height, &rgba).map_err(|e| e.to_string())?;
@@ -190,8 +187,9 @@ mod cli {
         if lower.ends_with(".laika") {
             *doc = load_laika_archive(&bytes).map_err(|e| e.to_string())?;
         } else if lower.ends_with(".pb") {
+            let raw = crate::render_pb::unpack_maybe_gzip(&bytes)?;
             doc.load_session(
-                decode_session_pb(&bytes).map_err(|e| e.to_string())?,
+                decode_session_pb(&raw).map_err(|e| e.to_string())?,
                 LayerId::DEFAULT,
             );
         } else if lower.ends_with(".json") {

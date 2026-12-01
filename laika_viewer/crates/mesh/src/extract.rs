@@ -42,6 +42,7 @@ pub struct DisplayBatch {
     pub markers: Vec<MarkerDot>,
     pub snap_endpoints: Vec<[f64; 3]>,
     pub local_bounds: AABB,
+    pub is_closed_solid: bool,
 }
 
 /// Extract triangles, topological/crease strokes, and point markers from `geometry`.
@@ -128,7 +129,9 @@ fn push_plane(
     rgba: [f32; 4],
     lim: ExtractLimits,
 ) -> Result<()> {
-    let (o, x, y, h) = (pln.origin(), pln.x_axis(), pln.y_axis(), 250.0);
+    let (o, x, y, z) = (pln.origin(), pln.x_axis(), pln.y_axis(), pln.z_axis());
+    let xl = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+    let h = if xl > 1.01 { 1.0 } else { 250.0 };
     let corners = [(-h, -h), (h, -h), (h, h), (-h, h), (-h, -h)].map(|(u, v)| {
         Point::new(
             o[0] + x[0] * u + y[0] * v,
@@ -136,7 +139,15 @@ fn push_plane(
             o[2] + x[2] * u + y[2] * v,
         )
     });
-    push_polyline(out, &Polyline::new(corners.to_vec()), row, rgba, lim)
+    push_polyline(out, &Polyline::new(corners.to_vec()), row, rgba, lim)?;
+    if pln.name == "Clipping Plane" || pln.name == "clipping_plane" {
+        let len = 0.2 * (xl * h).max(80.0);
+        let tip = Point::new(o[0] + z[0] * len, o[1] + z[1] * len, o[2] + z[2] * len);
+        let mut arrow = Line::from_points(&o, &tip);
+        arrow.arrowhead = Arrowhead::END;
+        push_line(out, &arrow, row, rgba, 4)?;
+    }
+    Ok(())
 }
 
 fn push_obb(
@@ -220,14 +231,8 @@ mod tests {
     #[test]
     fn brep_box_extracts_twelve_triangles_and_twelve_sharp_creases_without_diagonals() {
         let brep = Geometry::BRep(Rc::new(BRep::create_box(120.0, 240.0, 600.0)));
-        let b = extract_geometry(
-            &brep,
-            0,
-            [0.84, 0.74, 0.60, 1.0],
-            [0.12; 4],
-            ExtractLimits::default(),
-        )
-        .unwrap();
+        let lim = ExtractLimits::default();
+        let b = extract_geometry(&brep, 0, [0.84, 0.74, 0.60, 1.0], [0.12; 4], lim).unwrap();
         assert_eq!((b.indices.len(), b.strokes.len()), (36, 12));
         for v in &b.vertices {
             let n = crate::octahedral::oct32_decode(v.normal).unwrap();
@@ -238,14 +243,8 @@ mod tests {
     #[test]
     fn brep_cylinder_and_nurbs_wave_surface_preserve_analytic_normals_and_clean_borders() {
         let cyl = Geometry::BRep(Rc::new(BRep::create_cylinder(100.0, 300.0)));
-        let cb = extract_geometry(
-            &cyl,
-            0,
-            [0.84, 0.74, 0.60, 1.0],
-            [0.12; 4],
-            ExtractLimits::default(),
-        )
-        .unwrap();
+        let lim = ExtractLimits::default();
+        let cb = extract_geometry(&cyl, 0, [0.84, 0.74, 0.60, 1.0], [0.12; 4], lim).unwrap();
         assert!(
             cb.indices.len() >= 96
                 && cb
@@ -255,14 +254,7 @@ mod tests {
         );
 
         let wave = Geometry::NurbsSurface(Rc::new(Primitives::wave_surface(400.0, 45.0)));
-        let wb = extract_geometry(
-            &wave,
-            1,
-            [0.52, 0.68, 0.78, 1.0],
-            [0.12; 4],
-            ExtractLimits::default(),
-        )
-        .unwrap();
+        let wb = extract_geometry(&wave, 1, [0.52, 0.68, 0.78, 1.0], [0.12; 4], lim).unwrap();
         assert!(wb.vertices.len() >= 625 && !wb.strokes.is_empty());
     }
 }
