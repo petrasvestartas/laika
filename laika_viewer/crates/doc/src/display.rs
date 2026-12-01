@@ -25,9 +25,9 @@ const fn default_ground_shadow() -> bool {
     true
 }
 
-/// The Session Viewer's Arctic outline: about one and a half logical pixels.
+/// The Session Viewer's Arctic outline: with the edges drawn over it, three to four pixels at a pixel ratio of three.
 const fn default_outline_px() -> f32 {
-    1.5
+    0.5
 }
 
 impl DisplaySettings {

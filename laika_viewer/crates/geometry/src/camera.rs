@@ -38,8 +38,8 @@ impl Default for OrbitCamera {
         Self {
             target_m: [0.0, 0.0, 0.45],
             distance_m: 3.2,
-            yaw_rad: -core::f64::consts::FRAC_PI_4,
-            pitch_rad: 0.558_505_360_638_185_5,
+            yaw_rad: -2.0 * core::f64::consts::FRAC_PI_3,
+            pitch_rad: core::f64::consts::FRAC_PI_6,
             fov_y_rad: 0.872_664_625_997_164_8,
             orthographic: false,
         }
@@ -141,7 +141,8 @@ impl OrbitCamera {
     /// Snap orientation to one of the 6 standard architectural views.
     pub fn set_standard_view(&mut self, view: StandardView) {
         let (yaw, pitch) = match view {
-            StandardView::Isometric => (-core::f64::consts::FRAC_PI_4, 0.558_505_360_638_185_5),
+            // the Session Viewer's isometric: from 30 degrees up, 120 degrees round from +x toward -y
+            StandardView::Isometric => (-2.0 * core::f64::consts::FRAC_PI_3, core::f64::consts::FRAC_PI_6),
             StandardView::Top => (-core::f64::consts::FRAC_PI_2, MAX_PITCH_RAD),
             StandardView::Front => (-core::f64::consts::FRAC_PI_2, 0.0),
             StandardView::Right => (0.0, 0.0),

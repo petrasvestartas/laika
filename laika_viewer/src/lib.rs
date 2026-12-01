@@ -203,7 +203,7 @@ mod web_app {
             "view left" => preset(doc, "left"),
             "view bottom" => {
                 preset(doc, "top");
-                doc.camera.yaw_rad = 0.0;
+                doc.camera.yaw_rad = -core::f64::consts::FRAC_PI_2;
                 doc.camera.pitch_rad = -1.560;
             }
             "view orthographic" => {

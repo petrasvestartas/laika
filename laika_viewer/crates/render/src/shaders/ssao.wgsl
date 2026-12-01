@@ -224,29 +224,32 @@ fn fs_blur_x(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     return bilateral_blur(pos.xy, vec2<i32>(1, 0));
 }
 
-// Arctic silhouettes: black within `outline.x` px of where a solid meets the background or steps in depth past what its own
-// slope explains, so every solid reads by its outline as in the Session Viewer.
+// Arctic silhouettes, as the Session Viewer drew them: a pixel goes black within `outline.x` px of a solid in front of where
+// its own surface would be there (its depth carried along its slope), or of any solid when it is background; one side of each
+// edge only, so crowded edges stay lines and surfaces seen edge-on stay grey.
+fn along_or(c: vec2<i32>, fallback: f32) -> f32 {
+    let z = load_z(c);
+    return select(fallback, along_from_z(z), z > 0.0);
+}
+
 fn silhouette(c: vec2<i32>) -> f32 {
     let r = ubo.outline.x;
     if (r <= 0.0) { return 0.0; }
     let zc = load_z(c);
     let solid_c = zc > 0.0;
     let ac = select(0.0, along_from_z(zc), solid_c);
-    let step_mm = pixel_mm_at(max(ac, 1.0)) * (2.0 * r + 3.0) * 1.5;
+    let gx = 0.5 * (along_or(c + vec2<i32>(1, 0), ac) - along_or(c - vec2<i32>(1, 0), ac));
+    let gy = 0.5 * (along_or(c + vec2<i32>(0, 1), ac) - along_or(c - vec2<i32>(0, 1), ac));
+    let tol = max(pixel_mm_at(max(ac, 1.0)) * 2.0, 3.0);
     var hit = 0.0;
     for (var i = 0; i < 16; i++) {
-        let a = f32(i) * 0.392699;
-        let d = vec2<f32>(cos(a), sin(a));
+        let d = vec2<f32>(cos(f32(i) * 0.392699), sin(f32(i) * 0.392699));
         for (var k = 1; k <= 2; k++) {
-            let q = c + vec2<i32>(round(d * r * f32(k) * 0.5));
-            let zq = load_z(q);
-            let solid_q = zq > 0.0;
-            if (solid_q != solid_c) {
-                hit = 1.0;
-            } else if (solid_c) {
-                let aq = along_from_z(zq);
-                if (abs(aq - ac) > max(step_mm, 4.0)) { hit = 1.0; }
-            }
+            let o = vec2<i32>(round(d * r * f32(k) * 0.5));
+            let zq = load_z(c + o);
+            if (zq <= 0.0) { continue; }
+            let expected = ac + gx * f32(o.x) + gy * f32(o.y);
+            if (!solid_c || along_from_z(zq) < expected - tol) { hit = 1.0; }
         }
     }
     return hit;

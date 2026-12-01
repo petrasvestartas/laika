@@ -21,7 +21,7 @@ pub struct SsaoUniform {
     pub cplane_n: [f32; 4],
     pub params: [f32; 4],
     pub light_dir: [f32; 4],
-    pub outline: [f32; 4], // x = outline half width px (0 = none), the Arctic silhouettes
+    pub outline: [f32; 4], // x = outline width px (0 = none), the Arctic silhouettes
 }
 
 const _: () = assert!(core::mem::size_of::<SsaoUniform>() == 144);
@@ -155,7 +155,7 @@ impl SsaoPass {
             self.pong_tex = alloc_r8(&rd.device, pw, ph);
             self.size_px = [pw, ph];
         }
-        let outline = [0.5 * self.outline_px.max(0.0), 0.0, 0.0, 0.0];
+        let outline = [self.outline_px.max(0.0), 0.0, 0.0, 0.0];
         let mut ubo = SsaoUniform { outline, ..SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style) };
         ubo.light_dir[3] = if self.ground { 1.0 } else { 0.0 };
         rd.queue.write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
