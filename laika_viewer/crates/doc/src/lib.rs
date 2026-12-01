@@ -14,12 +14,16 @@
 pub mod bounds;
 pub mod display;
 pub mod document;
+pub mod ext;
 pub mod layer;
 pub mod selection;
 pub mod sync;
 pub mod undo;
 
-pub use display::{DisplaySettings, GizmoSettings};
+pub use display::{
+    DisplaySettings, GizmoSettings, SNAP_ALL, SNAP_CENTER, SNAP_END, SNAP_MID, SNAP_NEAR,
+    SNAP_PERP, SNAP_VERTEX,
+};
 pub use document::{Document, EntityRecord};
 pub use layer::Layer;
 pub use selection::{ControlId, ControlNet, SelectionMode, SelectionState, SubTarget};

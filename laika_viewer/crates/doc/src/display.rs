@@ -1,8 +1,25 @@
-//! Serializable viewport `DisplaySettings` and 3D Gumball `GizmoSettings`.
+//! Serializable viewport `DisplaySettings`, `SNAP_*` bitmasks, and 3D Gumball `GizmoSettings`.
 
 use laika_viewer_geometry::GizmoAlign;
 use laika_viewer_render::DisplayStyle;
 use serde::{Deserialize, Serialize};
+
+/// Snap kind bitmask flags (`End`, `Mid`, `Center`, `Vertex`, `Near`, `Perp`).
+pub const SNAP_END: u8 = 1 << 0;
+pub const SNAP_MID: u8 = 1 << 1;
+pub const SNAP_CENTER: u8 = 1 << 2;
+pub const SNAP_VERTEX: u8 = 1 << 3;
+pub const SNAP_NEAR: u8 = 1 << 4;
+pub const SNAP_PERP: u8 = 1 << 5;
+pub const SNAP_ALL: u8 = 0x3F;
+
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_snap_mask() -> u8 {
+    SNAP_ALL
+}
 
 /// Alignment mode and optional relocated pivot for the 3D Gumball manipulator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,14 +49,21 @@ pub struct DisplaySettings {
     /// Monotonic counter bumped by `Layers All` (`layer.panel {"mode":"all"}`) to unfold all layer rows.
     #[serde(default)]
     pub layers_expand_all: u64,
+    /// Whether child objects hung under an `Element` (`attributes` group) are displayed.
+    #[serde(default)]
+    pub element_attributes: bool,
+    /// Whether `Element` joint/contact/cut interaction outlines are displayed.
+    #[serde(default = "default_true")]
+    pub element_interactions: bool,
+    /// Active object-snap kind bitmask (`SNAP_END | SNAP_MID | ...`).
+    #[serde(default = "default_snap_mask")]
+    pub snap_mask: u8,
 }
 
-/// Contact shadows on the construction plane, as the viewer has had them.
 const fn default_ground_shadow() -> bool {
     true
 }
 
-/// The Session Viewer's Arctic outline: with the edges drawn over it, three to four pixels at a pixel ratio of three.
 const fn default_outline_px() -> f32 {
     0.5
 }
@@ -63,6 +87,9 @@ impl Default for DisplaySettings {
             ground_shadow: default_ground_shadow(),
             layers_panel: false,
             layers_expand_all: 0,
+            element_attributes: false,
+            element_interactions: true,
+            snap_mask: SNAP_ALL,
         }
     }
 }

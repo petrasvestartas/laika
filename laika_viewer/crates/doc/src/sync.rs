@@ -3,7 +3,7 @@
 //! computes world `AABB` bounds, and collects endpoint `OSnap` candidates.
 
 use crate::document::Document;
-use laika_rs::{AABB, Point, Xform};
+use laika_rs::{AABB, Geometry, Point, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
     ExtractLimits, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, InstanceRow, extract_geometry,
@@ -59,8 +59,18 @@ impl Document {
                     .unwrap_or(default_tint)
             });
             // an object past the extraction limits is drawn empty, its instance row kept, so the rest of the scene still draws
+            let stripped_elem;
+            let draw_geo = match (self.display.element_interactions, geo) {
+                (false, Geometry::Element(elem)) => {
+                    let mut c = (**elem).clone();
+                    c.features.clear();
+                    stripped_elem = Geometry::Element(std::rc::Rc::new(c));
+                    &stripped_elem
+                }
+                _ => geo,
+            };
             let batch = extract_geometry(
-                geo,
+                draw_geo,
                 row_idx as u32,
                 layer_rgba,
                 edge_rgba,

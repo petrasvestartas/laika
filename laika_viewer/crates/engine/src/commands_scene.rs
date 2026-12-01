@@ -1,19 +1,13 @@
-//! Timber `Element` joinery (`element.box`), 3D Gumball (`gumball.*`), and document
-//! lifecycle commands (`doc.demo_scene`, `doc.undo`, `doc.redo`, `doc.clear`).
+//! Timber `Element` joinery (`element.box`, `element.attributes`, `element.interactions`)
+//! and document lifecycle commands (`doc.demo_scene`, `doc.undo`, `doc.redo`, `doc.clear`).
 
-use crate::commands_solids::{opt_vec3, place_origin, pos_f64, req_vec3};
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::commands_solids::{opt_vec3, place_origin, pos_f64};
+use crate::spec::CommandOutput;
 use laika_rs::element::ElementFeature;
 use laika_rs::{Arrowhead, BRep, Element, Line, Point, Polyline, Primitives, Session};
-use laika_viewer_doc::{Document, GizmoSettings};
-use laika_viewer_geometry::GizmoAlign;
-use laika_viewer_model::{Error, LayerId, Result, Rgba8};
+use laika_viewer_doc::Document;
+use laika_viewer_model::{LayerId, Result, Rgba8};
 use serde_json::{Value, json};
-
-pub const P_GUMBALL_ALIGN: &[ParamSpec] =
-    &[ParamSpec::req("mode", "string", "world | object | cplane")];
-pub const P_GUMBALL_PIVOT: &[ParamSpec] =
-    &[ParamSpec::req("point", "vec3", "Custom pivot [x,y,z] mm")];
 
 pub fn cmd_element_box(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let origin = opt_vec3(args, "origin", [0.0, 0.0, 0.0])?;
@@ -199,47 +193,34 @@ pub fn cmd_doc_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput>
     })
 }
 
-pub fn cmd_gumball_align(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args.get("mode").and_then(Value::as_str).unwrap_or("world");
-    let align = match raw.to_ascii_lowercase().as_str() {
-        "world" => GizmoAlign::World,
-        "object" | "local" => GizmoAlign::Object,
-        "cplane" => GizmoAlign::CPlane,
-        other => return Err(Error::invalid(format!("unknown gumball mode `{other}`"))),
-    };
-    doc.gizmo.align = align;
+pub fn cmd_element_attributes(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.element_attributes);
+    doc.display.element_attributes = on;
     doc.bump_revision();
-    let label = format!("{align:?}");
+    let s = if on { "On" } else { "Off" };
     Ok(CommandOutput {
-        command_id: "gumball.align".to_owned(),
-        message: format!("Gumball aligned to {label}"),
+        command_id: "element.attributes".to_owned(),
+        message: format!("Element Attributes {s}"),
         created: Vec::new(),
-        data: json!({ "align": label }),
+        data: json!({ "enabled": on }),
     })
 }
 
-pub fn cmd_gumball_pivot(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let pt = req_vec3(args, "point")?;
-    doc.gizmo.custom_pivot_mm = Some(pt);
+pub fn cmd_element_interactions(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.element_interactions);
+    doc.display.element_interactions = on;
     doc.bump_revision();
+    let s = if on { "On" } else { "Off" };
     Ok(CommandOutput {
-        command_id: "gumball.pivot".to_owned(),
-        message: format!(
-            "Gumball pivot set to [{:.1}, {:.1}, {:.1}] mm",
-            pt[0], pt[1], pt[2]
-        ),
+        command_id: "element.interactions".to_owned(),
+        message: format!("Element Interactions {s}"),
         created: Vec::new(),
-        data: json!({ "pivot_mm": pt }),
-    })
-}
-
-pub fn cmd_gumball_reset(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    doc.gizmo = GizmoSettings::default();
-    doc.bump_revision();
-    Ok(CommandOutput {
-        command_id: "gumball.reset".to_owned(),
-        message: "Gumball reset to World centroid".to_owned(),
-        created: Vec::new(),
-        data: json!({ "align": "World", "pivot_mm": Value::Null }),
+        data: json!({ "enabled": on }),
     })
 }

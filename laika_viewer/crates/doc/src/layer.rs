@@ -194,6 +194,7 @@ impl Document {
                 kind: rec.kind,
                 layer: dst_layer,
                 visible: rec.visible,
+                locked: rec.locked,
             });
         }
         let new_root = id_map.first().map_or(id, |&(_, v)| v);

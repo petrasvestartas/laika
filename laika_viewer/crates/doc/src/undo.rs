@@ -136,6 +136,7 @@ impl Document {
                     kind,
                     layer: assigned,
                     visible: geo.is_visible(),
+                    locked: false,
                 });
             }
         }
