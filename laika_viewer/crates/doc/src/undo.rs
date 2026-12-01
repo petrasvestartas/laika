@@ -111,16 +111,41 @@ impl Document {
         let mut group_layers: HashMap<String, LayerId> = HashMap::new();
         for guid in self.session.order() {
             // the group path of the object, from the root's child down to its parent
-            let mut path: Vec<String> = Vec::new();
+            let mut path: Vec<(String, Option<Rgba8>)> = Vec::new();
             if let Some(node) = self.session.get_node(&guid) {
                 let ancestors = node.borrow().ancestors();
                 for group in ancestors.iter().rev().skip(1) {
-                    path.push(group.borrow().name.clone());
+                    let g = group.borrow();
+                    let seg = self
+                        .session
+                        .get_object(&g.name)
+                        .map(laika_rs::Geometry::name)
+                        .filter(|s| !s.is_empty() && !s.starts_with("my_"))
+                        .map_or_else(|| g.name.clone(), str::to_owned);
+                    let gc = g.color.as_ref().map(|c| {
+                        Rgba8::rgb(
+                            (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                            (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                            (c.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+                        )
+                    });
+                    if let Some(last) = path.last_mut()
+                        && last.0 == seg
+                    {
+                        last.1 = last.1.or(gc);
+                    } else {
+                        path.push((seg, gc));
+                    }
                 }
             }
             let mut object_layer = layer;
             for depth in 1..=path.len() {
-                let key = path[..depth].join("/");
+                let key = path[..depth]
+                    .iter()
+                    .map(|(n, _)| n.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let (seg_name, seg_col) = (&path[depth - 1].0, path[depth - 1].1.unwrap_or(colour));
                 // a layer of that path already there (a reload of the scene) is kept, with its visibility
                 let parent = object_layer;
                 object_layer = match group_layers.get(&key) {
@@ -129,10 +154,10 @@ impl Document {
                         let existing = self
                             .layers
                             .iter()
-                            .find(|l| l.name == key && l.parent == Some(parent))
+                            .find(|l| l.name == *seg_name && l.parent == Some(parent))
                             .map(|l| l.id);
                         let id = existing.unwrap_or_else(|| {
-                            self.create_layer(key.clone(), colour, Some(parent))
+                            self.create_layer(seg_name.clone(), seg_col, Some(parent))
                         });
                         group_layers.insert(key, id);
                         id
@@ -167,6 +192,54 @@ impl Document {
         }
         self.sync_clipping_planes();
         self.bump_revision();
+    }
+
+    /// Update `pkt.instances`, `pkt.world_translations_mm`, and `pkt.solid_min_z_mm` in `O(records)`
+    /// without re-tessellating any `BRep`, `Element`, or `NurbsSurface` (`false` if row count drifted).
+    pub fn refresh_packet_instances(&self, pkt: &mut laika_viewer_render::ScenePacket) -> bool {
+        use laika_rs::{Geometry, Xform};
+        use laika_viewer_mesh::{FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, split_world_xform};
+        if pkt.instances.len() != self.records.len()
+            || pkt.world_translations_mm.len() != self.records.len()
+            || pkt.local_bounds.len() != self.records.len()
+        {
+            return false;
+        }
+        let world_xforms = self.session.world_xforms();
+        let sel_set: std::collections::HashSet<_> =
+            self.selection.selected.iter().copied().collect();
+        let mut solid_min_z: Option<f64> = None;
+        for (row, rec) in self.records.iter().enumerate() {
+            let xf = world_xforms
+                .get(&rec.guid)
+                .cloned()
+                .unwrap_or_else(Xform::identity);
+            let (model, wt) = split_world_xform(&xf);
+            (pkt.instances[row].model, pkt.world_translations_mm[row]) = (model, wt);
+            let mut flags =
+                pkt.instances[row].flags & !(FLAG_SELECTED | FLAG_HOVERED | FLAG_HIDDEN);
+            let vis = self
+                .session
+                .get_object(&rec.guid)
+                .is_some_and(Geometry::is_visible);
+            if !self.is_layer_visible(rec.layer) || !vis || !rec.visible {
+                flags |= FLAG_HIDDEN;
+            }
+            if sel_set.contains(&rec.id) {
+                flags |= FLAG_SELECTED;
+            } else if self.selection.hovered == Some(rec.id) {
+                flags |= FLAG_HOVERED;
+            }
+            pkt.instances[row].flags = flags;
+            if (flags & FLAG_HIDDEN) == 0
+                && pkt.solid_rows.get(row).copied().unwrap_or(false)
+                && let Some((lo, _)) = pkt.row_world_bounds(row)
+            {
+                solid_min_z = Some(solid_min_z.map_or(lo[2], |cur| cur.min(lo[2])));
+            }
+        }
+        (pkt.solid_min_z_mm, pkt.revision) = (solid_min_z, self.revision);
+        true
     }
 }
 

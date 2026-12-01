@@ -1,15 +1,13 @@
 //! Full-slide painter: 2D paper column, subtle divider, 3D open-circle nodes & elongated
 //! arrowheads + haloed TeX labels clipped to the 3D side, headers, `say` prose, and progress bar.
 
-use crate::flat::{ARROWHEAD_ASPECT, ARROWHEAD_LENGTH, circle};
-use crate::geometry::SpatialKind;
 use crate::paint_atlas::Atlas;
 use crate::paint_frame::{Frame, c32};
-use crate::paint_logos::logos;
-use crate::paint_prims::{Out, draw, prim};
+use crate::paint_logos::{logos, paint_spatial_markers};
+use crate::paint_prims::{Out, draw, halo_prim, prim};
 use crate::run_types::{DPrim, Draw, H, Stage, W};
 use crate::tex::Rgba;
-use crate::tween::{smooth, with_alpha};
+use crate::tween::smooth;
 use egui::{Pos2, Rect, Shape as EShape, Stroke};
 
 const SAY: f32 = 40.0;
@@ -38,59 +36,6 @@ fn text(
             color: c,
         };
         prim(out, atlas, f, &d, true);
-    }
-}
-
-fn paint_spatial_markers(stage: &Stage, left: &mut Out, atlas: &mut Atlas, f: &Frame, bg: Rgba) {
-    let view = stage.view(stage.now);
-    for sp in &stage.objects3 {
-        if sp.kind != SpatialKind::Arrow || sp.color[3] <= 0.02 || sp.reveal <= 0.001 {
-            continue;
-        }
-        let [p0, p1, ..] = sp.pts.as_slice() else {
-            continue;
-        };
-        let tip3 = core::array::from_fn(|i| p0[i] + (p1[i] - p0[i]) * f64::from(sp.reveal));
-        let (a, b) = (view.project(*p0), view.project(tip3));
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let len = d[0].hypot(d[1]);
-        if len < 0.5 {
-            continue;
-        }
-        let u = [d[0] / len, d[1] / len];
-        let head = ARROWHEAD_LENGTH.min(len * 0.45);
-        let base = [b[0] - head * u[0], b[1] - head * u[1]];
-        let half = head * ARROWHEAD_ASPECT / 2.0;
-        let n = [-u[1] * half, u[0] * half];
-        let tip_draw = Draw::Path {
-            pts: vec![
-                b,
-                [base[0] + n[0], base[1] + n[1]],
-                [base[0] - n[0], base[1] - n[1]],
-            ],
-            closed: true,
-            width: 0.0,
-            color: sp.color,
-            dash: false,
-            fill: Some(sp.color),
-        };
-        draw(left, atlas, f, &tip_draw, bg, false);
-    }
-    for sp in &stage.objects3 {
-        if sp.kind != SpatialKind::Point || sp.color[3] <= 0.02 || sp.reveal <= 0.001 {
-            continue;
-        }
-        let Some(&p0) = sp.pts.first() else { continue };
-        let radius = 5.4 * sp.size * sp.reveal.sqrt();
-        let node_draw = Draw::Path {
-            pts: circle(view.project(p0), radius),
-            closed: true,
-            width: (sp.width * 0.85).clamp(1.6, 2.8),
-            color: sp.color,
-            dash: false,
-            fill: Some(with_alpha(bg, sp.color[3])),
-        };
-        draw(left, atlas, f, &node_draw, bg, false);
     }
 }
 
@@ -150,12 +95,25 @@ pub fn paint_with_options(
         painter: &spatial,
         mesh: None,
     };
+    let (spatial_draws, panel_draws) = draws.split_at(stage.spatial.min(draws.len()));
+    for d in spatial_draws {
+        if let Draw::Label(prims) = d {
+            for p in prims {
+                halo_prim(&mut left, atlas, scene_side, p, bg, snap);
+            }
+        } else {
+            draw(&mut left, atlas, scene_side, d, bg, snap);
+        }
+    }
     if with_3d_markers {
         paint_spatial_markers(stage, &mut left, atlas, scene_side, bg);
     }
-    let (spatial_draws, panel_draws) = draws.split_at(stage.spatial.min(draws.len()));
     for d in spatial_draws {
-        draw(&mut left, atlas, scene_side, d, bg, snap);
+        if let Draw::Label(prims) = d {
+            for p in prims {
+                prim(&mut left, atlas, scene_side, p, snap);
+            }
+        }
     }
     left.flush();
     for d in panel_draws {

@@ -249,3 +249,9 @@ impl RenderDevice {
         Ok(Self { device, queue })
     }
 }
+
+impl FrameUniform {
+    pub fn as_bytes(&self) -> &[u8] {
+        bytemuck::bytes_of(self)
+    }
+}

@@ -12,6 +12,7 @@ use laika_viewer_geometry::{
     laika_rs::{Point, Xform},
     typed_value,
 };
+use laika_viewer_render::ScenePacket;
 use serde::{Deserialize, Serialize};
 
 /// Serializable floating prompt opened when clicking a Gumball handle without dragging.
@@ -89,7 +90,7 @@ impl GizmoDragSession {
             let tp = delta.transform_point(&Point::new(p[0], p[1], p[2]));
             doc.gizmo.custom_pivot_mm = Some([tp[0], tp[1], tp[2]]);
         }
-        doc.bump_revision();
+        doc.bump_instance_revision();
         true
     }
 
@@ -101,7 +102,7 @@ impl GizmoDragSession {
                 doc.session.set_xform(&guid, base_xf);
             }
             doc.gizmo.custom_pivot_mm = self.initial_custom_pivot;
-            doc.bump_revision();
+            doc.bump_instance_revision();
         }
     }
 }
@@ -152,6 +153,7 @@ pub fn show_number_box(
     ui: &egui::Ui,
     vp_rect: &egui::Rect,
     doc: &mut Document,
+    pkt: &ScenePacket,
     state: &mut UiState,
 ) -> Option<egui::Rect> {
     if !state.show_gizmo || doc.selection.selected.is_empty() {
@@ -160,7 +162,7 @@ pub fn show_number_box(
         }
         return None;
     }
-    let gizmo = doc.active_gizmo()?;
+    let gizmo = doc.active_gizmo_with_packet(pkt)?;
     let nb = state.gizmo_number_box.as_mut()?;
     let s = gizmo.mm_per_px(&doc.camera, f64::from(vp_rect.height().max(1.0)));
     let pin = project_world_to_viewport(doc, vp_rect, gizmo.handle_point_mm(nb.handle, s))

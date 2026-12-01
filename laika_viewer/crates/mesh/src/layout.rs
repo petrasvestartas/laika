@@ -17,6 +17,7 @@ pub const FLAG_ALPHA_OVERRIDE: u32 = 1 << 7;
 pub const FLAG_FACE_OVERRIDE: u32 = 1 << 8;
 pub const FLAG_EDGE_OVERRIDE: u32 = 1 << 9;
 pub const FLAG_POINT_CLOUD: u32 = 1 << 10;
+pub const FLAG_NODE_COLOR: u32 = 1 << 11;
 
 pub const STROKE_ARROWHEAD: u32 = 1 << 0;
 pub const STROKE_SURFACE_EDGE: u32 = 1 << 1;

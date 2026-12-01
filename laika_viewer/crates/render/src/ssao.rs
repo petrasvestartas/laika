@@ -1,7 +1,8 @@
-//! `SsaoPass`: screen-space Jimenez GTAO horizon occlusion + 3D `CPlane` ground-plane
-//! contact shadows + 2-pass separable cross-bilateral filter for Arctic & Studio modes.
+//! `SsaoPass`: half/DPR-scaled Jimenez GTAO horizon occlusion + scene-bounded floor contact
+//! shadows + depth-aware bilateral upsample + full-resolution crisp Arctic silhouettes.
 
 use crate::device::RenderDevice;
+use crate::packet::{begin_color_pass, build_entry_pipeline, create_tex_2d, tex_bgl_entry};
 use crate::pipelines::bgl_entry;
 use crate::shaders::SSAO_WGSL;
 use bytemuck::{Pod, Zeroable};
@@ -17,11 +18,11 @@ pub struct SsaoUniform {
     pub cam_right: [f32; 4],
     pub cam_up: [f32; 4],
     pub cam_fwd: [f32; 4],
-    pub cplane_o: [f32; 4],
-    pub cplane_n: [f32; 4],
-    pub params: [f32; 4],
-    pub light_dir: [f32; 4],
-    pub ambient: [f32; 4], // [outline px (0 = none), sample reach cap px, ground height mm (rebased), 0]
+    pub cplane_o: [f32; 4], // [ao_width_px, ao_height_px, 0, dist_mm | ortho_span_mm]
+    pub cplane_n: [f32; 4], // [cplane_nx, cplane_ny, cplane_nz, ao_radius_mm]
+    pub params: [f32; 4],   // [full_width_px, full_height_px, ground_radius_mm, strength]
+    pub light_dir: [f32; 4], // [footprint_cx_rel, footprint_cy_rel, footprint_reach_mm, ground_on]
+    pub ambient: [f32; 4],  // [outline_px, sample_reach_cap_px, ground_height_rel_mm, 0]
 }
 
 const _: () = assert!(core::mem::size_of::<SsaoUniform>() == 144);
@@ -53,16 +54,16 @@ impl SsaoUniform {
             cam_right: v4(r, sx),
             cam_up: v4(u, sy),
             cam_fwd: v4(f, z0),
-            cplane_o: v4(rel(cp.origin_mm), z1),
+            cplane_o: [vw as f32, vh as f32, 0.0, z1 as f32],
             cplane_n: v4(cp.z_axis, r_ao),
             params: [vw as f32, vh as f32, r_gnd as f32, 1.0],
-            light_dir: [0.485_1, -0.379_0, 0.788_0, 1.0],
-            ambient: [0.0, 256.0, (floor - anc[2]) as f32, 0.0],
+            light_dir: [0.0, 0.0, 0.0, 1.0],
+            ambient: [0.0, 128.0, (floor - anc[2]) as f32, 0.0],
         }
     }
 }
 
-/// Reusable GPU pipelines and cached `R8Unorm` ping-pong targets for GTAO + floor shadows.
+/// Reusable GPU pipelines and half/DPR-scaled `R8Unorm` ping-pong targets for GTAO + floor shadows.
 pub struct SsaoPass {
     bgl: wgpu::BindGroupLayout,
     ubo_buf: wgpu::Buffer,
@@ -71,24 +72,14 @@ pub struct SsaoPass {
     composite_pipe: wgpu::RenderPipeline,
     ping_tex: wgpu::Texture,
     pong_tex: wgpu::Texture,
-    size_px: [u32; 2],
-    pub outline_px: f32, // width of the black silhouette outline around every solid, px; 0 draws none
-    pub ground: bool,    // contact shadows on the ground under the solids
-    pub ambient: [f64; 3], // `ScenePacket::ambient`: crease radius, ground radius, ground height, mm
-    pub ppp: f32,          // device pixels per point; the Session Viewer sampled at 1/ppp resolution, 1/4 to 1/2
-}
-
-fn tex_bgl_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
+    ping_v: wgpu::TextureView,
+    pong_v: wgpu::TextureView,
+    ao_size_px: [u32; 2],
+    pub outline_px: f32,
+    pub ground: bool,
+    pub ambient: [f64; 3],
+    pub footprint: [f64; 3],
+    pub ppp: f32,
 }
 
 impl SsaoPass {
@@ -118,19 +109,58 @@ impl SsaoPass {
             contents: bytemuck::bytes_of(&zero),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let r8 = wgpu::TextureFormat::R8Unorm;
+        let (r8, blend) = (
+            wgpu::TextureFormat::R8Unorm,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
+        let (ping_tex, pong_tex) = (alloc_r8(dev, 16, 16), alloc_r8(dev, 16, 16));
+        let ping_v = ping_tex.create_view(&Default::default());
+        let pong_v = pong_tex.create_view(&Default::default());
         Self {
-            ao_pipe: fs_pipe(dev, &layout, &shader, "fs_ao", r8, false),
-            blur_x_pipe: fs_pipe(dev, &layout, &shader, "fs_blur_x", r8, false),
-            composite_pipe: fs_pipe(dev, &layout, &shader, "fs_composite_y", color_format, true),
+            ao_pipe: build_entry_pipeline(
+                dev,
+                &layout,
+                &shader,
+                "vs_main",
+                "fs_ao",
+                &[],
+                r8,
+                None,
+                false,
+            ),
+            blur_x_pipe: build_entry_pipeline(
+                dev,
+                &layout,
+                &shader,
+                "vs_main",
+                "fs_blur_x",
+                &[],
+                r8,
+                None,
+                false,
+            ),
+            composite_pipe: build_entry_pipeline(
+                dev,
+                &layout,
+                &shader,
+                "vs_main",
+                "fs_composite_y",
+                &[],
+                color_format,
+                blend,
+                false,
+            ),
             bgl,
             ubo_buf,
-            ping_tex: alloc_r8(dev, 16, 16),
-            pong_tex: alloc_r8(dev, 16, 16),
-            size_px: [16, 16],
+            ping_tex,
+            pong_tex,
+            ping_v,
+            pong_v,
+            ao_size_px: [16, 16],
             outline_px: 0.0,
             ground: true,
             ambient: [0.0; 3],
+            footprint: [0.0; 3],
             ppp: 1.0,
         }
     }
@@ -148,130 +178,66 @@ impl SsaoPass {
         [w, h]: [u32; 2],
     ) {
         let (pw, ph) = (w.max(1), h.max(1));
-        if self.size_px != [pw, ph] {
-            self.ping_tex = alloc_r8(&rd.device, pw, ph);
-            self.pong_tex = alloc_r8(&rd.device, pw, ph);
-            self.size_px = [pw, ph];
+        let scale = (1.0 / self.ppp.max(1.0)).clamp(0.25, 0.5);
+        let aw = ((pw as f32 * scale).ceil() as u32).max(16);
+        let ah = ((ph as f32 * scale).ceil() as u32).max(16);
+        if self.ao_size_px != [aw, ah] {
+            self.ping_tex = alloc_r8(&rd.device, aw, ah);
+            self.pong_tex = alloc_r8(&rd.device, aw, ah);
+            self.ping_v = self.ping_tex.create_view(&Default::default());
+            self.pong_v = self.pong_tex.create_view(&Default::default());
+            self.ao_size_px = [aw, ah];
         }
         let mut ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], self.ambient);
-        ubo.ambient[0] = self.outline_px.max(0.0);
-        ubo.ambient[1] = 128.0 / (1.0 / self.ppp.max(1.0)).clamp(0.25, 0.5);
-        ubo.light_dir[3] = if self.ground { 1.0 } else { 0.0 };
-        rd.queue.write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
+        (ubo.cplane_o[0], ubo.cplane_o[1]) = (aw as f32, ah as f32);
+        (ubo.ambient[0], ubo.ambient[1]) = (self.outline_px.max(0.0), 128.0 / scale);
+        ubo.light_dir = [
+            (self.footprint[0] - anc[0]) as f32,
+            (self.footprint[1] - anc[1]) as f32,
+            self.footprint[2].max(0.0) as f32,
+            if self.ground { 1.0 } else { 0.0 },
+        ];
+        rd.queue
+            .write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 
-        let ping_v = self.ping_tex.create_view(&Default::default());
-        let pong_v = self.pong_tex.create_view(&Default::default());
-        let bg_ao = self.make_bg(&rd.device, depth_v, &pong_v);
-        let bg_bx = self.make_bg(&rd.device, depth_v, &ping_v);
-        let bg_cy = self.make_bg(&rd.device, depth_v, &pong_v);
-
-        run_fs(enc, "ssao-raw", &ping_v, true, &self.ao_pipe, &bg_ao);
-        run_fs(enc, "ssao-bx", &pong_v, true, &self.blur_x_pipe, &bg_bx);
-        run_fs(enc, "ssao-cy", color_v, false, &self.composite_pipe, &bg_cy);
+        let bg_ao = self.make_bg(&rd.device, depth_v, &self.pong_v);
+        let bg_bx = self.make_bg(&rd.device, depth_v, &self.ping_v);
+        let bg_cy = self.make_bg(&rd.device, depth_v, &self.pong_v);
+        for (lbl, view, clr, pipe, bg) in [
+            ("ssao-raw", &self.ping_v, true, &self.ao_pipe, &bg_ao),
+            ("ssao-bx", &self.pong_v, true, &self.blur_x_pipe, &bg_bx),
+            ("ssao-cy", color_v, false, &self.composite_pipe, &bg_cy),
+        ] {
+            let mut pass = begin_color_pass(enc, lbl, view, clr);
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
 
-    fn make_bg(&self, dev: &wgpu::Device, depth_v: &wgpu::TextureView, src_v: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn make_bg(
+        &self,
+        dev: &wgpu::Device,
+        dv: &wgpu::TextureView,
+        sv: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         let tex = |b, v| wgpu::BindGroupEntry {
             binding: b,
             resource: wgpu::BindingResource::TextureView(v),
         };
+        let ubo = wgpu::BindGroupEntry {
+            binding: 1,
+            resource: self.ubo_buf.as_entire_binding(),
+        };
         dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ssao-bg"),
             layout: &self.bgl,
-            entries: &[
-                tex(0, depth_v),
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.ubo_buf.as_entire_binding(),
-                },
-                tex(2, src_v),
-            ],
+            entries: &[tex(0, dv), ubo, tex(2, sv)],
         })
     }
 }
 
 fn alloc_r8(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
-    dev.create_texture(&wgpu::TextureDescriptor {
-        label: Some("ssao-r8"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    })
-}
-
-fn fs_pipe(
-    dev: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    shader: &wgpu::ShaderModule,
-    fs_entry: &str,
-    format: wgpu::TextureFormat,
-    blend: bool,
-) -> wgpu::RenderPipeline {
-    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(fs_entry),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some("vs_main"),
-            buffers: &[],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fs_entry),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
-fn run_fs(
-    enc: &mut wgpu::CommandEncoder,
-    label: &str,
-    target: &wgpu::TextureView,
-    clear_zero: bool,
-    pipe: &wgpu::RenderPipeline,
-    bg: &wgpu::BindGroup,
-) {
-    let load = if clear_zero {
-        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-    } else {
-        wgpu::LoadOp::Load
-    };
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            resolve_target: None,
-            depth_slice: None,
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
-    });
-    pass.set_pipeline(pipe);
-    pass.set_bind_group(0, bg, &[]);
-    pass.draw(0..3, 0..1);
+    let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    create_tex_2d(dev, "ssao-r8", w, h, wgpu::TextureFormat::R8Unorm, u)
 }

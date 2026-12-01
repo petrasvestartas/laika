@@ -1,17 +1,17 @@
 // Arctic & studio contact shadows (`ssao.wgsl`):
-// 1. `fs_ao`: Jimenez GTAO horizon search on `Depth32Float` solids + contact shadows on the ground under the scene.
-// 2. `fs_blur_x` & `fs_composite_y`: separable 9-tap cross-bilateral filter preventing bleed.
+// 1. `fs_ao`: half/DPR-scaled Jimenez GTAO + scene-bounded floor contact shadows.
+// 2. `fs_blur_x` & `fs_composite_y`: depth-aware bilateral filter/upsample + full-res silhouettes.
 
 struct SsaoUniform {
     eye_rel: vec4<f32>,   // xyz = eye - anchor, w = 1.0 (ortho) | 0.0 (persp)
     cam_right: vec4<f32>, // xyz = right, w = tan(fov_y/2)*aspect | ortho_hw
     cam_up: vec4<f32>,    // xyz = up,    w = tan(fov_y/2)        | ortho_hh
     cam_fwd: vec4<f32>,   // xyz = fwd,   w = z_near_mm           | z_far_mm
-    cplane_o: vec4<f32>,  // xyz = cplane_origin - anchor, w = dist_mm | ortho_span_mm
+    cplane_o: vec4<f32>,  // xy = [ao_width_px, ao_height_px], w = dist_mm | ortho_span_mm
     cplane_n: vec4<f32>,  // xyz = cplane_normal, w = ao_radius_mm
-    params: vec4<f32>,    // [width_px, height_px, ground_radius_mm, strength]
-    light_dir: vec4<f32>, // xyz = studio key light dir, w = ground_shadow_enabled
-    ambient: vec4<f32>,   // [outline px (0 = none), sample reach cap px, ground height mm (rebased), 0]
+    params: vec4<f32>,    // [full_width_px, full_height_px, ground_radius_mm, strength]
+    light_dir: vec4<f32>, // xy = footprint_center_rel, z = footprint_reach_mm, w = ground_enabled
+    ambient: vec4<f32>,   // [outline_px, sample_reach_cap_px, ground_height_rel_mm, 0]
 };
 
 @group(0) @binding(0) var depth_tex: texture_depth_2d;
@@ -26,6 +26,14 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 fn dims_i32() -> vec2<i32> {
     return max(vec2<i32>(ubo.params.xy), vec2<i32>(1));
+}
+
+fn ao_dims_f32() -> vec2<f32> {
+    return max(ubo.cplane_o.xy, vec2<f32>(1.0));
+}
+
+fn full_px(ao_pos: vec2<f32>) -> vec2<f32> {
+    return floor(ao_pos / ao_dims_f32() * ubo.params.xy) + 0.5;
 }
 
 fn load_z(c: vec2<i32>) -> f32 {
@@ -88,12 +96,12 @@ fn gtao_arc(h: f32, n: f32) -> f32 {
     return (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n)) * 0.25;
 }
 
-// The Session Viewer's ambient (laika 1fed35c9^ `ssao.wgsl`), at full resolution: GTAO over 4 slices reaching 8 radii, and
-// on the ground under the scene a horizon search reaching 6 ground radii; each clamped at 0.65.
+// Half/DPR-scaled Session Viewer ambient pass: IGN-jittered GTAO over 3 slices on solids and a
+// footprint-culled 12-direction horizon search on the floor under the scene; each clamped at 0.65.
 @fragment
 fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
-    let c = vec2<i32>(pos.xy);
-    let px = vec2<f32>(c) + 0.5;
+    let px = full_px(pos.xy);
+    let c = vec2<i32>(px);
     let z = load_z(c);
     let ign = fract(52.9829189 * fract(dot(floor(pos.xy), vec2<f32>(0.06711056, 0.00583715))));
 
@@ -112,15 +120,19 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             return 0.0;
         }
         let p_flr = r_orig + r_dir * ((ubo.ambient.z - r_orig.z) / r_dir.z);
+        if (ubo.light_dir.z > 0.0 && length(p_flr.xy - ubo.light_dir.xy) > ubo.light_dir.z) {
+            return 0.0;
+        }
         let along_f = dot(p_flr - ubo.eye_rel.xyz, ubo.cam_fwd.xyz);
         let r_px = min(r_gnd * 6.0 / max(pixel_mm_at(along_f), 1.0e-4), ubo.ambient.y * 0.5);
         let reach = r_gnd * 6.0;
         var sum = 0.0;
-        for (var d = 0u; d < 24u; d++) {
-            let axis = vec2<f32>(cos((f32(d) + ign) * 0.261799388), sin((f32(d) + ign) * 0.261799388));
+        for (var d = 0u; d < 12u; d++) {
+            let ang = (f32(d) + ign) * 0.523598776;
+            let axis = vec2<f32>(cos(ang), sin(ang));
             var hor = 0.0;
-            for (var s = 0u; s < 6u; s++) {
-                let frac = (f32(s) + 0.5 + fract(ign + f32(d) * 0.618034) * 0.5) / 6.0;
+            for (var s = 0u; s < 4u; s++) {
+                let frac = (f32(s) + 0.5 + fract(ign + f32(d) * 0.618034) * 0.5) / 4.0;
                 let q = vec2<i32>(floor(px + axis * max(1.5, r_px * frac * frac)));
                 let zq = load_z(q);
                 if (zq <= 0.0) { continue; }
@@ -133,7 +145,7 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             }
             sum += hor;
         }
-        return clamp(sum * (2.6 / 24.0) * ubo.params.w, 0.0, 0.65);
+        return clamp(sum * (2.6 / 12.0) * ubo.params.w, 0.0, 0.65);
     }
 
     let r_ao = ubo.cplane_n.w;
@@ -147,8 +159,8 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     let step_x = solid_pos(px + vec2<f32>(1.0, 0.0), z) - p;
     let step_y = solid_pos(px + vec2<f32>(0.0, 1.0), z) - p;
     var occ = 0.0;
-    for (var sl = 0u; sl < 4u; sl++) {
-        let ang = (f32(sl) + ign) * 0.785398163;
+    for (var sl = 0u; sl < 3u; sl++) {
+        let ang = (f32(sl) + ign) * 1.047197551;
         let axis = vec2<f32>(cos(ang), sin(ang));
         let tang = step_x * axis.x + step_y * axis.y;
         let side_v = normalize(tang - view_v * dot(tang, view_v));
@@ -160,8 +172,8 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             let sn = n_ang * f32(sgn);
             let low = cos(sn + 1.570796327);
             var hor = low;
-            for (var s = 0u; s < 6u; s++) {
-                let frac = (f32(s) + 0.5) / 6.0;
+            for (var s = 0u; s < 4u; s++) {
+                let frac = (f32(s) + 0.5) / 4.0;
                 let q = vec2<i32>(floor(px + axis * (f32(sgn) * max(1.5, r_px * frac * frac))));
                 let zq = load_z(q);
                 if (zq <= 0.0) { continue; }
@@ -176,26 +188,27 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
         }
         occ += length(proj_n) * sl_occ;
     }
-    return clamp((occ / 4.0) * 1.08 * ubo.params.w, 0.0, 0.65);
+    return clamp((occ / 3.0) * 1.08 * ubo.params.w, 0.0, 0.65);
 }
 
-fn bilateral_blur(pos: vec2<f32>, axis: vec2<i32>) -> f32 {
-    let c = vec2<i32>(pos);
-    let zc = load_z(c);
+@fragment
+fn fs_blur_x(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
+    let ao_max = max(vec2<i32>(ao_dims_f32()) - vec2<i32>(1), vec2<i32>(0));
+    let c = vec2<i32>(pos.xy);
+    let zc = load_z(vec2<i32>(full_px(pos.xy)));
     let is_solid = zc > 0.0;
     let ac = select(0.0, along_from_z(zc), is_solid);
-    let offsets = array<i32, 9>(-6, -4, -2, -1, 0, 1, 2, 4, 6);
+    let offsets = array<i32, 7>(-4, -3, -1, 0, 1, 3, 4);
     var sum = 0.0;
     var wsum = 0.0;
-    for (var i = 0; i < 9; i++) {
-        let step_i = select(offsets[i], i - 4, is_solid);
-        let q = clamp(c + axis * step_i, vec2<i32>(0), dims_i32() - vec2<i32>(1));
-        let zq = load_z(q);
+    for (var i = 0; i < 7; i++) {
+        let step_i = select(offsets[i], i - 3, is_solid);
+        let q = clamp(c + vec2<i32>(step_i, 0), vec2<i32>(0), ao_max);
+        let zq = load_z(vec2<i32>(full_px(vec2<f32>(q) + 0.5)));
         if ((zq > 0.0) != is_solid) { continue; }
-        var w = exp(-f32(step_i * step_i) * select(0.035, 0.11, is_solid));
+        var w = exp(-f32(step_i * step_i) * select(0.06, 0.14, is_solid));
         if (is_solid) {
-            let aq = along_from_z(zq);
-            let diff = abs(ac - aq) / max(ac * 0.022, 2.0);
+            let diff = abs(ac - along_from_z(zq)) / max(ac * 0.024, 2.0);
             w *= exp(-diff * diff);
         }
         sum += textureLoad(ao_src, q, 0).x * w;
@@ -204,45 +217,64 @@ fn bilateral_blur(pos: vec2<f32>, axis: vec2<i32>) -> f32 {
     return sum / max(wsum, 1.0e-6);
 }
 
-@fragment
-fn fs_blur_x(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
-    return bilateral_blur(pos.xy, vec2<i32>(1, 0));
-}
-
-// Arctic silhouettes, as the Session Viewer drew them: a pixel goes black within `ambient.x` px of a solid in front of where
-// its own surface would be there (its depth carried along its slope), or of any solid when it is background; one side of each
-// edge only, so crowded edges stay lines and surfaces seen edge-on stay grey.
 fn along_or(c: vec2<i32>, fallback: f32) -> f32 {
     let z = load_z(c);
     return select(fallback, along_from_z(z), z > 0.0);
 }
 
-fn silhouette(c: vec2<i32>) -> f32 {
+fn silhouette(c: vec2<i32>, zc: f32) -> f32 {
     let r = ubo.ambient.x;
     if (r <= 0.0) { return 0.0; }
-    let zc = load_z(c);
     let solid_c = zc > 0.0;
     let ac = select(0.0, along_from_z(zc), solid_c);
     let gx = 0.5 * (along_or(c + vec2<i32>(1, 0), ac) - along_or(c - vec2<i32>(1, 0), ac));
     let gy = 0.5 * (along_or(c + vec2<i32>(0, 1), ac) - along_or(c - vec2<i32>(0, 1), ac));
     let tol = max(pixel_mm_at(max(ac, 1.0)) * 2.0, 3.0);
-    var hit = 0.0;
-    for (var i = 0; i < 16; i++) {
-        let d = vec2<f32>(cos(f32(i) * 0.392699), sin(f32(i) * 0.392699));
+    for (var i = 0; i < 8; i++) {
+        let d = vec2<f32>(cos(f32(i) * 0.785398163), sin(f32(i) * 0.785398163));
         for (var k = 1; k <= 2; k++) {
             let o = vec2<i32>(round(d * r * f32(k) * 0.5));
             let zq = load_z(c + o);
             if (zq <= 0.0) { continue; }
-            let expected = ac + gx * f32(o.x) + gy * f32(o.y);
-            if (!solid_c || along_from_z(zq) < expected - tol) { hit = 1.0; }
+            if (!solid_c || along_from_z(zq) < ac + gx * f32(o.x) + gy * f32(o.y) - tol) {
+                return 1.0;
+            }
         }
     }
-    return hit;
+    return 0.0;
 }
 
 @fragment
 fn fs_composite_y(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let ao = bilateral_blur(pos.xy, vec2<i32>(0, 1));
-    let ink = silhouette(vec2<i32>(pos.xy));
+    let cf = vec2<i32>(pos.xy);
+    let zc = load_z(cf);
+    let ink = silhouette(cf, zc);
+    let is_solid = zc > 0.0;
+    let ac = select(0.0, along_from_z(zc), is_solid);
+    let ao_max = max(vec2<i32>(ao_dims_f32()) - vec2<i32>(1), vec2<i32>(0));
+    let uv_ao = pos.xy / max(ubo.params.xy, vec2<f32>(1.0)) * ao_dims_f32() - vec2<f32>(0.5);
+    let base = vec2<i32>(floor(uv_ao));
+    let fx = clamp(uv_ao.x - f32(base.x), 0.0, 1.0);
+    let wy_off = array<i32, 5>(-2, -1, 0, 1, 2);
+    var sum = 0.0;
+    var wsum = 0.0;
+    for (var ox = 0; ox < 2; ox++) {
+        let wx = select(1.0 - fx, fx, ox == 1);
+        for (var iy = 0; iy < 5; iy++) {
+            let sy = select(wy_off[iy] * 2, wy_off[iy], is_solid);
+            let q = clamp(base + vec2<i32>(ox, sy), vec2<i32>(0), ao_max);
+            let val = textureLoad(ao_src, q, 0).x;
+            let zq = load_z(vec2<i32>(full_px(vec2<f32>(q) + 0.5)));
+            if ((zq > 0.0) != is_solid) { continue; }
+            var w = wx * exp(-f32(wy_off[iy] * wy_off[iy]) * select(0.14, 0.22, is_solid));
+            if (is_solid) {
+                let diff = abs(ac - along_from_z(zq)) / max(ac * 0.024, 2.0);
+                w *= exp(-diff * diff);
+            }
+            sum += val * w;
+            wsum += w;
+        }
+    }
+    let ao = sum / max(wsum, 1.0e-6);
     return vec4<f32>(0.0, 0.0, 0.0, max(ao, ink));
 }

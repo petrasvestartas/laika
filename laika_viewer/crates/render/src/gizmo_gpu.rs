@@ -217,3 +217,60 @@ fn alloc_gizmo_tile(
         bg,
     }
 }
+
+impl crate::scene_gpu::SceneGpu {
+    pub fn draw_opaque_triangles<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.counts[1] > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+            pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.counts[1], 0, 0..1);
+        }
+    }
+
+    pub fn draw_points_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        if self.counts[3] > 0 {
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_pipeline(&self.point_pipe);
+            pass.set_vertex_buffer(0, self.marker_buf.slice(..));
+            pass.draw(0..6, 0..self.counts[3]);
+        }
+    }
+
+    pub fn draw_overlay_pass<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        _style: crate::device::DisplayStyle,
+    ) {
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        if self.counts[2] > 0 {
+            pass.set_pipeline(&self.ribbon_pipe);
+            pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
+            pass.draw(0..9, 0..self.counts[2]);
+        }
+    }
+
+    pub fn draw_gizmo_pass(&self, enc: &mut wgpu::CommandEncoder, color_view: &wgpu::TextureView) {
+        self.gizmo.draw(enc, &self.bind_group, color_view);
+    }
+
+    pub fn write_instances(
+        &self,
+        rd: &crate::device::RenderDevice,
+        rows: &[laika_viewer_mesh::InstanceRow],
+    ) {
+        if !rows.is_empty() {
+            rd.queue
+                .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(rows));
+        }
+    }
+
+    pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 4], [u32; 3]) {
+        let ([ic, _, sc, mc], vb, ib) = (self.counts, &self.vertex_buf, &self.index_buf);
+        (
+            &self.bind_group,
+            [vb, ib, &self.stroke_buf, &self.marker_buf],
+            [ic, sc, mc],
+        )
+    }
+}

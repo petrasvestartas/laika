@@ -1,6 +1,6 @@
 //! `Document` -> `ScenePacket` synchronization: splits `laika_rs::Session` world transforms,
-//! resolves `Layer` & per-object overrides (`face_color`, `edge_color`, `alpha`), partitions
-//! opaque vs translucent triangles, and tracks lowest visible solid `Z` for Arctic floors.
+//! inherits `TreeNode` & `Layer` colors, partitions opaque vs translucent triangles, and
+//! stores per-row `local_bounds` for `O(instances)` ambient & multi-element drag updates.
 
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
@@ -8,18 +8,19 @@ use laika_rs::{AABB, Geometry, Point, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
     ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
-    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, InstanceRow,
-    extract_geometry, split_world_xform,
+    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR, FLAG_SELECTED,
+    FLAG_WIREFRAME_ONLY, InstanceRow, extract_geometry, split_world_xform,
 };
-use laika_viewer_model::{LayerId, Result};
+use laika_viewer_model::{EntityId, LayerId, Result};
 use laika_viewer_render::ScenePacket;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 impl Document {
     /// Assemble the GPU `ScenePacket` + world bounds for the current document state.
     pub fn build_scene_packet(&self) -> Result<(ScenePacket, AABB, Vec<SnapCandidate>)> {
         let mut packet = ScenePacket {
             revision: self.revision,
+            geom_revision: self.geom_revision,
             ..ScenePacket::default()
         };
         let mut trans_indices: Vec<u32> = Vec::new();
@@ -31,8 +32,11 @@ impl Document {
             .iter()
             .map(|l| (l.id, l.color.to_f32_array()))
             .collect();
-        let default_tint = self.theme.surface_clay.to_f32_array();
-        let edge_rgba = self.theme.edge_ink.to_f32_array();
+        let sel_set: HashSet<EntityId> = self.selection.selected.iter().copied().collect();
+        let (default_tint, edge_rgba) = (
+            self.theme.surface_clay.to_f32_array(),
+            self.theme.edge_ink.to_f32_array(),
+        );
         let world_xforms = self.session.world_xforms();
 
         for (row_idx, rec) in self.records.iter().enumerate() {
@@ -47,12 +51,19 @@ impl Document {
             let node_rgba = self
                 .session
                 .get_node(&rec.guid)
-                .and_then(|n| n.borrow().color.clone())
+                .and_then(|n| {
+                    n.borrow().color.clone().or_else(|| {
+                        n.borrow()
+                            .ancestors()
+                            .into_iter()
+                            .find_map(|a| a.borrow().color.clone())
+                    })
+                })
                 .map(|c| {
                     [
-                        c.r.clamp(0.0, 1.0).powf(1.0 / 2.2),
-                        c.g.clamp(0.0, 1.0).powf(1.0 / 2.2),
-                        c.b.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.r.clamp(0.0, 1.0),
+                        c.g.clamp(0.0, 1.0),
+                        c.b.clamp(0.0, 1.0),
                         c.a.clamp(0.0, 1.0),
                     ]
                 });
@@ -72,7 +83,6 @@ impl Document {
                 }
                 _ => geo,
             };
-            // an object past the extraction limits is drawn empty, its instance row kept, so the rest of the scene still draws
             let batch = extract_geometry(
                 draw_geo,
                 row_idx as u32,
@@ -82,7 +92,11 @@ impl Document {
             )
             .unwrap_or_default();
 
-            let mut flags = 0_u32;
+            let mut flags = if node_rgba.is_some() {
+                FLAG_NODE_COLOR
+            } else {
+                0
+            };
             let is_clip = matches!(geo, Geometry::Plane(p) if is_clipping_plane_name(&rec.name) || is_clipping_plane_name(&p.name));
             if is_clip {
                 flags |= FLAG_CLIPPING_PLANE;
@@ -93,7 +107,7 @@ impl Document {
             if !self.is_layer_visible(rec.layer) || !geo.is_visible() || !rec.visible {
                 flags |= FLAG_HIDDEN;
             }
-            if self.selection.contains(rec.id) {
+            if sel_set.contains(&rec.id) {
                 flags |= FLAG_SELECTED;
             } else if self.selection.hovered == Some(rec.id) {
                 flags |= FLAG_HOVERED;
@@ -102,25 +116,21 @@ impl Document {
             let mut tint_rgba = [1.0_f32; 4];
             if let Some([r, g, b, a]) = rec.face_color {
                 flags |= FLAG_FACE_OVERRIDE;
-                tint_rgba = [
-                    f32::from(r) / 255.0,
-                    f32::from(g) / 255.0,
-                    f32::from(b) / 255.0,
-                    f32::from(a) / 255.0,
-                ];
+                tint_rgba = [r, g, b, a].map(|v| f32::from(v) / 255.0);
             }
             let mut reserved = [-1.0_f32, 0.0, 0.0, 0.0];
             if let Some([r, g, b, _]) = rec.edge_color {
                 flags |= FLAG_EDGE_OVERRIDE;
-                reserved[1] = f32::from(r) / 255.0;
-                reserved[2] = f32::from(g) / 255.0;
-                reserved[3] = f32::from(b) / 255.0;
+                (reserved[1], reserved[2], reserved[3]) = (
+                    f32::from(r) / 255.0,
+                    f32::from(g) / 255.0,
+                    f32::from(b) / 255.0,
+                );
             }
             let mut is_trans = false;
             if let Some(a) = rec.alpha {
                 let clamped = a.clamp(0.0, 1.0);
-                flags |= FLAG_ALPHA_OVERRIDE;
-                reserved[0] = clamped;
+                (flags, reserved[0]) = (flags | FLAG_ALPHA_OVERRIDE, clamped);
                 if clamped <= 0.001 {
                     flags |= FLAG_WIREFRAME_ONLY;
                 } else if clamped < 0.999 {
@@ -128,10 +138,21 @@ impl Document {
                 }
             }
 
+            let is_solid = !is_clip && !batch.vertices.is_empty();
+            let local_pair = batch.local_bounds.is_valid().then(|| {
+                let (lo, hi) = (
+                    batch.local_bounds.min_point(),
+                    batch.local_bounds.max_point(),
+                );
+                ([lo[0], lo[1], lo[2]], [hi[0], hi[1], hi[2]])
+            });
+            packet.local_bounds.push(local_pair);
+            packet.solid_rows.push(is_solid);
+
             if (flags & FLAG_HIDDEN) == 0 && batch.local_bounds.is_valid() {
                 let mut wb = batch.local_bounds;
                 wb.transform(&xform);
-                if !is_clip && !batch.vertices.is_empty() {
+                if is_solid {
                     let z0 = wb.min_point()[2];
                     solid_min_z = Some(solid_min_z.map_or(z0, |cur| cur.min(z0)));
                 }
@@ -166,7 +187,7 @@ impl Document {
                 packet.indices.extend(mapped);
             }
             packet.strokes.extend_from_slice(&batch.strokes);
-            if rec.text.is_none() || self.selection.contains(rec.id) {
+            if rec.text.is_none() || sel_set.contains(&rec.id) {
                 packet.markers.extend_from_slice(&batch.markers);
             }
             packet.instances.push(InstanceRow {
@@ -226,7 +247,6 @@ mod tests {
         let (pkt, bounds, snaps) = doc.build_scene_packet().unwrap();
         assert!(bounds.is_valid() && !snaps.is_empty());
         doc.camera.fit_bounds(&bounds, 640.0 / 360.0).unwrap();
-
         let Ok(rd) = RenderDevice::open_headless() else {
             return;
         };

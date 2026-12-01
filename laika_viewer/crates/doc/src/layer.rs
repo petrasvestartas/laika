@@ -46,12 +46,12 @@ impl Document {
         depth
     }
 
-    /// Collect `root` and all transitive child `LayerId`s in pre-order (bounded at `256` layers).
+    /// Collect `root` and all transitive child `LayerId`s in pre-order (bounded at `4,096` layers).
     pub fn descendant_layers(&self, root: LayerId) -> Vec<LayerId> {
         let mut out = Vec::new();
         let mut stack = vec![root];
         while let Some(curr) = stack.pop() {
-            if out.contains(&curr) || out.len() >= 256 {
+            if out.contains(&curr) || out.len() >= 4_096 {
                 continue;
             }
             out.push(curr);

@@ -1,9 +1,8 @@
 //! Additive `Document` geometry-replacement, cloning, locking, grafting, and world-AABB helpers.
 
-use crate::bounds::geometry_kind_label;
+use crate::bounds::{fast_local_bounds, geometry_kind_label};
 use crate::document::{Document, EntityRecord};
 use laika_rs::{AABB, Geometry, NurbsCurve, Session, Xform};
-use laika_viewer_mesh::{ExtractLimits, extract_geometry};
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
 
 impl Document {
@@ -41,18 +40,7 @@ impl Document {
     pub fn entity_world_bounds(&self, id: EntityId) -> Option<AABB> {
         let rec = self.record(id)?;
         let geo = self.session.get_object(&rec.guid)?;
-        let batch = extract_geometry(
-            geo,
-            0,
-            [1.0; 4],
-            [0.0, 0.0, 0.0, 1.0],
-            ExtractLimits::default(),
-        )
-        .ok()?;
-        if !batch.local_bounds.is_valid() {
-            return None;
-        }
-        let mut wb = batch.local_bounds;
+        let mut wb = fast_local_bounds(geo)?;
         wb.transform(&self.world_xform(&rec.guid));
         wb.is_valid().then_some(wb)
     }

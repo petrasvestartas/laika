@@ -159,7 +159,7 @@ impl SectionPass {
             || !opts.style.draws_solids()
             || opts.style == DisplayStyle::XRay
             || opts.opacity < 0.05
-            || gpu.opaque_index_count == 0;
+            || gpu.opaque_index_count() == 0;
         if skip {
             return;
         }
@@ -203,7 +203,7 @@ impl SectionPass {
         [w, h]: [u32; 2],
         edl: f32,
     ) {
-        if gpu.marker_count == 0 {
+        if gpu.marker_count() == 0 {
             return;
         }
         let (pw, ph) = (w.max(1), h.max(1));

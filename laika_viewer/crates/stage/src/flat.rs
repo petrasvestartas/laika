@@ -8,7 +8,7 @@ use crate::tween::with_alpha;
 use core::f32::consts::TAU;
 
 pub const ARROWHEAD_LENGTH: f32 = 24.0;
-pub const ARROWHEAD_ASPECT: f32 = 0.30;
+pub const ARROWHEAD_ASPECT: f32 = 0.60;
 
 fn path(pts: Vec<[f32; 2]>, color: Rgba, width: f32, dash: bool) -> Draw {
     Draw::Path {
@@ -61,10 +61,12 @@ pub(crate) fn arrow(a: [f32; 2], b: [f32; 2], color: Rgba, width: f32, dash: boo
     let u = [d[0] / len, d[1] / len];
     let head = ARROWHEAD_LENGTH.min(len * 0.45);
     let base = [b[0] - head * u[0], b[1] - head * u[1]];
+    let tuck = (head * 0.12).min(1.0);
+    let shaft_end = [base[0] + tuck * u[0], base[1] + tuck * u[1]];
     let half = head * ARROWHEAD_ASPECT / 2.0;
     let n = [-u[1] * half, u[0] * half];
     vec![
-        path(vec![a, base], color, width, dash),
+        path(vec![a, shaft_end], color, width, dash),
         Draw::Path {
             pts: vec![
                 b,
@@ -80,6 +82,35 @@ pub(crate) fn arrow(a: [f32; 2], b: [f32; 2], color: Rgba, width: f32, dash: boo
     ]
 }
 
+pub(crate) fn trim_arrow_endpoints(
+    mut a: [f32; 2],
+    mut b: [f32; 2],
+    discs: &[([f32; 2], f32)],
+) -> Option<([f32; 2], [f32; 2])> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let len = d[0].hypot(d[1]);
+    if len < 0.5 {
+        return None;
+    }
+    let u = [d[0] / len, d[1] / len];
+    let mut t0 = 0.0_f32;
+    let mut t1 = 0.0_f32;
+    for &(c, r) in discs {
+        if (a[0] - c[0]).hypot(a[1] - c[1]) <= r.max(2.0) {
+            t0 = t0.max(r);
+        }
+        if (b[0] - c[0]).hypot(b[1] - c[1]) <= r.max(2.0) {
+            t1 = t1.max(r);
+        }
+    }
+    if t0 + t1 + 2.0 >= len {
+        return None;
+    }
+    a = [a[0] + u[0] * t0, a[1] + u[1] * t0];
+    b = [b[0] - u[0] * t1, b[1] - u[1] * t1];
+    Some((a, b))
+}
+
 impl Stage {
     pub(crate) fn flat_draws(&self, i: usize, now: f64, t: f32, alpha: f32) -> Vec<Draw> {
         let o = &self.objs[i];
@@ -89,6 +120,17 @@ impl Stage {
         let origin = o.pos.at(now);
         let dim = alpha * o.opacity * (1.0 - 0.7 * o.dim.at(now));
         let global = o.colors.get(&usize::MAX).map(|c| c.at(now));
+        let mut discs: Vec<([f32; 2], f32)> = Vec::new();
+        for shape in shapes {
+            if shape.kind == FlatKind::Point
+                && shape.opacity.unwrap_or(1.0) > 0.02
+                && let Some(&pt0) = grow(&shape.points, t).first()
+            {
+                let w = shape.width.map_or(o.width, |w| w as f32);
+                let r = shape.size.map_or(5.5, |s| s as f32) * t.sqrt() + 0.5 * w;
+                discs.push(([pt0[0] + origin[0], pt0[1] + origin[1]], r));
+            }
+        }
         let mut out = Vec::new();
         for (j, shape) in shapes.iter().enumerate() {
             let mut color = self.color(shape.color.as_deref(), "ink");
@@ -128,8 +170,10 @@ impl Stage {
                     out.push(path(points, color, width, shape.dash));
                 }
                 FlatKind::Arrow => {
-                    if let [p0, p1, ..] = points.as_slice() {
-                        out.extend(arrow(*p0, *p1, color, width, shape.dash));
+                    if let [p0, p1, ..] = points.as_slice()
+                        && let Some((ta, tb)) = trim_arrow_endpoints(*p0, *p1, &discs)
+                    {
+                        out.extend(arrow(ta, tb, color, width, shape.dash));
                     }
                 }
                 FlatKind::Polygon => out.push(Draw::Path {

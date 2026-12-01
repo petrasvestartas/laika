@@ -1,9 +1,9 @@
-//! Viewport pointer-ray unprojection, selection Gumball placement, exact Möller–Trumbore
-//! `ScenePacket` triangle/curve/point picking, and offscreen target allocation.
+//! Viewport pointer-ray unprojection, `O(selected)` Gumball placement, AABB-culled
+//! Möller–Trumbore `ScenePacket` picking, and offscreen target allocation.
 
+pub(crate) use crate::controls::{alloc_targets, compute_selection_gizmo};
 use eframe::egui;
 use laika_viewer_doc::Document;
-use laika_viewer_geometry::Gizmo;
 use laika_viewer_mesh::FLAG_HIDDEN;
 use laika_viewer_model::EntityId;
 use laika_viewer_render::ScenePacket;
@@ -18,10 +18,6 @@ pub(crate) fn pointer_ray(
     let nx = (f64::from(p.x - r.left()) / vw) * 2.0 - 1.0;
     let ny = 1.0 - (f64::from(p.y - r.top()) / vh) * 2.0;
     doc.camera.screen_ray_mm(nx, ny, vw / vh)
-}
-
-pub(crate) fn compute_selection_gizmo(doc: &Document, enabled: bool) -> Option<Gizmo> {
-    enabled.then(|| doc.active_gizmo()).flatten()
 }
 
 pub(crate) fn project_world_to_viewport(
@@ -45,6 +41,33 @@ pub(crate) fn project_world_to_viewport(
     })
 }
 
+/// Exact slab test checking whether ray `(o, d)` enters `(lo - pad)..=(hi + pad)`.
+pub(crate) fn ray_hits_aabb(
+    o: [f64; 3],
+    d: [f64; 3],
+    lo: [f64; 3],
+    hi: [f64; 3],
+    pad: f64,
+) -> bool {
+    let (mut t0, mut t1) = (0.0_f64, f64::INFINITY);
+    for k in 0..3 {
+        let (b0, b1) = (lo[k] - pad, hi[k] + pad);
+        if d[k].abs() <= 1.0e-12 {
+            if o[k] < b0 || o[k] > b1 {
+                return false;
+            }
+        } else {
+            let inv = 1.0 / d[k];
+            let (s0, s1) = ((b0 - o[k]) * inv, (b1 - o[k]) * inv);
+            (t0, t1) = (t0.max(s0.min(s1)), t1.min(s0.max(s1)));
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    t1 >= 0.0
+}
+
 /// Exact ray-primitive picker over `ScenePacket` triangles, strokes, and markers (`desktop` + `wasm32`).
 pub fn ray_pick_packet(
     doc: &Document,
@@ -53,83 +76,86 @@ pub fn ray_pick_packet(
     dir: [f64; 3],
     tol_mm: f64,
 ) -> Option<EntityId> {
-    let sec = doc.display.section_plane;
+    let (sec, pad) = (doc.display.section_plane, tol_mm * 1.5);
+    let has_bounds = pkt.local_bounds.len() == pkt.instances.len();
+    let active: Vec<bool> = (0..pkt.instances.len())
+        .map(|r| {
+            (pkt.instances[r].flags & FLAG_HIDDEN) == 0
+                && (!has_bounds
+                    || pkt
+                        .row_world_bounds(r)
+                        .is_some_and(|(lo, hi)| ray_hits_aabb(origin, dir, lo, hi, pad)))
+        })
+        .collect();
     let mut best: Option<(f64, EntityId)> = None;
+    let mut consider = |t: f64, hit: [f64; 3], slot: u32| {
+        if section_ok(sec, hit)
+            && best.is_none_or(|(bt, _)| t < bt)
+            && let Some(eid) = EntityId::from_pick_slot(slot)
+        {
+            best = Some((t, eid));
+        }
+    };
 
     for tri in pkt.indices.as_chunks::<3>().0 {
-        let (Some(v0), Some(v1), Some(v2)) = (
-            pkt.vertices.get(tri[0] as usize),
+        let Some(v0) = pkt.vertices.get(tri[0] as usize) else {
+            continue;
+        };
+        let r = v0.object_row as usize;
+        if !active.get(r).copied().unwrap_or(false) {
+            continue;
+        };
+        let (Some(v1), Some(v2)) = (
             pkt.vertices.get(tri[1] as usize),
             pkt.vertices.get(tri[2] as usize),
         ) else {
             continue;
         };
-        let row = v0.object_row as usize;
-        let (Some(inst), Some(&wt)) = (pkt.instances.get(row), pkt.world_translations_mm.get(row))
-        else {
-            continue;
-        };
-        if (inst.flags & FLAG_HIDDEN) != 0 {
-            continue;
+        let (m, wt) = (&pkt.instances[r].model, pkt.world_translations_mm[r]);
+        if let Some(t) = ray_triangle_t(
+            origin,
+            dir,
+            to_world(m, wt, v0.position),
+            to_world(m, wt, v1.position),
+            to_world(m, wt, v2.position),
+        ) {
+            consider(
+                t,
+                [
+                    origin[0] + dir[0] * t,
+                    origin[1] + dir[1] * t,
+                    origin[2] + dir[2] * t,
+                ],
+                pkt.instances[r].entity_slot,
+            );
         }
-        let Some(eid) = EntityId::from_pick_slot(inst.entity_slot) else {
-            continue;
-        };
-        let a = to_world(&inst.model, wt, v0.position);
-        let b = to_world(&inst.model, wt, v1.position);
-        let c = to_world(&inst.model, wt, v2.position);
-        if let Some(t) = ray_triangle_t(origin, dir, a, b, c) {
-            let hit = [
-                origin[0] + dir[0] * t,
-                origin[1] + dir[1] * t,
-                origin[2] + dir[2] * t,
-            ];
-            if section_ok(sec, hit) && best.is_none_or(|(bt, _)| t < bt) {
-                best = Some((t, eid));
+    }
+    for s in &pkt.strokes {
+        let r = s.object_row as usize;
+        if active.get(r).copied().unwrap_or(false) {
+            let (m, wt) = (&pkt.instances[r].model, pkt.world_translations_mm[r]);
+            if let Some((t, hit)) = ray_segment_hit(
+                origin,
+                dir,
+                to_world(m, wt, s.p0),
+                to_world(m, wt, s.p1),
+                tol_mm,
+            ) {
+                consider(t, hit, pkt.instances[r].entity_slot);
             }
         }
     }
-
-    for s in &pkt.strokes {
-        let row = s.object_row as usize;
-        let (Some(inst), Some(&wt)) = (pkt.instances.get(row), pkt.world_translations_mm.get(row))
-        else {
-            continue;
-        };
-        if (inst.flags & FLAG_HIDDEN) != 0 {
-            continue;
-        }
-        let Some(eid) = EntityId::from_pick_slot(inst.entity_slot) else {
-            continue;
-        };
-        let a = to_world(&inst.model, wt, s.p0);
-        let b = to_world(&inst.model, wt, s.p1);
-        if let Some((t, hit)) = ray_segment_hit(origin, dir, a, b, tol_mm)
-            && section_ok(sec, hit)
-            && best.is_none_or(|(bt, _)| t < bt)
-        {
-            best = Some((t, eid));
-        }
-    }
-
-    for m in &pkt.markers {
-        let row = m.object_row as usize;
-        let (Some(inst), Some(&wt)) = (pkt.instances.get(row), pkt.world_translations_mm.get(row))
-        else {
-            continue;
-        };
-        if (inst.flags & FLAG_HIDDEN) != 0 {
-            continue;
-        }
-        let Some(eid) = EntityId::from_pick_slot(inst.entity_slot) else {
-            continue;
-        };
-        let p = to_world(&inst.model, wt, m.position);
-        if let Some((t, _)) = ray_segment_hit(origin, dir, p, p, tol_mm * 1.25)
-            && section_ok(sec, p)
-            && best.is_none_or(|(bt, _)| t < bt)
-        {
-            best = Some((t, eid));
+    for mk in &pkt.markers {
+        let r = mk.object_row as usize;
+        if active.get(r).copied().unwrap_or(false) {
+            let p = to_world(
+                &pkt.instances[r].model,
+                pkt.world_translations_mm[r],
+                mk.position,
+            );
+            if let Some((t, _)) = ray_segment_hit(origin, dir, p, p, tol_mm * 1.25) {
+                consider(t, p, pkt.instances[r].entity_slot);
+            }
         }
     }
     best.map(|(_, id)| id)
@@ -149,8 +175,10 @@ pub(crate) fn to_world(m: &[f32; 16], wt: [f64; 3], p: [f32; 3]) -> [f64; 3] {
 }
 
 fn ray_triangle_t(o: [f64; 3], d: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<f64> {
-    let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let (e1, e2) = (
+        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+    );
     let p = [
         d[1] * e2[2] - d[2] * e2[1],
         d[2] * e2[0] - d[0] * e2[2],
@@ -186,8 +214,10 @@ pub(crate) fn ray_segment_hit(
     b: [f64; 3],
     tol_mm: f64,
 ) -> Option<(f64, [f64; 3])> {
-    let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    let ao = [o[0] - a[0], o[1] - a[1], o[2] - a[2]];
+    let (ab, ao) = (
+        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        [o[0] - a[0], o[1] - a[1], o[2] - a[2]],
+    );
     let ab2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
     let u = if ab2 <= 1.0e-10 {
         0.0
@@ -207,43 +237,10 @@ pub(crate) fn ray_segment_hit(
     if t <= 1.0e-5 {
         return None;
     }
-    let ray_pt = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
-    let gap2 = (seg_pt[0] - ray_pt[0]).powi(2)
-        + (seg_pt[1] - ray_pt[1]).powi(2)
-        + (seg_pt[2] - ray_pt[2]).powi(2);
+    let gap2 = (0..3)
+        .map(|i| (seg_pt[i] - (o[i] + d[i] * t)).powi(2))
+        .sum::<f64>();
     (gap2 <= tol_mm * tol_mm).then_some((t, seg_pt))
-}
-
-pub(crate) fn alloc_targets(
-    dev: &wgpu::Device,
-    w: u32,
-    h: u32,
-) -> (wgpu::Texture, wgpu::TextureView, wgpu::Texture) {
-    let size = wgpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
-    };
-    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-    let mk = |lbl, format| {
-        dev.create_texture(&wgpu::TextureDescriptor {
-            label: Some(lbl),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        })
-    };
-    let color = mk("viewport-rgba8", wgpu::TextureFormat::Rgba8Unorm);
-    let view = color.create_view(&Default::default());
-    (
-        color,
-        view,
-        mk("viewport-depth32f", wgpu::TextureFormat::Depth32Float),
-    )
 }
 
 #[cfg(test)]

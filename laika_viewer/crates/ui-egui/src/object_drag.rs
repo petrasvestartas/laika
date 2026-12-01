@@ -1,8 +1,8 @@
 //! Direct selected-object translation along `CPlane`, `F10` / `Controls` control-point
-//! dragging, single-step undo recording on release, and live 6-tier `OSnap` badge tracking.
+//! dragging, single-step undo recording on release, and active-drag-only `OSnap` tracking.
 
 use crate::controls::{paint_control_net, pick_control_point};
-use crate::hover::{collect_packet_snaps, paint_osnap_badge};
+use crate::hover::{collect_packet_snaps, collect_ray_nearest, paint_osnap_badge, slide_plane};
 use crate::picking::{pointer_ray, ray_pick_packet};
 use eframe::egui::{self, PointerButton};
 use laika_viewer_doc::{ControlId, Document, SelectionMode, SubTarget};
@@ -45,7 +45,7 @@ impl ObjectDragState {
             for (_, guid, xf) in m.initials {
                 doc.session.set_xform(&guid, xf);
             }
-            doc.bump_revision();
+            doc.bump_instance_revision();
         }
         (self.control, self.active_snap) = (None, None);
     }
@@ -73,14 +73,18 @@ impl ObjectDragState {
         doc: &mut Document,
         pkt: &ScenePacket,
     ) -> bool {
-        let vw = f64::from(vp.width().max(1.0));
-        let vh = f64::from(vp.height().max(1.0));
+        let (vw, vh) = (
+            f64::from(vp.width().max(1.0)),
+            f64::from(vp.height().max(1.0)),
+        );
         if doc.selection.mode == SelectionMode::Controls
             && let Some((entity, ctrl, w_mm)) = pick_control_point(doc, vp, pos, 10.0)
         {
             doc.selection.select_sub(entity, SubTarget::Control(ctrl));
-            let plane = slide_plane(doc, w_mm);
-            let snaps = collect_packet_snaps(doc, pkt, true, None, 0.0);
+            let (plane, snaps) = (
+                slide_plane(doc, w_mm),
+                collect_packet_snaps(doc, pkt, true, None, 0.0),
+            );
             self.control = Some(MovingControl {
                 entity,
                 ctrl,
@@ -109,9 +113,11 @@ impl ObjectDragState {
                 Some((id, rec.guid.clone(), doc.session.xform(&rec.guid)))
             })
             .collect();
-        let c = doc.selection_or_scene_bounds().center();
+        let Some(gizmo) = doc.active_gizmo_with_packet(pkt) else {
+            return false;
+        };
         let Some(base_mm) = (!initials.is_empty())
-            .then(|| slide_plane(doc, [c[0], c[1], c[2]]).intersect_ray(ray.0, ray.1))
+            .then(|| slide_plane(doc, gizmo.origin_mm).intersect_ray(ray.0, ray.1))
             .flatten()
         else {
             return false;
@@ -137,8 +143,10 @@ impl ObjectDragState {
         doc: &mut Document,
         pkt: &ScenePacket,
     ) -> bool {
-        let vw = f64::from(vp.width().max(1.0));
-        let vh = f64::from(vp.height().max(1.0));
+        let (vw, vh) = (
+            f64::from(vp.width().max(1.0)),
+            f64::from(vp.height().max(1.0)),
+        );
         let ray = pointer_ray(doc, &vp, pos, vw, vh);
         let cur = [f64::from(pos.x - vp.left()), f64::from(pos.y - vp.top())];
         let tol_mm = ((2.0 * doc.camera.ortho_half_height_mm()) / vh) * doc.snap.aperture_px;
@@ -175,7 +183,7 @@ impl ObjectDragState {
             doc.session.set_xform(guid, &d * init_xf);
         }
         self.active_snap = snap;
-        doc.bump_revision();
+        doc.bump_instance_revision();
         true
     }
 
@@ -186,16 +194,12 @@ impl ObjectDragState {
             return Some("Moved control point".into());
         }
         let m = self.moving.take()?;
-        let (dx, dy, dz) = (
-            m.target_mm[0] - m.base_mm[0],
-            m.target_mm[1] - m.base_mm[1],
-            m.target_mm[2] - m.base_mm[2],
-        );
+        let [dx, dy, dz] = [0, 1, 2].map(|i| m.target_mm[i] - m.base_mm[i]);
         for (_, guid, init_xf) in &m.initials {
             doc.session.set_xform(guid, init_xf.clone());
         }
         if dx.abs() + dy.abs() + dz.abs() <= 1.0e-6 {
-            doc.bump_revision();
+            doc.bump_instance_revision();
             return None;
         }
         doc.snapshot_for_undo();
@@ -215,27 +219,6 @@ impl ObjectDragState {
     }
 }
 
-fn slide_plane(doc: &Document, origin_mm: [f64; 3]) -> CPlane {
-    let (_, _, fwd) = doc.camera.basis();
-    let z = doc.cplane.z_axis;
-    if (fwd[0] * z[0] + fwd[1] * z[1] + fwd[2] * z[2]).abs() >= 0.18 {
-        CPlane {
-            origin_mm,
-            ..doc.cplane.clone()
-        }
-    } else if fwd[1].abs() >= fwd[0].abs() {
-        CPlane {
-            origin_mm,
-            ..CPlane::world_xz()
-        }
-    } else {
-        CPlane {
-            origin_mm,
-            ..CPlane::world_yz()
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn resolve_target(
     doc: &Document,
@@ -251,16 +234,19 @@ fn resolve_target(
     if !doc.snap.enabled {
         return (plane.intersect_ray(ray.0, ray.1), None);
     }
-    let mut cands = snaps.to_vec();
-    let dyn_near = collect_packet_snaps(doc, pkt, true, Some(ray), tol);
-    cands.extend(dyn_near.into_iter().filter(|c| c.kind == SnapKind::Nearest));
-    let Some(hit) = snap_point(cur, vp, &doc.camera, plane, doc.snap, &cands) else {
+    let dyn_near = collect_ray_nearest(doc, pkt, ray, tol);
+    let hit = if dyn_near.is_empty() {
+        snap_point(cur, vp, &doc.camera, plane, doc.snap, snaps)
+    } else {
+        let mut cands = Vec::with_capacity(snaps.len() + dyn_near.len());
+        cands.extend_from_slice(snaps);
+        cands.extend(dyn_near.iter().copied());
+        snap_point(cur, vp, &doc.camera, plane, doc.snap, &cands)
+    };
+    let Some(hit) = hit else {
         return (plane.intersect_ray(ray.0, ray.1), None);
     };
-    let show = hit.kind != SnapKind::Nearest
-        || cands
-            .iter()
-            .any(|c| c.kind == SnapKind::Nearest && c.point_mm == hit.point_mm);
+    let show = hit.kind != SnapKind::Nearest || dyn_near.iter().any(|c| c.point_mm == hit.point_mm);
     let anc = doc.camera.target_mm();
     let mvp = doc.camera.view_proj_anchored(vp[0] / vp[1], anc);
     let badge = show

@@ -182,13 +182,7 @@ impl ViewportTarget {
             close_number_box(state);
             self.queue_click(pos, rect, ppp, doc, mods.shift, ctrl);
         } else {
-            let (hp, dn, ms) = ui.input(|i| {
-                (
-                    i.pointer.hover_pos(),
-                    i.pointer.any_down(),
-                    i.time * 1_000.0,
-                )
-            });
+            let (hp, dn) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
             if !dn {
                 let g_hit = hp
                     .filter(|p| rect.contains(*p) && !over_nb(*p))
@@ -198,20 +192,9 @@ impl ViewportTarget {
                 state.hovered_gizmo_handle = g_hit;
                 if g_hit.is_some() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+                if doc.selection.hovered.is_some() || self.hover.active_osnap.is_some() {
                     self.clear_hover(doc);
-                } else {
-                    let pkt = &mut self.cached_packet;
-                    self.hover.update(
-                        hp,
-                        ms,
-                        rect,
-                        ppp,
-                        doc,
-                        pkt,
-                        &self.rd,
-                        &self.scene_gpu,
-                        &mut self.picker,
-                    );
                 }
             }
         }

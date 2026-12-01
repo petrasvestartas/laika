@@ -1,14 +1,17 @@
-//! CPU-to-GPU scene batch (`ScenePacket`), `ambient` radius estimation, GPU buffer upload
-//! (`UploadedGeometry`), and `SectionPass` pipeline helpers.
+//! CPU-to-GPU scene batch (`ScenePacket`), `O(instances)` `ambient` radius & XY footprint
+//! estimation, GPU buffer upload (`UploadedGeometry`), and `SectionPass` pipeline helpers.
 
 pub(crate) use crate::gizmo_gpu::GizmoOverlayGpu;
 use crate::pipelines::upload_or_dummy;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
-use laika_viewer_mesh::{FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, StrokeSegment};
+use laika_viewer_mesh::{
+    FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, StrokeSegment,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct ScenePacket {
     pub revision: u64,
+    pub geom_revision: u64,
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u32>,
     pub opaque_index_count: u32,
@@ -18,35 +21,68 @@ pub struct ScenePacket {
     pub markers: Vec<MarkerDot>,
     pub instances: Vec<InstanceRow>,
     pub world_translations_mm: Vec<[f64; 3]>,
+    pub local_bounds: Vec<Option<([f64; 3], [f64; 3])>>,
+    pub solid_rows: Vec<bool>,
 }
 
 impl ScenePacket {
-    /// The Session Viewer's contact shading scale: every solid's radius is 5% of its world box's half-diagonal. Returns
-    /// `[radius the solids covering half the area have (creases), largest radius (ground shadow), lowest point]`, in mm:
-    /// one radius for the whole picture, weighted by area so that many small pins do not set the members' shading.
-    pub fn ambient(&self) -> [f64; 3] {
+    /// Arvo exact `O(1)` affine transformation of `local_bounds[row]` into world space (`mm`).
+    pub fn row_world_bounds(&self, row: usize) -> Option<([f64; 3], [f64; 3])> {
+        let ([x0, y0, z0], [x1, y1, z1]) = (*self.local_bounds.get(row)?)?;
+        let (inst, &t) = (
+            self.instances.get(row)?,
+            self.world_translations_mm.get(row)?,
+        );
+        let m = &inst.model;
+        let (mut lo, mut hi) = ([0.0_f64; 3], [0.0_f64; 3]);
+        for k in 0..3 {
+            let (ax0, ax1) = (f64::from(m[k]) * x0, f64::from(m[k]) * x1);
+            let (ay0, ay1) = (f64::from(m[4 + k]) * y0, f64::from(m[4 + k]) * y1);
+            let (az0, az1) = (f64::from(m[8 + k]) * z0, f64::from(m[8 + k]) * z1);
+            lo[k] = ax0.min(ax1) + ay0.min(ay1) + az0.min(az1) + t[k];
+            hi[k] = ax0.max(ax1) + ay0.max(ay1) + az0.max(az1) + t[k];
+        }
+        (lo[0] <= hi[0]).then_some((lo, hi))
+    }
+
+    fn visible_solid_boxes(&self) -> Vec<([f64; 3], [f64; 3])> {
+        if self.local_bounds.len() == self.instances.len()
+            && self.solid_rows.len() == self.instances.len()
+        {
+            return (0..self.instances.len())
+                .filter(|&r| {
+                    self.solid_rows[r]
+                        && (self.instances[r].flags & (FLAG_HIDDEN | FLAG_CLIPPING_PLANE)) == 0
+                })
+                .filter_map(|r| self.row_world_bounds(r))
+                .collect();
+        }
         let mut boxes = vec![([f64::MAX; 3], [f64::MIN; 3]); self.instances.len()];
         for v in &self.vertices {
-            let row = v.object_row as usize;
-            let (Some(inst), Some(t)) = (
-                self.instances.get(row),
-                self.world_translations_mm.get(row),
-            ) else {
-                continue;
-            };
-            if inst.flags & FLAG_HIDDEN != 0 {
-                continue;
-            }
-            let (m, p) = (&inst.model, v.position);
-            for k in 0..3 {
-                let w = f64::from(m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2]) + t[k];
-                boxes[row].0[k] = boxes[row].0[k].min(w);
-                boxes[row].1[k] = boxes[row].1[k].max(w);
+            let r = v.object_row as usize;
+            if let (Some(inst), Some(t)) =
+                (self.instances.get(r), self.world_translations_mm.get(r))
+                && inst.flags & FLAG_HIDDEN == 0
+            {
+                let (m, p) = (&inst.model, v.position);
+                for k in 0..3 {
+                    let w = f64::from(m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2]) + t[k];
+                    (boxes[r].0[k], boxes[r].1[k]) = (boxes[r].0[k].min(w), boxes[r].1[k].max(w));
+                }
             }
         }
-        let placed = boxes.iter().filter(|(lo, hi)| lo[0] <= hi[0]);
+        boxes
+            .into_iter()
+            .filter(|(lo, hi)| lo[0] <= hi[0])
+            .collect()
+    }
+
+    /// Session Viewer contact shading scale (`O(instances)` when `local_bounds` are present):
+    /// `[area-median crease radius, max ground-shadow radius, lowest solid Z]` in `mm`.
+    pub fn ambient(&self) -> [f64; 3] {
+        let placed = self.visible_solid_boxes();
         let mut radii: Vec<f64> = placed
-            .clone()
+            .iter()
             .map(|(lo, hi)| {
                 (0.025 * (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt()).max(0.01)
             })
@@ -55,14 +91,29 @@ impl ScenePacket {
             return [0.0; 3];
         }
         radii.sort_by(f64::total_cmp);
-        let floor = placed.map(|(lo, _)| lo[2]).fold(f64::MAX, f64::min);
-        let half = 0.5 * radii.iter().map(|r| r * r).sum::<f64>();
-        let mut area = 0.0;
+        let floor = placed.iter().map(|(lo, _)| lo[2]).fold(f64::MAX, f64::min);
+        let (half, mut area) = (0.5 * radii.iter().map(|r| r * r).sum::<f64>(), 0.0);
         let crease = radii.iter().find(|r| {
             area += *r * *r;
             area >= half
         });
         [*crease.unwrap_or(&radii[0]), radii[radii.len() - 1], floor]
+    }
+
+    /// XY bounding circle `[cx_mm, cy_mm, reach_mm]` of visible solids padded by `6.5 * r_gnd`.
+    pub fn floor_footprint(&self, r_gnd_mm: f64) -> [f64; 3] {
+        let placed = self.visible_solid_boxes();
+        if placed.is_empty() {
+            return [0.0; 3];
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for (lo, hi) in &placed {
+            (x0, y0) = (x0.min(lo[0]), y0.min(lo[1]));
+            (x1, y1) = (x1.max(hi[0]), y1.max(hi[1]));
+        }
+        let (cx, cy) = (0.5 * (x0 + x1), 0.5 * (y0 + y1));
+        let half_diag = 0.5 * ((x1 - x0).hypot(y1 - y0));
+        [cx, cy, half_diag + 6.5 * r_gnd_mm.max(0.0)]
     }
 
     pub(crate) fn upload_buffers(&self, dev: &wgpu::Device) -> UploadedGeometry {
@@ -85,6 +136,7 @@ impl ScenePacket {
             index_buf: upload_or_dummy(dev, "mesh-ibo", &self.indices, ibo, 16),
             stroke_buf: upload_or_dummy(dev, "stroke-vbo", &self.strokes, vbo, 48),
             marker_buf: upload_or_dummy(dev, "marker-vbo", &self.markers, vbo, 32),
+            instance_cap: rows.len(),
             index_count: total_idx,
             opaque_index_count: opaque_idx,
             stroke_count: self.strokes.len() as u32,
@@ -94,7 +146,7 @@ impl ScenePacket {
 }
 
 /// Optional 3D Gumball overlay state for the current frame.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GizmoDrawState {
     pub gizmo: Gizmo,
     pub active_handle: Option<GizmoHandle>,
@@ -106,6 +158,7 @@ pub(crate) struct UploadedGeometry {
     pub index_buf: wgpu::Buffer,
     pub stroke_buf: wgpu::Buffer,
     pub marker_buf: wgpu::Buffer,
+    pub instance_cap: usize,
     pub index_count: u32,
     pub opaque_index_count: u32,
     pub stroke_count: u32,

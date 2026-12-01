@@ -56,6 +56,7 @@ pub struct Document {
     pub display: DisplaySettings,
     pub theme: ThemeTokens,
     pub revision: u64,
+    pub geom_revision: u64,
     pub(crate) next_entity: u64,
     pub(crate) next_layer: u32,
     pub(crate) undo_stack: Vec<UndoEntry>,
@@ -84,6 +85,7 @@ impl Document {
             display: DisplaySettings::default(),
             theme,
             revision: 1,
+            geom_revision: 1,
             next_entity: 1,
             next_layer: 1,
             undo_stack: Vec::new(),
@@ -92,6 +94,12 @@ impl Document {
     }
 
     pub fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1).max(1);
+        self.geom_revision = self.geom_revision.wrapping_add(1).max(1);
+    }
+
+    /// Advance `revision` without invalidating cached local geometry (`Xform` & selection edits).
+    pub fn bump_instance_revision(&mut self) {
         self.revision = self.revision.wrapping_add(1).max(1);
     }
 

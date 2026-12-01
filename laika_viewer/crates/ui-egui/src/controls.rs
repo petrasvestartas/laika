@@ -3,9 +3,17 @@
 
 use eframe::egui;
 use laika_viewer_doc::{ControlId, Document, SelectionMode, SubTarget};
-use laika_viewer_geometry::project_anchored_pixels;
+use laika_viewer_geometry::{Gizmo, project_anchored_pixels};
 use laika_viewer_model::EntityId;
-use laika_viewer_render::{PickFilter, PickHit};
+use laika_viewer_render::{PickFilter, PickHit, ScenePacket};
+
+pub(crate) fn compute_selection_gizmo(
+    doc: &Document,
+    pkt: &ScenePacket,
+    enabled: bool,
+) -> Option<Gizmo> {
+    enabled.then(|| doc.active_gizmo_with_packet(pkt)).flatten()
+}
 
 pub(crate) fn is_selectable(doc: &Document, id: EntityId) -> bool {
     doc.record(id).is_some_and(|r| {
@@ -158,6 +166,41 @@ pub fn apply_selection_set(
     }
     (sel.sub_target, sel.active_sub_id) = (None, None);
     sel.selected.len()
+}
+
+pub(crate) fn alloc_targets(
+    dev: &wgpu::Device,
+    w: u32,
+    h: u32,
+) -> (
+    wgpu::Texture,
+    wgpu::TextureView,
+    wgpu::Texture,
+    wgpu::TextureView,
+) {
+    let size = wgpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let mk = |lbl, format| {
+        dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(lbl),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let color = mk("viewport-rgba8", wgpu::TextureFormat::Rgba8Unorm);
+    let cv = color.create_view(&Default::default());
+    let depth = mk("viewport-depth32f", wgpu::TextureFormat::Depth32Float);
+    let dv = depth.create_view(&Default::default());
+    (color, cv, depth, dv)
 }
 
 #[cfg(test)]

@@ -139,6 +139,21 @@ impl Scene3 {
         let px_m = 1.0 / zoom_slide;
         let (dash_m, gap_m) = (7.0 * px_m, 5.0 * px_m);
 
+        let mut discs: Vec<([f32; 2], f32)> = Vec::new();
+        for sp in &stage.objects3 {
+            if sp.kind == SpatialKind::Point
+                && sp.color[3] > 0.02
+                && sp.reveal > 0.001
+                && let Some(&p0) = sp.pts.first()
+            {
+                let sw = (sp.width * 0.85).clamp(1.6, 2.8);
+                discs.push((
+                    view.project(p0),
+                    5.4 * sp.size * sp.reveal.sqrt() + 0.5 * sw,
+                ));
+            }
+        }
+
         for sp in &stage.objects3 {
             if sp.color[3] <= 0.02 || sp.reveal <= 0.001 {
                 continue;
@@ -159,24 +174,42 @@ impl Scene3 {
                     }
                 }
                 SpatialKind::Line | SpatialKind::Arrow => {
-                    let [a, b_full, ..] = sp.pts.as_slice() else {
+                    let [a_raw, b_full, ..] = sp.pts.as_slice() else {
                         continue;
                     };
-                    let mut b = lerp3(*a, *b_full, f64::from(sp.reveal));
+                    let mut a = *a_raw;
+                    let mut b = lerp3(a, *b_full, f64::from(sp.reveal));
                     if sp.kind == SpatialKind::Arrow {
-                        let (sa, sb) = (view.project(*a), view.project(b));
-                        let len_2d = (sb[0] - sa[0]).hypot(sb[1] - sa[1]);
-                        if len_2d > 0.5 {
-                            let head = ARROWHEAD_LENGTH.min(len_2d * 0.45);
-                            let keep = (1.0 - f64::from(head * 0.85 / len_2d)).clamp(0.0, 1.0);
-                            b = lerp3(*a, b, keep);
+                        let (sa, sb) = (view.project(a), view.project(b));
+                        let full_2d = (sb[0] - sa[0]).hypot(sb[1] - sa[1]);
+                        if full_2d > 0.5 {
+                            let (mut t0, mut t1) = (0.0_f32, 0.0_f32);
+                            for &(c, r) in &discs {
+                                if (sa[0] - c[0]).hypot(sa[1] - c[1]) <= r.max(2.0) {
+                                    t0 = t0.max(r);
+                                }
+                                if (sb[0] - c[0]).hypot(sb[1] - c[1]) <= r.max(2.0) {
+                                    t1 = t1.max(r);
+                                }
+                            }
+                            let rem = (full_2d - t0 - t1).max(0.0);
+                            if rem <= 2.0 {
+                                continue;
+                            }
+                            let head = ARROWHEAD_LENGTH.min(rem * 0.45);
+                            let s0 = f64::from(t0 / full_2d);
+                            let s1 = f64::from((full_2d - t1 - head * 0.88) / full_2d);
+                            if s1 <= s0 {
+                                continue;
+                            }
+                            (a, b) = (lerp3(a, b, s0), lerp3(a, b, s1));
                         }
                     }
-                    if dist3(*a, b) <= 1e-9 {
+                    if dist3(a, b) <= 1e-9 {
                         continue;
                     }
                     if sp.dash {
-                        push_dashed_segment(&mut self.doc, *a, b, dash_m, gap_m, width_px, &col);
+                        push_dashed_segment(&mut self.doc, a, b, dash_m, gap_m, width_px, &col);
                     } else {
                         let mut ln = Line::new(
                             a[0] * MM_PER_METRE,

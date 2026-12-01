@@ -147,13 +147,9 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     var lit: vec3<f32>;
     if (abs(style - 3.0) < 0.25) {
-        // McNeel Rhino3D Arctic mode: grey plaster sculpted by sky dome + GTAO pass, the Session Viewer's solids (about 0.8).
-        let chalk = select(vec3<f32>(0.865, 0.865, 0.858), base, (in.flags & 256u) != 0u || backface_red);
-        let sky = 0.5 + 0.5 * n.z;
-        let key = max(dot(n, key_dir), 0.0);
-        let fill = max(dot(n, normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.35))), 0.0);
-        let dome = 0.68 + 0.18 * sky + 0.11 * key + 0.05 * fill;
-        lit = chalk * min(dome, 1.0);
+        // Session Viewer Arctic mode: 0.865 plaster on uncolored solids, authored node/face color on timber & brown connectors.
+        let chalk = select(vec3<f32>(0.865, 0.865, 0.858), base, (in.flags & 2304u) != 0u || backface_red);
+        lit = chalk * mix(0.72, 1.0, 0.5 + 0.5 * n.z);
     } else if (frame.view_flags.x < 0.5) {
         lit = base;
     } else {
@@ -167,7 +163,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     }
 
     if ((in.flags & 1u) != 0u) {
-        lit = mix(lit, vec3<f32>(0.92, 0.58, 0.14), 0.42);
+        lit = mix(lit, vec3<f32>(1.0, 0.95, 0.08), 0.70);
     } else if ((in.flags & 2u) != 0u) {
         lit = mix(lit, vec3<f32>(0.15, 0.62, 0.78), 0.28);
     }

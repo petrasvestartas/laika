@@ -1,10 +1,13 @@
 //! ETH Zurich | BRG bottom-right marks and reusable `paint_expr_at` 3D viewport overlay helper.
 
+use crate::flat::{ARROWHEAD_ASPECT, ARROWHEAD_LENGTH, circle, trim_arrow_endpoints};
+use crate::geometry::SpatialKind;
 use crate::paint_atlas::Atlas;
 use crate::paint_frame::{Frame, c32};
-use crate::paint_prims::{Out, halo_prim, prim};
-use crate::run_types::{DPrim, H, W};
+use crate::paint_prims::{Out, draw, halo_prim, prim};
+use crate::run_types::{DPrim, Draw, H, Stage, W};
 use crate::tex::{Expr, Rgba};
+use crate::tween::with_alpha;
 use egui::{Pos2, Rect, Stroke, TextureOptions};
 
 pub(crate) fn logos(out: &mut Out, atlas: &mut Atlas, f: &Frame, ink: Rgba) {
@@ -92,4 +95,82 @@ pub fn paint_expr_at(
         prim(&mut out, atlas, &f, dp, true);
     }
     out.flush();
+}
+
+pub(crate) fn paint_spatial_markers(
+    stage: &Stage,
+    left: &mut Out,
+    atlas: &mut Atlas,
+    f: &Frame,
+    bg: Rgba,
+) {
+    let view = stage.view(stage.now);
+    let mut discs: Vec<([f32; 2], f32)> = Vec::new();
+    for sp in &stage.objects3 {
+        if sp.kind == SpatialKind::Point
+            && sp.color[3] > 0.02
+            && sp.reveal > 0.001
+            && let Some(&p0) = sp.pts.first()
+        {
+            let sw = (sp.width * 0.85).clamp(1.6, 2.8);
+            discs.push((
+                view.project(p0),
+                5.4 * sp.size * sp.reveal.sqrt() + 0.5 * sw,
+            ));
+        }
+    }
+    for sp in &stage.objects3 {
+        if sp.kind != SpatialKind::Arrow || sp.color[3] <= 0.02 || sp.reveal <= 0.001 {
+            continue;
+        }
+        let [p0, p1, ..] = sp.pts.as_slice() else {
+            continue;
+        };
+        let tip3 = core::array::from_fn(|i| p0[i] + (p1[i] - p0[i]) * f64::from(sp.reveal));
+        let Some((a, b)) = trim_arrow_endpoints(view.project(*p0), view.project(tip3), &discs)
+        else {
+            continue;
+        };
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = d[0].hypot(d[1]);
+        if len < 0.5 {
+            continue;
+        }
+        let u = [d[0] / len, d[1] / len];
+        let head = ARROWHEAD_LENGTH.min(len * 0.45);
+        let half = head * ARROWHEAD_ASPECT * 0.5;
+        let (base, n) = (
+            [b[0] - head * u[0], b[1] - head * u[1]],
+            [-u[1] * half, u[0] * half],
+        );
+        let pts = vec![
+            b,
+            [base[0] + n[0], base[1] + n[1]],
+            [base[0] - n[0], base[1] - n[1]],
+        ];
+        let tip = Draw::Path {
+            pts,
+            closed: true,
+            width: 0.0,
+            color: sp.color,
+            dash: false,
+            fill: Some(sp.color),
+        };
+        draw(left, atlas, f, &tip, bg, false);
+    }
+    for sp in &stage.objects3 {
+        if sp.kind != SpatialKind::Point || sp.color[3] <= 0.02 || sp.reveal <= 0.001 {
+            continue;
+        }
+        let Some(&p0) = sp.pts.first() else { continue };
+        let node = Draw::Path {
+            pts: circle(view.project(p0), 5.4 * sp.size * sp.reveal.sqrt()),
+            closed: true,
+            width: (sp.width * 0.85).clamp(1.6, 2.8),
+            color: sp.color,
+            dash: false,
+            fill: Some(with_alpha(bg, sp.color[3])),
+        };
+        draw(left, atlas, f, &node, bg, false);
+    }
 }

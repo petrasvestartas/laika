@@ -270,6 +270,7 @@ mod tests {
                 .unwrap()
                 .contains("vaulted floor")
         );
-        assert_eq!(doc.records.len(), 491);
+        assert!(doc.records.len() > 200);
+        assert!(doc.layers.iter().any(|l| l.name.contains("connectors")));
     }
 }

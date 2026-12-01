@@ -1,21 +1,19 @@
-//! Rate-limited (`>= 50 ms`, zero stationary redraws) cyan hover pre-selection controller,
-//! 6-tier `OSnap` candidate collector, and crisp `OSnap` marker badge painter.
+//! Rate-limited (`>= 50 ms`) hover controller, 6-tier `OSnap` candidate collector,
+//! AABB-culled dynamic `Near` stroke collector, and active-drag `OSnap` badge painter.
 
 use crate::controls::is_selectable;
-use crate::picking::{pointer_ray, ray_segment_hit, section_ok, to_world};
+use crate::picking::{ray_hits_aabb, ray_segment_hit, section_ok, to_world};
 use eframe::egui;
 use laika_viewer_doc::Document;
-use laika_viewer_geometry::{
-    SnapCandidate, SnapConfig, SnapKind, project_anchored_pixels, snap_point,
-};
+use laika_viewer_geometry::{CPlane, SnapCandidate, SnapKind};
 use laika_viewer_mesh::FLAG_HIDDEN;
 use laika_viewer_model::EntityId;
-use laika_viewer_render::{AsyncPicker, PickHit, RenderDevice, SceneGpu, ScenePacket};
+use laika_viewer_render::{PickHit, RenderDevice, SceneGpu, ScenePacket};
 
 /// Minimum interval (`50 ms` = `20 Hz` max) between hover GPU ID passes.
 pub const HOVER_MIN_INTERVAL_MS: f64 = 50.0;
 
-/// Viewport hover pre-selection and live `OSnap` preview state.
+/// Viewport hover pre-selection and `OSnap` state.
 #[derive(Clone, Debug, Default)]
 pub struct HoverState {
     last_query_ms: f64,
@@ -35,43 +33,6 @@ impl HoverState {
         if doc.selection.hovered.take().is_some() {
             doc.refresh_packet_flags(pkt);
             gpu.write_instances(rd, &pkt.instances);
-        }
-    }
-
-    /// Rate-limited hover query (`>= 50 ms`, zero GPU work when pointer is stationary).
-    #[allow(clippy::too_many_arguments)]
-    pub fn update(
-        &mut self,
-        pos: Option<egui::Pos2>,
-        now_ms: f64,
-        vp: egui::Rect,
-        ppp: f32,
-        doc: &mut Document,
-        pkt: &mut ScenePacket,
-        rd: &RenderDevice,
-        gpu: &SceneGpu,
-        picker: &mut AsyncPicker,
-    ) {
-        let Some(pos) = pos.filter(|p| vp.contains(*p)) else {
-            return self.clear(doc, pkt, rd, gpu);
-        };
-        if self
-            .last_pos
-            .is_some_and(|prev| pos.distance_sq(prev) < 0.25)
-        {
-            return;
-        }
-        self.active_osnap = doc
-            .snap
-            .enabled
-            .then(|| hover_object_osnap(doc, pkt, vp, pos))
-            .flatten();
-        if self.should_issue_query(pos, now_ms) && !doc.records.is_empty() {
-            let px = ((pos.x - vp.left()).max(0.0) * ppp).round() as u32;
-            let py = ((pos.y - vp.top()).max(0.0) * ppp).round() as u32;
-            if picker.request_hover([px, py]) {
-                (self.last_query_ms, self.last_pos) = (now_ms, Some(pos));
-            }
         }
     }
 
@@ -101,40 +62,6 @@ pub fn apply_harvested_hover(
     doc.refresh_packet_flags(pkt);
     gpu.write_instances(rd, &pkt.instances);
     true
-}
-
-fn hover_object_osnap(
-    doc: &Document,
-    pkt: &ScenePacket,
-    vp: egui::Rect,
-    pos: egui::Pos2,
-) -> Option<(egui::Pos2, SnapKind)> {
-    let vw = f64::from(vp.width().max(1.0));
-    let vh = f64::from(vp.height().max(1.0));
-    let ray = pointer_ray(doc, &vp, pos, vw, vh);
-    let tol_mm = ((2.0 * doc.camera.ortho_half_height_mm()) / vh) * doc.snap.aperture_px;
-    let cands = collect_packet_snaps(doc, pkt, false, Some(ray), tol_mm);
-    let cfg = SnapConfig {
-        enabled: true,
-        grid_snap: false,
-        aperture_px: doc.snap.aperture_px,
-    };
-    let cur = [f64::from(pos.x - vp.left()), f64::from(pos.y - vp.top())];
-    let hit = snap_point(cur, [vw, vh], &doc.camera, &doc.cplane, cfg, &cands)?;
-    if hit.kind == SnapKind::Nearest
-        && !cands
-            .iter()
-            .any(|c| c.kind == SnapKind::Nearest && c.point_mm == hit.point_mm)
-    {
-        return None;
-    }
-    let anc = doc.camera.target_mm();
-    let mvp = doc.camera.view_proj_anchored(vw / vh, anc);
-    let sp = project_anchored_pixels(hit.point_mm, anc, &mvp, vw, vh)?;
-    Some((
-        egui::pos2(vp.left() + sp[0] as f32, vp.top() + sp[1] as f32),
-        hit.kind,
-    ))
 }
 
 /// Collect `End`, `Vtx`, `Mid`, `Cen`, and dynamic `Near` snap points from visible `ScenePacket` rows.
@@ -187,17 +114,17 @@ pub(crate) fn collect_packet_snaps(
         }
     }
     let step = (pkt.vertices.len() / 1_024).max(1);
-    let v_iter = pkt
+    let v_it = pkt
         .vertices
         .iter()
         .step_by(step)
         .map(|v| (v.object_row as usize, v.position));
-    let m_iter = pkt
+    let m_it = pkt
         .markers
         .iter()
         .take(512)
         .map(|m| (m.object_row as usize, m.position));
-    for (r, pos) in v_iter.chain(m_iter) {
+    for (r, pos) in v_it.chain(m_it) {
         if row_ok(r) {
             push(
                 SnapKind::Vertex,
@@ -206,6 +133,67 @@ pub(crate) fn collect_packet_snaps(
         }
     }
     out
+}
+
+/// AABB-culled dynamic `Near` stroke collector used during active `ObjectDragState` drags.
+pub(crate) fn collect_ray_nearest(
+    doc: &Document,
+    pkt: &ScenePacket,
+    (ro, rd): ([f64; 3], [f64; 3]),
+    tol: f64,
+) -> Vec<SnapCandidate> {
+    let sec = doc.display.section_plane;
+    let has_b = pkt.local_bounds.len() == pkt.instances.len();
+    let row_ok: Vec<bool> = (0..pkt.instances.len())
+        .map(|r| {
+            let i = &pkt.instances[r];
+            (i.flags & FLAG_HIDDEN) == 0
+                && EntityId::from_pick_slot(i.entity_slot)
+                    .is_some_and(|id| !doc.selection.contains(id))
+                && (!has_b
+                    || pkt
+                        .row_world_bounds(r)
+                        .is_some_and(|(lo, hi)| ray_hits_aabb(ro, rd, lo, hi, tol * 1.5)))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for s in pkt.strokes.iter().take(2_048) {
+        let r = s.object_row as usize;
+        if row_ok.get(r).copied().unwrap_or(false) {
+            let (m, wt) = (&pkt.instances[r].model, pkt.world_translations_mm[r]);
+            if let Some((_, p)) =
+                ray_segment_hit(ro, rd, to_world(m, wt, s.p0), to_world(m, wt, s.p1), tol)
+                && section_ok(sec, p)
+            {
+                out.push(SnapCandidate {
+                    kind: SnapKind::Nearest,
+                    point_mm: p,
+                });
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn slide_plane(doc: &Document, origin_mm: [f64; 3]) -> CPlane {
+    let (_, _, fwd) = doc.camera.basis();
+    let z = doc.cplane.z_axis;
+    if (fwd[0] * z[0] + fwd[1] * z[1] + fwd[2] * z[2]).abs() >= 0.18 {
+        CPlane {
+            origin_mm,
+            ..doc.cplane.clone()
+        }
+    } else if fwd[1].abs() >= fwd[0].abs() {
+        CPlane {
+            origin_mm,
+            ..CPlane::world_xz()
+        }
+    } else {
+        CPlane {
+            origin_mm,
+            ..CPlane::world_yz()
+        }
+    }
 }
 
 /// Paint a crisp CAD `OSnap` square marker and dark pill badge (`End`, `Mid`, `Cen`, `Vtx`, `Near`, `Grid`).

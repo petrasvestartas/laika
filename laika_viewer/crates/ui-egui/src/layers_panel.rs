@@ -35,7 +35,7 @@ impl LaikaWorkbench {
         }
         if self.layers_ui.seeded_rev == 0 {
             for l in &self.doc.layers {
-                if self.doc.layers.iter().any(|c| c.parent == Some(l.id)) {
+                if l.parent.is_none() {
                     self.layers_ui.expanded.insert(l.id);
                 }
             }
@@ -49,20 +49,14 @@ impl LaikaWorkbench {
         }
 
         let collapsed = self.layers_ui.collapsed;
-        let width = if collapsed {
-            32.0
+        let (width, pid, range) = if collapsed {
+            (32.0, "session-layers-collapsed", 32.0..=32.0)
         } else {
-            (root.available_width() / 3.0).clamp(240.0, 413.33334)
-        };
-        let pid = if collapsed {
-            "session-layers-collapsed"
-        } else {
-            "session-layers"
-        };
-        let range = if collapsed {
-            32.0..=32.0
-        } else {
-            240.0..=480.0
+            (
+                (root.available_width() / 3.0).clamp(240.0, 413.33334),
+                "session-layers",
+                240.0..=480.0,
+            )
         };
         let fill = to_color32(self.doc.theme.cell_bg);
         let mut actions: Vec<LayerAction> = Vec::new();
@@ -75,12 +69,8 @@ impl LaikaWorkbench {
             .resizable(!collapsed)
             .show_inside(root, |ui| {
                 ui.set_min_width(ui.available_width());
-                let lbl = if collapsed { "+" } else { "–" };
-                if ui
-                    .button(lbl)
-                    .on_hover_text("Collapse or expand panel")
-                    .clicked()
-                {
+                let btn = ui.button(if collapsed { "+" } else { "–" });
+                if btn.on_hover_text("Collapse or expand panel").clicked() {
                     self.layers_ui.collapsed = !self.layers_ui.collapsed;
                     ui.ctx().request_repaint();
                 }
@@ -122,8 +112,12 @@ impl LaikaWorkbench {
                 }
             });
 
+        let had_actions = !actions.is_empty();
         for act in actions {
             self.apply_layer_action(act);
+        }
+        if had_actions {
+            root.ctx().request_repaint();
         }
     }
 
@@ -165,8 +159,13 @@ impl LaikaWorkbench {
             .iter()
             .filter(|r| sub.contains(&r.layer))
             .collect();
+        let sel_objs: Vec<_> = sub_objs
+            .iter()
+            .copied()
+            .filter(|r| r.visible && !self.doc.is_entity_locked(r.id))
+            .collect();
         let row_sel =
-            !sub_objs.is_empty() && sub_objs.iter().all(|r| self.doc.selection.contains(r.id));
+            !sel_objs.is_empty() && sel_objs.iter().all(|r| self.doc.selection.contains(r.id));
         let tokens = &self.doc.theme;
         let strip = ui.painter().add(egui::Shape::Noop);
 

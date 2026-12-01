@@ -122,6 +122,7 @@ pub fn render_scene_with_options(
         } else {
             [0.0; 3]
         };
+        ao.footprint = pkt.floor_footprint(ao.ambient[1]);
         ao.ground = opts.uses_ao() && opts.ground_shadow;
         ao.outline_px = if opts.outlines { opts.outline_px } else { 0.0 };
         let anc = gpu.rebase.anchor_mm;

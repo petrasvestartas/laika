@@ -119,12 +119,12 @@ impl LaikaWorkbench {
                         self.doc.selection.selected.push(id);
                     }
                 }
-                self.doc.bump_revision();
+                self.doc.bump_instance_revision();
             }
             LayerAction::ToggleObjectVis(eid) => {
                 if let Some(rec) = self.doc.record_mut(eid) {
                     rec.visible = !rec.visible;
-                    self.doc.bump_revision();
+                    self.doc.bump_instance_revision();
                 }
             }
             LayerAction::ToggleObjectLock(eid) => {

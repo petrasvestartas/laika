@@ -46,6 +46,8 @@ struct VsOut {
     @location(1) color: vec4<f32>,
     @location(2) edge_dist: f32,
     @location(3) @interpolate(flat) flags: u32,
+    @location(4) @interpolate(flat) head_tip_base: vec4<f32>,
+    @location(5) @interpolate(flat) head_wing: vec2<f32>,
 };
 
 fn unpack_rgba8(c: u32) -> vec4<f32> {
@@ -88,7 +90,7 @@ fn bias_reverse_z(clip: vec4<f32>, scale: f32) -> f32 {
 }
 
 fn dead_seg(flags: u32) -> VsOut {
-    return VsOut(vec4<f32>(2.0, 2.0, 2.0, 1.0), vec3<f32>(0.0), vec4<f32>(0.0), 0.0, flags);
+    return VsOut(vec4<f32>(2.0, 2.0, 2.0, 1.0), vec3<f32>(0.0), vec4<f32>(0.0), 0.0, flags, vec4<f32>(0.0), vec2<f32>(0.0));
 }
 
 @vertex
@@ -124,45 +126,58 @@ fn vs_main(s: SegIn) -> VsOut {
     }
 
     let vp = max(frame.viewport_px.xy, vec2<f32>(1.0, 1.0));
-    let s0 = (c0.xy / c0.w) * 0.5 * vp;
-    let s1 = (c1.xy / c1.w) * 0.5 * vp;
+    let s0 = vec2<f32>((c0.x / c0.w * 0.5 + 0.5) * vp.x, (0.5 - c0.y / c0.w * 0.5) * vp.y);
+    let s1 = vec2<f32>((c1.x / c1.w * 0.5 + 0.5) * vp.x, (0.5 - c1.y / c1.w * 0.5) * vp.y);
     let delta = s1 - s0;
     let seg_len = length(delta);
     let dir = select(vec2<f32>(1.0, 0.0), delta / seg_len, seg_len > 1.0e-3);
     let nrm = vec2<f32>(-dir.y, dir.x);
-    let half_w = max(s.width_px * max(inst.line_width_px, 0.5) * 0.5 + 0.55, 0.85);
+    let pen = max(s.width_px * max(inst.line_width_px, 0.5), 1.0);
+    let half_w = max(pen * 0.5 + 0.55, 0.85);
+    let has_head = (s.head_kind & 1u) != 0u && seg_len > 2.0;
+    let head_len = select(0.0, min(max(12.0 * pen, (pen * 0.5) * 7.0), seg_len * 0.6), has_head);
+    let head_half = head_len * 0.30;
 
     var clip: vec4<f32>;
     var world_p: vec3<f32>;
     var dist = 0.0;
+    var tip_base = vec4<f32>(0.0);
+    var wing_vec = vec2<f32>(0.0);
     if (s.corner < 6u) {
+        let tuck = min(head_len * 0.25, 1.25);
+        let along_end = select(1.0, clamp((seg_len - head_len + tuck) / max(seg_len, 1.0e-3), 0.0, 1.0), has_head);
         var along = 0.0;
         var side = -1.0;
         switch (s.corner) {
-            case 0u: { along = 0.0; side = -1.0; }
-            case 1u: { along = 1.0; side = -1.0; }
-            case 2u: { along = 1.0; side =  1.0; }
-            case 3u: { along = 0.0; side = -1.0; }
-            case 4u: { along = 1.0; side =  1.0; }
-            default: { along = 0.0; side =  1.0; }
+            case 0u: { along = 0.0;       side = -1.0; }
+            case 1u: { along = along_end; side = -1.0; }
+            case 2u: { along = along_end; side =  1.0; }
+            case 3u: { along = 0.0;       side = -1.0; }
+            case 4u: { along = along_end; side =  1.0; }
+            default: { along = 0.0;       side =  1.0; }
         }
         clip = mix(c0, c1, along);
         world_p = mix(w0, w1, along);
-        let px_off = nrm * (side * half_w);
-        clip = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, bias_reverse_z(clip, 1.0), clip.w);
+        let px_scr = mix(s0, s1, along) + nrm * (side * half_w);
+        let ndc = vec2<f32>(px_scr.x / vp.x * 2.0 - 1.0, 1.0 - px_scr.y / vp.y * 2.0);
+        clip = vec4<f32>(ndc * clip.w, bias_reverse_z(clip, 1.0), clip.w);
         dist = side;
     } else {
-        let head_len = 12.0;
-        let head_wing = 4.6;
-        var px_off = vec2<f32>(0.0);
-        if (s.corner == 7u) {
-            px_off = -dir * head_len + nrm * head_wing;
-        } else if (s.corner == 8u) {
-            px_off = -dir * head_len - nrm * head_wing;
+        if (!has_head) {
+            return dead_seg(inst.flags);
         }
-        clip = vec4<f32>(c1.xy + (px_off / (0.5 * vp)) * c1.w, bias_reverse_z(c1, 1.4), c1.w);
+        let base_px = s1 - dir * head_len;
+        tip_base = vec4<f32>(s1, base_px);
+        wing_vec = nrm * head_half;
+        var px_scr = s1 + dir * 3.2;
+        if (s.corner == 7u) {
+            px_scr = base_px - dir * 1.2 + nrm * (head_half + 1.8);
+        } else if (s.corner == 8u) {
+            px_scr = base_px - dir * 1.2 - nrm * (head_half + 1.8);
+        }
+        let ndc = vec2<f32>(px_scr.x / vp.x * 2.0 - 1.0, 1.0 - px_scr.y / vp.y * 2.0);
+        clip = vec4<f32>(ndc * c1.w, bias_reverse_z(c1, 1.4), c1.w);
         world_p = w1;
-        dist = 0.0;
     }
 
     var col = unpack_rgba8(s.color_rgba);
@@ -170,14 +185,27 @@ fn vs_main(s: SegIn) -> VsOut {
         col = vec4<f32>(inst.reserved.yzw, 1.0);
     }
     if ((inst.flags & 1u) != 0u) {
-        col = vec4<f32>(0.84, 0.48, 0.06, 1.0);
+        col = vec4<f32>(1.0, 1.0, 0.0, 1.0);
     } else if ((inst.flags & 2u) != 0u) {
         col = vec4<f32>(0.08, 0.54, 0.72, 1.0);
     } else if (abs(style - 3.0) < 0.25 && s.facing_oct != NO_FACING && (inst.flags & 512u) == 0u) {
-        // Arctic: solid black edges matching Session Viewer outlines (`Outline Off` softens them)
         col = select(vec4<f32>(col.rgb, col.a * 0.28), vec4<f32>(0.0, 0.0, 0.0, 1.0), frame.clip_opts.w > 0.5);
     }
-    return VsOut(clip, world_p, col, dist, inst.flags);
+    return VsOut(clip, world_p, col, dist, inst.flags, tip_base, wing_vec);
+}
+
+fn tri_dist_px(p: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f32>) -> f32 {
+    let e0 = p1 - p0; let e1 = p2 - p1; let e2 = p0 - p2;
+    let v0 = p - p0;  let v1 = p - p1;  let v2 = p - p2;
+    let q0 = v0 - e0 * clamp(dot(v0, e0) / max(dot(e0, e0), 1.0e-6), 0.0, 1.0);
+    let q1 = v1 - e1 * clamp(dot(v1, e1) / max(dot(e1, e1), 1.0e-6), 0.0, 1.0);
+    let q2 = v2 - e2 * clamp(dot(v2, e2) / max(dot(e2, e2), 1.0e-6), 0.0, 1.0);
+    let s = select(-1.0, 1.0, e0.x * e2.y - e0.y * e2.x >= 0.0);
+    let d = min(min(
+        vec2<f32>(dot(q0, q0), s * (v0.x * e0.y - v0.y * e0.x)),
+        vec2<f32>(dot(q1, q1), s * (v1.x * e1.y - v1.y * e1.x))),
+        vec2<f32>(dot(q2, q2), s * (v2.x * e2.y - v2.y * e2.x)));
+    return -sqrt(d.x) * select(-1.0, 1.0, d.y >= 0.0);
 }
 
 @fragment
@@ -192,6 +220,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             }
         }
     }
-    let aa = 1.0 - smoothstep(0.66, 1.0, abs(in.edge_dist));
+    var aa = 1.0 - smoothstep(0.66, 1.0, abs(in.edge_dist));
+    if (dot(in.head_wing, in.head_wing) > 1.0e-6) {
+        let td = tri_dist_px(in.clip_pos.xy, in.head_tip_base.xy, in.head_tip_base.zw + in.head_wing, in.head_tip_base.zw - in.head_wing);
+        aa = clamp(0.5 - td, 0.0, 1.0);
+        if (aa <= 0.002) {
+            discard;
+        }
+    }
     return vec4<f32>(in.color.rgb, in.color.a * aa);
 }

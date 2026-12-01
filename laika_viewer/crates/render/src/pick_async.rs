@@ -122,6 +122,11 @@ impl AsyncPicker {
         self.pending = None;
     }
 
+    /// True while a request is waiting to be encoded into a command buffer.
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     /// True while a request is waiting to encode or an async `map_async` copy is in flight.
     pub fn is_busy(&self) -> bool {
         self.pending.is_some() || self.inflight.is_some()
