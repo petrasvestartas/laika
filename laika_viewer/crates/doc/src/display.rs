@@ -1,10 +1,11 @@
-//! Serializable viewport `DisplaySettings`, `SNAP_*` bitmasks, and 3D Gumball `GizmoSettings`.
+//! Serializable viewport `DisplaySettings`, `SNAP_*` bitmasks, `GizmoSettings`, and
+//! `RenderOptions` conversion (`<= 6` arbitrary clipping planes, outlines, lighting, EDL).
 
 use laika_viewer_geometry::GizmoAlign;
-use laika_viewer_render::DisplayStyle;
+pub use laika_viewer_render::MAX_CLIP_PLANES;
+use laika_viewer_render::{DisplayStyle, RenderOptions};
 use serde::{Deserialize, Serialize};
 
-/// Snap kind bitmask flags (`End`, `Mid`, `Center`, `Vertex`, `Near`, `Perp`).
 pub const SNAP_END: u8 = 1 << 0;
 pub const SNAP_MID: u8 = 1 << 1;
 pub const SNAP_CENTER: u8 = 1 << 2;
@@ -16,9 +17,17 @@ pub const SNAP_ALL: u8 = 0x3F;
 const fn default_true() -> bool {
     true
 }
-
 const fn default_snap_mask() -> u8 {
     SNAP_ALL
+}
+const fn default_outline_px() -> f32 {
+    0.5
+}
+const fn default_one() -> f32 {
+    1.0
+}
+const fn default_edl() -> f32 {
+    0.35
 }
 
 /// Alignment mode and optional relocated pivot for the 3D Gumball manipulator.
@@ -37,42 +46,40 @@ pub struct DisplaySettings {
     pub section_plane: Option<[f64; 4]>,
     #[serde(default)]
     pub shadows: bool,
-    /// Width of the Arctic silhouette outline around every solid, logical px (times the pixel ratio on screen).
     #[serde(default = "default_outline_px")]
     pub outline_px: f32,
-    /// Whether the construction plane takes the solids' contact shadows; off for the docs' pictures of the objects alone.
-    #[serde(default = "default_ground_shadow")]
+    #[serde(default = "default_true")]
     pub ground_shadow: bool,
-    /// Whether the right-side hierarchical `Layers` panel is open (`false` by default).
     #[serde(default)]
     pub layers_panel: bool,
-    /// Monotonic counter bumped by `Layers All` (`layer.panel {"mode":"all"}`) to unfold all layer rows.
     #[serde(default)]
     pub layers_expand_all: u64,
-    /// Whether child objects hung under an `Element` (`attributes` group) are displayed.
     #[serde(default)]
     pub element_attributes: bool,
-    /// Whether `Element` joint/contact/cut interaction outlines are displayed.
     #[serde(default = "default_true")]
     pub element_interactions: bool,
-    /// Active object-snap kind bitmask (`SNAP_END | SNAP_MID | ...`).
     #[serde(default = "default_snap_mask")]
     pub snap_mask: u8,
-}
-
-const fn default_ground_shadow() -> bool {
-    true
-}
-
-const fn default_outline_px() -> f32 {
-    0.5
-}
-
-impl DisplaySettings {
-    /// Whether screen-space GTAO and ground contact shadows are active.
-    pub const fn uses_ao(&self) -> bool {
-        matches!(self.style, DisplayStyle::Arctic) || self.shadows
-    }
+    #[serde(default)]
+    pub outlines: bool,
+    #[serde(default = "default_true")]
+    pub lighting: bool,
+    #[serde(default)]
+    pub backfaces: bool,
+    #[serde(default = "default_true")]
+    pub show_edges: bool,
+    #[serde(default = "default_one")]
+    pub point_size: f32,
+    #[serde(default = "default_edl")]
+    pub edl_strength: f32,
+    #[serde(default)]
+    pub clip_planes: [[f64; 4]; MAX_CLIP_PLANES],
+    #[serde(default)]
+    pub clip_count: usize,
+    #[serde(default = "default_true")]
+    pub clip_enabled: bool,
+    #[serde(default = "default_true")]
+    pub clip_fill: bool,
 }
 
 impl Default for DisplaySettings {
@@ -84,12 +91,71 @@ impl Default for DisplaySettings {
             section_plane: None,
             shadows: false,
             outline_px: default_outline_px(),
-            ground_shadow: default_ground_shadow(),
+            ground_shadow: true,
             layers_panel: false,
             layers_expand_all: 0,
             element_attributes: false,
             element_interactions: true,
             snap_mask: SNAP_ALL,
+            outlines: false,
+            lighting: true,
+            backfaces: false,
+            show_edges: true,
+            point_size: 1.0,
+            edl_strength: default_edl(),
+            clip_planes: [[0.0; 4]; MAX_CLIP_PLANES],
+            clip_count: 0,
+            clip_enabled: true,
+            clip_fill: true,
+        }
+    }
+}
+
+impl DisplaySettings {
+    pub const fn uses_ao(&self) -> bool {
+        matches!(self.style, DisplayStyle::Arctic) || self.shadows
+    }
+
+    pub const fn uses_post_pass(&self) -> bool {
+        self.uses_ao() || (self.outlines && self.outline_px > 0.0)
+    }
+
+    /// Assemble GPU `RenderOptions`, merging active `clip_planes` and `section_plane` (`<= 6`).
+    pub fn to_render_options(&self) -> RenderOptions {
+        let mut planes = [[0.0; 4]; MAX_CLIP_PLANES];
+        let mut count = 0_usize;
+        if self.clip_enabled {
+            for &pl in self
+                .clip_planes
+                .iter()
+                .take(self.clip_count.min(MAX_CLIP_PLANES))
+            {
+                planes[count] = pl;
+                count += 1;
+            }
+        }
+        if let Some(sec) = self.section_plane
+            && count < MAX_CLIP_PLANES
+        {
+            planes[count] = sec;
+            count += 1;
+        }
+        RenderOptions {
+            style: self.style,
+            opacity: self.opacity,
+            show_grid: self.show_grid,
+            show_edges: self.show_edges,
+            lighting: self.lighting,
+            backfaces: self.backfaces,
+            outlines: self.outlines || self.style == DisplayStyle::Arctic && self.outline_px > 0.0,
+            outline_px: self.outline_px,
+            ground_shadow: self.ground_shadow,
+            shadows: self.shadows,
+            point_size: self.point_size,
+            edl_strength: self.edl_strength,
+            clip_planes: planes,
+            clip_count: count,
+            clip_fill: self.clip_fill,
         }
     }
 }

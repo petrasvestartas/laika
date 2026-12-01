@@ -2,15 +2,39 @@
 //! fast `InstanceRow` selection/hover flag updates (`refresh_packet_flags`).
 
 use crate::document::Document;
+use crate::layer::Layer;
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{
     ARM, Gizmo, GizmoAlign, basis_from_xform, orthonormal_basis, world_axes,
 };
 use laika_viewer_mesh::{ExtractLimits, FLAG_HOVERED, FLAG_SELECTED, extract_geometry};
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{EntityId, LayerId};
 use laika_viewer_render::ScenePacket;
 
 impl Document {
+    pub fn is_layer_visible(&self, id: LayerId) -> bool {
+        !self.any_layer_ancestor(id, |l| !l.visible)
+    }
+
+    pub fn is_layer_locked(&self, id: LayerId) -> bool {
+        self.any_layer_ancestor(id, |l| l.locked)
+    }
+
+    fn any_layer_ancestor(&self, mut id: LayerId, pred: impl Fn(&Layer) -> bool) -> bool {
+        for _ in 0..32 {
+            let Some(layer) = self.layer(id) else {
+                return false;
+            };
+            if pred(layer) {
+                return true;
+            }
+            let Some(parent) = layer.parent else {
+                return false;
+            };
+            id = parent;
+        }
+        false
+    }
     /// Refresh `FLAG_SELECTED` and `FLAG_HOVERED` on `pkt.instances` without re-tessellating BReps.
     pub fn refresh_packet_flags(&self, pkt: &mut ScenePacket) {
         for inst in &mut pkt.instances {

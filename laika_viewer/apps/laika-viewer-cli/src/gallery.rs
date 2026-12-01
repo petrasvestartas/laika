@@ -12,7 +12,7 @@ use laika_viewer_engine::{run_by_id, run_command_line};
 use laika_viewer_geometry::{Gizmo, GizmoAxis, GizmoHandle};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 use laika_viewer_render::{
-    DisplayStyle, GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_rgba8,
+    DisplayStyle, GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_with_options,
     render_technical_sheet_png,
 };
 use serde_json::json;
@@ -37,7 +37,8 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
     for stage in 1..=12_u8 {
         let (doc, gizmo) = build_stage_scene(stage)?;
         let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
-        let rgba = render_scene_rgba8(
+        let opts = doc.display.to_render_options();
+        let rgba = render_scene_with_options(
             &rd,
             &pkt,
             &doc.camera,
@@ -45,11 +46,8 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
             1_280,
             720,
             doc.theme.viewport_bg,
-            doc.display.style,
-            doc.display.opacity,
-            doc.display.section_plane,
+            &opts,
             gizmo.as_ref(),
-            doc.display.show_grid,
         )
         .map_err(|e| e.to_string())?;
         let png = encode_rgba_png(1_280, 720, &rgba).map_err(|e| e.to_string())?;

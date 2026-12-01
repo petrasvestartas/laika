@@ -23,7 +23,6 @@ pub(crate) struct UndoEntry {
 }
 
 impl Document {
-    /// Capture an undo checkpoint prior to mutating document geometry or layers.
     pub fn snapshot_for_undo(&mut self) {
         let entry = self.capture_entry();
         if self.undo_stack.len() >= MAX_UNDO_STEPS {
@@ -33,7 +32,6 @@ impl Document {
         self.redo_stack.clear();
     }
 
-    /// Discard and restore the latest uncommitted drag snapshot (`Esc` cancel) without touching `redo_stack`.
     pub fn cancel_last_undo(&mut self) -> Result<bool> {
         let Some(prev) = self.undo_stack.pop() else {
             return Ok(false);
@@ -92,12 +90,12 @@ impl Document {
         self.selection
             .selected
             .retain(|id| self.records.iter().any(|r| r.id == *id));
+        self.sync_clipping_planes();
         self.bump_revision();
         Ok(())
     }
 
-    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects
-    /// together with any hierarchical `TreeNode` groups inside `session.tree`.
+    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects.
     pub fn load_session(&mut self, session: Session, layer: LayerId) {
         self.session = session;
         self.records.clear();
@@ -110,8 +108,7 @@ impl Document {
             self.next_layer = 1;
             self.active_layer = LayerId::DEFAULT;
             if let Some(root) = self.session.tree.root() {
-                let top_children = root.borrow().children();
-                for child in top_children {
+                for child in root.borrow().children() {
                     self.import_tree_group(&child, None, LayerId::DEFAULT, 0, &mut guid_layers);
                 }
             }
@@ -137,9 +134,13 @@ impl Document {
                     layer: assigned,
                     visible: geo.is_visible(),
                     locked: false,
+                    face_color: None,
+                    edge_color: None,
+                    alpha: None,
                 });
             }
         }
+        self.sync_clipping_planes();
         self.bump_revision();
     }
 

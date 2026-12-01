@@ -238,17 +238,3 @@ pub fn cmd_snap_grid(doc: &mut Document, args: &Value) -> Result<CommandOutput> 
         json!({ "grid_snap": doc.snap.grid_snap, "step_mm": doc.cplane.grid_step_mm }),
     )
 }
-
-pub fn cmd_view_outline(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(doc.display.outline_px <= 0.0);
-    doc.display.outline_px = if on { 0.5 } else { 0.0 };
-    let s = if on { "On" } else { "Off" };
-    state_out(
-        "view.outline",
-        format!("Outline {s}"),
-        json!({ "outline": on }),
-    )
-}

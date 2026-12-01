@@ -1,13 +1,15 @@
-//! `Document` -> `ScenePacket` synchronization: splits `laika_rs::Session` world transforms
-//! into `f32` upper-left `3x3` matrices + `f64` world translations, inherits `Layer` tints,
-//! computes world `AABB` bounds, and collects endpoint `OSnap` candidates.
+//! `Document` -> `ScenePacket` synchronization: splits `laika_rs::Session` world transforms,
+//! resolves `Layer` & per-object overrides (`face_color`, `edge_color`, `alpha`), partitions
+//! opaque vs translucent triangles, and tracks lowest visible solid `Z` for Arctic floors.
 
+use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
 use laika_rs::{AABB, Geometry, Point, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
-    ExtractLimits, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, InstanceRow, extract_geometry,
-    split_world_xform,
+    ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
+    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, InstanceRow,
+    extract_geometry, split_world_xform,
 };
 use laika_viewer_model::{LayerId, Result};
 use laika_viewer_render::ScenePacket;
@@ -20,7 +22,9 @@ impl Document {
             revision: self.revision,
             ..ScenePacket::default()
         };
+        let mut trans_indices: Vec<u32> = Vec::new();
         let mut scene_bounds = AABB::empty();
+        let mut solid_min_z: Option<f64> = None;
         let mut snaps = Vec::new();
         let layer_colors: BTreeMap<LayerId, [f32; 4]> = self
             .layers
@@ -58,7 +62,6 @@ impl Document {
                     .copied()
                     .unwrap_or(default_tint)
             });
-            // an object past the extraction limits is drawn empty, its instance row kept, so the rest of the scene still draws
             let stripped_elem;
             let draw_geo = match (self.display.element_interactions, geo) {
                 (false, Geometry::Element(elem)) => {
@@ -69,6 +72,7 @@ impl Document {
                 }
                 _ => geo,
             };
+            // an object past the extraction limits is drawn empty, its instance row kept, so the rest of the scene still draws
             let batch = extract_geometry(
                 draw_geo,
                 row_idx as u32,
@@ -79,6 +83,13 @@ impl Document {
             .unwrap_or_default();
 
             let mut flags = 0_u32;
+            let is_clip = matches!(geo, Geometry::Plane(p) if is_clipping_plane_name(&rec.name) || is_clipping_plane_name(&p.name));
+            if is_clip {
+                flags |= FLAG_CLIPPING_PLANE;
+            }
+            if batch.is_closed_solid {
+                flags |= FLAG_CLOSED_SOLID;
+            }
             if !self.is_layer_visible(rec.layer) || !geo.is_visible() || !rec.visible {
                 flags |= FLAG_HIDDEN;
             }
@@ -88,15 +99,48 @@ impl Document {
                 flags |= FLAG_HOVERED;
             }
 
+            let mut tint_rgba = [1.0_f32; 4];
+            if let Some([r, g, b, a]) = rec.face_color {
+                flags |= FLAG_FACE_OVERRIDE;
+                tint_rgba = [
+                    f32::from(r) / 255.0,
+                    f32::from(g) / 255.0,
+                    f32::from(b) / 255.0,
+                    f32::from(a) / 255.0,
+                ];
+            }
+            let mut reserved = [-1.0_f32, 0.0, 0.0, 0.0];
+            if let Some([r, g, b, _]) = rec.edge_color {
+                flags |= FLAG_EDGE_OVERRIDE;
+                reserved[1] = f32::from(r) / 255.0;
+                reserved[2] = f32::from(g) / 255.0;
+                reserved[3] = f32::from(b) / 255.0;
+            }
+            let mut is_trans = false;
+            if let Some(a) = rec.alpha {
+                let clamped = a.clamp(0.0, 1.0);
+                flags |= FLAG_ALPHA_OVERRIDE;
+                reserved[0] = clamped;
+                if clamped <= 0.001 {
+                    flags |= FLAG_WIREFRAME_ONLY;
+                } else if clamped < 0.999 {
+                    is_trans = true;
+                }
+            }
+
             if (flags & FLAG_HIDDEN) == 0 && batch.local_bounds.is_valid() {
                 let mut wb = batch.local_bounds;
                 wb.transform(&xform);
+                if !is_clip && !batch.vertices.is_empty() {
+                    let z0 = wb.min_point()[2];
+                    solid_min_z = Some(solid_min_z.map_or(z0, |cur| cur.min(z0)));
+                }
                 scene_bounds = if scene_bounds.is_valid() {
                     AABB::merge(&scene_bounds, &wb)
                 } else {
                     wb
                 };
-                if snaps.len() < 2_048 {
+                if snaps.len() < 1_024 {
                     let c = wb.center();
                     snaps.push(SnapCandidate {
                         kind: SnapKind::Center,
@@ -109,39 +153,34 @@ impl Document {
                             point_mm: [wp[0], wp[1], wp[2]],
                         });
                     }
-                    for s in batch.strokes.iter().take(64) {
-                        let mid = Point::new(
-                            f64::from(0.5 * (s.p0[0] + s.p1[0])),
-                            f64::from(0.5 * (s.p0[1] + s.p1[1])),
-                            f64::from(0.5 * (s.p0[2] + s.p1[2])),
-                        )
-                        .transformed(&xform);
-                        snaps.push(SnapCandidate {
-                            kind: SnapKind::Midpoint,
-                            point_mm: [mid[0], mid[1], mid[2]],
-                        });
-                    }
                 }
             }
 
             let base_v = packet.vertices.len() as u32;
             packet.vertices.extend_from_slice(&batch.vertices);
-            packet
-                .indices
-                .extend(batch.indices.into_iter().map(|i| base_v + i));
+            let mapped = batch.indices.into_iter().map(|i| base_v + i);
+            if is_trans && (flags & FLAG_HIDDEN) == 0 {
+                packet.has_translucent = true;
+                trans_indices.extend(mapped);
+            } else {
+                packet.indices.extend(mapped);
+            }
             packet.strokes.extend_from_slice(&batch.strokes);
             packet.markers.extend_from_slice(&batch.markers);
             packet.instances.push(InstanceRow {
                 model,
-                tint_rgba: [1.0, 1.0, 1.0, 1.0],
+                tint_rgba,
                 flags,
                 entity_slot: rec.id.to_pick_slot(),
                 line_width_px: 1.0,
-                point_size_px: 5.0,
-                reserved: [1.0, 0.0, 0.0, 0.0],
+                point_size_px: 1.0,
+                reserved,
             });
             packet.world_translations_mm.push(world_trans);
         }
+        packet.opaque_index_count = packet.indices.len() as u32;
+        packet.indices.extend(trans_indices);
+        packet.solid_min_z_mm = solid_min_z;
         Ok((packet, scene_bounds, snaps))
     }
 }
@@ -154,8 +193,6 @@ mod tests {
     use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8};
     use std::path::{Path, PathBuf};
 
-    /// An object drawn empty because it is past the extraction limits (a Delorme board whose trimming exceeds the vertex budget)
-    /// keeps no bounds: a zero box at the origin made `Fit` frame the origin and a vault 50 m away together.
     #[test]
     fn object_drawn_empty_adds_no_bounds() {
         assert!(!laika_viewer_mesh::DisplayBatch::default().local_bounds.is_valid());
@@ -181,12 +218,10 @@ mod tests {
         doc.display.section_plane = Some([0.0, 0.0, -1.0, 165.0]);
 
         let (pkt, bounds, snaps) = doc.build_scene_packet().unwrap();
-        assert!(bounds.is_valid());
-        assert!(!snaps.is_empty());
+        assert!(bounds.is_valid() && !snaps.is_empty());
         doc.camera.fit_bounds(&bounds, 640.0 / 360.0).unwrap();
 
         let Ok(rd) = RenderDevice::open_headless() else {
-            println!("no GPU adapter; skipped");
             return;
         };
         let rgba = render_scene_rgba8(
@@ -204,11 +239,14 @@ mod tests {
             true,
         )
         .unwrap();
-        let png = encode_rgba_png(640, 360, &rgba).unwrap();
         let out_dir = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
         std::fs::create_dir_all(&out_dir).unwrap();
-        std::fs::write(out_dir.join("tutorial-06-section.png"), png).unwrap();
+        std::fs::write(
+            out_dir.join("tutorial-06-section.png"),
+            encode_rgba_png(640, 360, &rgba).unwrap(),
+        )
+        .unwrap();
     }
 }

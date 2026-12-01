@@ -11,6 +11,15 @@ pub const FLAG_HOVERED: u32 = 1 << 1;
 pub const FLAG_HIDDEN: u32 = 1 << 2;
 pub const FLAG_WIREFRAME_ONLY: u32 = 1 << 3;
 pub const FLAG_CONTACT: u32 = 1 << 4;
+pub const FLAG_CLIPPING_PLANE: u32 = 1 << 5;
+pub const FLAG_CLOSED_SOLID: u32 = 1 << 6;
+pub const FLAG_ALPHA_OVERRIDE: u32 = 1 << 7;
+pub const FLAG_FACE_OVERRIDE: u32 = 1 << 8;
+pub const FLAG_EDGE_OVERRIDE: u32 = 1 << 9;
+pub const FLAG_POINT_CLOUD: u32 = 1 << 10;
+
+pub const STROKE_ARROWHEAD: u32 = 1 << 0;
+pub const STROKE_SURFACE_EDGE: u32 = 1 << 1;
 
 /// Packed 24-byte mesh vertex (`pos: 12B`, `normal: 4B`, `color: 4B`, `row: 4B`).
 #[repr(C)]
@@ -50,8 +59,8 @@ impl Default for InstanceRow {
             flags: 0,
             entity_slot: 0,
             line_width_px: 1.0,
-            point_size_px: 5.0,
-            reserved: [1.0, 0.0, 0.0, 0.0],
+            point_size_px: 1.0,
+            reserved: [-1.0, 0.0, 0.0, 0.0],
         }
     }
 }

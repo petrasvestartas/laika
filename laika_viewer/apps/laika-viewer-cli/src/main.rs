@@ -1,6 +1,6 @@
 //! Headless `laika-viewer-cli`: executes dotted engine commands, serves pure-Rust MCP
 //! over stdio, renders offscreen WGPU PNG snapshots + Wood-style tutorial figures, and
-//! compiles all 12 tutorial stages one-by-one (`verify-stages`).
+//! compiles all tutorial stages one-by-one (`verify-stages`).
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
@@ -37,7 +37,7 @@ mod cli {
     use laika_viewer_io::{export_document_obj, open_document_path, save_laika_archive};
     use laika_viewer_mcp::McpServer;
     use laika_viewer_render::{
-        GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_rgba8_ao,
+        GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_with_options,
     };
     use serde_json::json;
     use std::io::{self, BufRead, Write};
@@ -101,11 +101,7 @@ mod cli {
                 }
                 "--export-obj" => {
                     i += 1;
-                    obj_path = Some(
-                        args.get(i)
-                            .ok_or("missing path after --export-obj")?
-                            .clone(),
-                    );
+                    obj_path = Some(args.get(i).ok_or("missing path after --export-obj")?.clone());
                 }
                 "--render" => {
                     i += 1;
@@ -145,10 +141,7 @@ mod cli {
 
         for line in &cmds {
             let out = run_command_line(&mut doc, line).map_err(|e| e.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&out).map_err(|e| e.to_string())?
-            );
+            println!("{}", serde_json::to_string(&out).map_err(|e| e.to_string())?);
         }
 
         if let Some(p) = save_path {
@@ -171,7 +164,8 @@ mod cli {
                     gizmo,
                     active_handle: gizmo_handle,
                 });
-            let rgba = render_scene_rgba8_ao(
+            let opts = doc.display.to_render_options();
+            let rgba = render_scene_with_options(
                 &rd,
                 &pkt,
                 &doc.camera,
@@ -179,12 +173,8 @@ mod cli {
                 width,
                 height,
                 doc.theme.viewport_bg,
-                doc.display.style,
-                doc.display.opacity,
-                doc.display.section_plane,
+                &opts,
                 gs.as_ref(),
-                doc.display.show_grid,
-                doc.display.uses_ao(),
             )
             .map_err(|e| e.to_string())?;
             let png = encode_rgba_png(width, height, &rgba).map_err(|e| e.to_string())?;
@@ -229,10 +219,7 @@ mod cli {
             .iter()
             .map(|c| json!({ "id": c.id, "label": c.label, "summary": c.summary, "schema": c.json_schema() }))
             .collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?
-        );
+        println!("{}", serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?);
         Ok(())
     }
 }

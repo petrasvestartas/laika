@@ -1,5 +1,6 @@
-//! Authoritative table of all `101` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `111` dotted lowercase `<area>.<thing>` engine commands.
 
+use crate::commands_clip as ccl;
 use crate::commands_curves_ext as ccx;
 use crate::commands_edit as ce;
 use crate::commands_edit_ext as cex;
@@ -11,6 +12,7 @@ use crate::commands_measure_ext as cmx;
 use crate::commands_nurbs as cn;
 use crate::commands_project_ext as cpx;
 use crate::commands_query_ext as cqx;
+use crate::commands_render as cr;
 use crate::commands_scene as sc;
 use crate::commands_solids as cs;
 use crate::commands_solids_ext as csox;
@@ -79,6 +81,12 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "edit.extend" | "Extend" | "Extend selected curve or line by distance (mm) or domain interval" | cex::P_EXTEND => true, cex::cmd_edit_extend;
     "edit.split" | "Split" | "Split selected curve, surface, or BRep by cutters, plane, or parameter" | cspx::P_SPLIT => true, cspx::cmd_edit_split;
     "edit.project" | "Project To Plane" | "Project selected points, curves, and meshes onto XY, YZ, ZX, CPlane, or 3Point" | cpx::P_PROJECT => true, cpx::cmd_edit_project;
+    "edit.color" | "Object Color" | "Override face or edge colour on selected objects (#RRGGBB, r,g,b, or reset)" | cr::P_COLOR => true, cr::cmd_edit_color;
+    "edit.alpha" | "Object Alpha" | "Override per-object translucency in [0.0, 1.0] or reset" | cr::P_ALPHA => true, cr::cmd_edit_alpha;
+    "clip.add" | "Clipping Plane" | "Create an active XY, YZ, ZX, Normal, or 3Point clipping plane (<= 6)" | ccl::P_CLIP_ADD => true, ccl::cmd_clip_add;
+    "clip.flip" | "Flip Clipping Plane" | "Flip cut direction of selected or active clipping planes" | &[] => true, ccl::cmd_clip_flip;
+    "clip.toggle" | "Toggle Clipping Plane" | "Toggle clipping planes On/Off or solid section-cap Fill" | ccl::P_CLIP_TOGGLE => false, ccl::cmd_clip_toggle;
+    "clip.clear" | "Clear Clipping Planes" | "Remove all clipping planes from the document" | &[] => true, ccl::cmd_clip_clear;
     "group.add" | "Add Group" | "Group selected objects under a Session tree node" | cpx::P_GROUP_ADD => true, cpx::cmd_group_add;
     "graph.add_edge" | "Add Edge" | "Connect two selected objects with an edge in Session.graph" | cpx::P_ADD_EDGE => true, cpx::cmd_graph_add_edge;
     "select.all" | "Select All" | "Select all visible unlocked objects" | &[] => false, ce::cmd_select_all;
@@ -110,7 +118,11 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "view.display_mode" | "Display Mode" | "Switch shading (shaded_edges, shaded, wireframe, arctic, xray)" | cv::P_VIEW_STYLE => false, cv::cmd_view_display_mode;
     "view.arctic" | "Arctic Shadows" | "Toggle McNeel Rhino3D-style Arctic GTAO and ground contact shadows" | cv::P_OPT_BOOL => false, cv::cmd_view_arctic;
     "view.shadows" | "Contact Shadows" | "Toggle GTAO and ground contact shadows in any display mode" | cv::P_OPT_BOOL => false, cv::cmd_view_shadows;
-    "view.outline" | "Silhouette Outline" | "Toggle black silhouette outlines around solids" | cv::P_OPT_BOOL => false, cqx::cmd_view_outline;
+    "view.outline" | "Silhouette Outline" | "Toggle black silhouette outlines around solids" | cv::P_OPT_BOOL => false, cr::cmd_view_outline;
+    "view.lighting" | "Surface Lighting" | "Toggle directional + hemisphere surface shading" | cv::P_OPT_BOOL => false, cr::cmd_view_lighting;
+    "view.backfaces" | "Tint Backfaces" | "Toggle contrasting backface shading tint" | cv::P_OPT_BOOL => false, cr::cmd_view_backfaces;
+    "view.edges" | "Surface Edges" | "Show or hide surface crease and boundary edges" | cv::P_OPT_BOOL => false, cr::cmd_view_edges;
+    "view.point_size" | "Point Size" | "Set global point and PointCloud radius multiplier" | cr::P_POINT_SIZE => false, cr::cmd_view_point_size;
     "view.opacity" | "Surface Opacity" | "Set solid face translucency in [0.05, 1.0]" | cv::P_OPACITY => false, cv::cmd_view_opacity;
     "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
     "view.section_plane" | "Section Plane" | "Enable or disable horizontal Z section clipping" | cv::P_SECTION => false, cv::cmd_view_section_plane;
@@ -136,7 +148,6 @@ pub fn find_command(id: &str) -> Option<&'static CommandSpec> {
     COMMANDS.iter().find(|c| c.id == id)
 }
 
-/// Prefix/substring completion for the interactive Command Dock (single-word & multi-word).
 pub fn matching_commands(query: &str) -> Vec<&'static CommandSpec> {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() {
@@ -154,15 +165,11 @@ pub fn matching_commands(query: &str) -> Vec<&'static CommandSpec> {
     out.sort_by_key(|c| {
         let short = c.id.split('.').nth(1).unwrap_or(c.id);
         let lbl = c.label.to_ascii_lowercase();
-        (
-            !lbl.starts_with(&q) && !short.starts_with(head) && !c.id.starts_with(head),
-            c.id,
-        )
+        (!lbl.starts_with(&q) && !short.starts_with(head) && !c.id.starts_with(head), c.id)
     });
     out
 }
 
-/// Execute any registered command by dotted ID, recording an undo snapshot when `mutates_doc`.
 pub fn run_by_id(doc: &mut Document, id: &str, params: &Value) -> Result<CommandOutput> {
     let validated = CommandId::parse(id)?;
     let spec = find_command(validated.as_str())
@@ -180,13 +187,9 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 101);
+        assert_eq!(COMMANDS.len(), 111);
         for spec in COMMANDS {
-            assert!(
-                CommandId::parse(spec.id).is_ok(),
-                "invalid command id {}",
-                spec.id
-            );
+            assert!(CommandId::parse(spec.id).is_ok(), "invalid command id {}", spec.id);
         }
     }
 }

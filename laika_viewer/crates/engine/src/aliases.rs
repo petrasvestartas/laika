@@ -3,7 +3,6 @@
 
 /// `(phrase, dotted_command_id, injected_arg_prefix)` resolved by longest compact prefix.
 pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
-    // Layers & View
     ("Layers On", "layer.panel", "mode=on"),
     ("Layers Off", "layer.panel", "mode=off"),
     ("Layers All", "layer.panel", "mode=all"),
@@ -25,8 +24,8 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("View Orthographic", "view.projection", "true"),
     ("View Ortho", "view.projection", "true"),
     ("View Shaded Edges", "view.display_mode", "shaded_edges"),
-    ("View Show Edges", "view.display_mode", "shaded_edges"),
-    ("View Hide Edges", "view.display_mode", "shaded"),
+    ("View Show Edges", "view.edges", "true"),
+    ("View Hide Edges", "view.edges", "false"),
     ("View Shaded", "view.display_mode", "shaded"),
     ("View Wireframe Off", "view.display_mode", "shaded_edges"),
     ("View Wireframe On", "view.display_mode", "wireframe"),
@@ -36,6 +35,9 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("View Outline On", "view.outline", "true"),
     ("View Outline Off", "view.outline", "false"),
     ("View Outline", "view.outline", ""),
+    ("View Lighting", "view.lighting", ""),
+    ("View Backfaces", "view.backfaces", ""),
+    ("View Point Size", "view.point_size", ""),
     ("View Hide Selected", "select.hide", ""),
     ("View Show All", "select.show", ""),
     ("Outline", "view.outline", ""),
@@ -44,7 +46,10 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Shadow", "view.shadows", ""),
     ("SSAO", "view.shadows", ""),
     ("Opacity", "view.opacity", ""),
+    ("Object Alpha", "edit.alpha", ""),
     ("Alpha", "view.opacity", ""),
+    ("Edge Color", "edit.color", "edge=true"),
+    ("Color", "edit.color", ""),
     ("Grid Snap", "snap.grid", ""),
     ("Snap", "snap.mode", ""),
     ("Grid", "view.grid", ""),
@@ -71,11 +76,7 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Persp", "view.projection", "false"),
     ("Construction Plane", "view.cplane", ""),
     ("CPlane", "view.cplane", ""),
-    ("Clipping Plane Off", "view.section_plane", "enabled=false"),
-    ("Clipping Plane On", "view.section_plane", "enabled=true"),
-    ("Clipping Plane", "view.section_plane", ""),
     ("Section", "view.section_plane", ""),
-    // Solids
     ("Block With Hole", "solid.block_with_hole", ""),
     ("Cut Plane", "solid.cut_plane", ""),
     ("Pyramid Mesh", "solid.pyramid", "mesh=true"),
@@ -103,7 +104,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Sphere", "solid.sphere", ""),
     ("Cone", "solid.cone", ""),
     ("Torus", "solid.torus", ""),
-    // Curves
     ("Nurbs Curve Circle", "curve.circle", ""),
     ("Nurbs Curve Ellipse", "curve.ellipse", ""),
     ("Nurbs Curve Arc", "curve.arc", ""),
@@ -119,7 +119,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Arrow", "curve.arrow", ""),
     ("Line", "curve.line", ""),
     ("Point", "curve.point", ""),
-    // Surfaces
     ("Nurbs Surface Loft Smooth", "surface.loft", "style=smooth"),
     ("Nurbs Surface Loft Straight", "surface.loft", "style=straight"),
     ("Nurbs Surface Loft", "surface.loft", ""),
@@ -139,7 +138,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Revolve", "surface.revolve", ""),
     ("Extrude", "surface.extrude", ""),
     ("Wave", "surface.wave", ""),
-    // Transform, Edit, Group & Graph
     ("Orient 3 Points", "transform.orient3", ""),
     ("Orient 3 Pt", "transform.orient3", ""),
     ("Copy", "transform.copy", ""),
@@ -160,7 +158,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Project", "edit.project", ""),
     ("Add Group", "group.add", ""),
     ("Add Edge", "graph.add_edge", ""),
-    // Selection, Element, Measure & Doc
     ("Select By Name", "select.by_name", ""),
     ("Select Small", "select.small", ""),
     ("Select Lasso", "select.lasso", ""),
@@ -219,66 +216,51 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
 ];
 
 fn compact(s: &str) -> String {
-    s.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
+    s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 fn spells(phrase: &str, words: &[&str]) -> Option<(usize, usize)> {
     let target = compact(phrase);
-    let total = target.len();
     let mut rem = target.as_str();
     for (i, &w) in words.iter().enumerate() {
         if w.contains([',', '<', '=', '{', '"', '\'']) {
             return None;
         }
         let cw = compact(w);
-        if cw.is_empty() {
-            return None;
-        }
-        rem = rem.strip_prefix(cw.as_str())?;
+        rem = (!cw.is_empty()).then(|| rem.strip_prefix(cw.as_str()))??;
         if rem.is_empty() {
-            return Some((i + 1, total));
+            return Some((i + 1, target.len()));
         }
     }
     None
 }
 
-/// Resolve a raw command line into `(dotted_id_or_head, argument_tail)`.
 pub fn resolve_command_head(trimmed: &str) -> (&str, String) {
     let words: Vec<&str> = trimmed.split_whitespace().collect();
-    let Some(&first) = words.first() else {
-        return ("", String::new());
-    };
+    let Some(&first) = words.first() else { return ("", String::new()) };
     if first.contains('.') {
         return (first, trimmed[first.len()..].trim().to_owned());
     }
     let best = PHRASE_ALIASES
         .iter()
-        .filter_map(|&(phrase, id, prefix)| {
-            let (n_words, n_chars) = spells(phrase, &words)?;
-            Some((n_chars, n_words, id, prefix))
-        })
-        .max_by_key(|&(n_chars, n_words, _, _)| (n_chars, n_words));
-    let Some((_, n_words, id, prefix)) = best else {
+        .filter_map(|&(p, id, pfx)| spells(p, &words).map(|(nw, nc)| (nc, nw, id, pfx)))
+        .max_by_key(|&(nc, nw, _, _)| (nc, nw));
+    let Some((_, nw, id, pfx)) = best else {
         return (first, trimmed[first.len()..].trim().to_owned());
     };
-    let tail = slice_after_n_words(trimmed, n_words);
-    let combined = match (prefix.is_empty(), tail.is_empty()) {
+    let tail = slice_after_n_words(trimmed, nw);
+    let rest = match (pfx.is_empty(), tail.is_empty()) {
         (true, _) => tail.to_owned(),
-        (false, true) => prefix.to_owned(),
-        (false, false) => format!("{prefix} {tail}"),
+        (false, true) => pfx.to_owned(),
+        (false, false) => format!("{pfx} {tail}"),
     };
-    (id, combined)
+    (id, rest)
 }
 
 fn slice_after_n_words(s: &str, n: usize) -> &str {
     let mut rest = s.trim_start();
     for _ in 0..n {
-        let Some(idx) = rest.find(char::is_whitespace) else {
-            return "";
-        };
+        let Some(idx) = rest.find(char::is_whitespace) else { return "" };
         rest = rest[idx..].trim_start();
     }
     rest.trim()

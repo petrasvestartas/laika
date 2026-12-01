@@ -4,7 +4,7 @@
 use crate::extract::{
     DisplayBatch, ExtractLimits, dist_sq, grow_bounds, resolve_surface_color, unit_f32,
 };
-use crate::layout::{GpuVertex, StrokeSegment, pack_rgba8};
+use crate::layout::{GpuVertex, STROKE_SURFACE_EDGE, StrokeSegment, pack_rgba8};
 use crate::octahedral::{NO_FACING, oct32_encode};
 use laika_rs::{NurbsCurve, NurbsSurface};
 use laika_viewer_model::{Error, Result};
@@ -100,7 +100,7 @@ pub(crate) fn push_nurbs_surface(
                     p1,
                     object_row,
                     color_rgba: packed_edge,
-                    head_kind: 0,
+                    head_kind: STROKE_SURFACE_EDGE,
                     sub_id: border as u32,
                     facing_oct: NO_FACING,
                 });

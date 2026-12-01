@@ -5,7 +5,7 @@
 use crate::extract::{
     DisplayBatch, ExtractLimits, dist_sq, dot3, grow_bounds, resolve_surface_color, unit_f32,
 };
-use crate::layout::{GpuVertex, StrokeSegment, pack_rgba8};
+use crate::layout::{GpuVertex, STROKE_SURFACE_EDGE, StrokeSegment, pack_rgba8};
 use crate::mesh_ext::triangle_normal;
 use crate::nurbs_ext::sample_nurbs_curve;
 use crate::octahedral::{NO_FACING, oct32_encode, pack_facing_oct16};
@@ -27,7 +27,11 @@ pub const BREP_LAST_BUDGET_FACTOR: usize = 32;
 /// trimming curves (a boolean's refitted arcs with hundreds of control points) cannot exhaust memory. Surfaces backed by
 /// their own mesh are not tessellated and keep the unbounded path.
 fn bounded_face_meshes(brep: &BRep, vertex_budget: usize) -> Result<Vec<laika_rs::Mesh>> {
-    if brep.m_surfaces.iter().any(|surface| surface.m_mesh.is_some()) {
+    if brep
+        .m_surfaces
+        .iter()
+        .any(|surface| surface.m_mesh.is_some())
+    {
         return Ok(brep.face_meshes_q(Some(BREP_QUALITY)));
     }
 
@@ -35,8 +39,17 @@ fn bounded_face_meshes(brep: &BRep, vertex_budget: usize) -> Result<Vec<laika_rs
     std::iter::once(BREP_QUALITY)
         .chain(BREP_FALLBACK_QUALITIES)
         .find_map(|quality| brep.face_meshes_q_bounded(quality, vertex_budget))
-        .or_else(|| brep.face_meshes_q_bounded(coarsest, vertex_budget.saturating_mul(BREP_LAST_BUDGET_FACTOR)))
-        .ok_or_else(|| Error::out_of_bounds("BRep tessellation exceeds the vertex budget at every display quality"))
+        .or_else(|| {
+            brep.face_meshes_q_bounded(
+                coarsest,
+                vertex_budget.saturating_mul(BREP_LAST_BUDGET_FACTOR),
+            )
+        })
+        .ok_or_else(|| {
+            Error::out_of_bounds(
+                "BRep tessellation exceeds the vertex budget at every display quality",
+            )
+        })
 }
 
 pub(crate) fn push_brep(
@@ -118,6 +131,7 @@ pub(crate) fn push_brep(
     let packed_edge = pack_rgba8(edge_rgba);
     let edge_w = (brep.width as f32).clamp(1.35, 6.0);
     let is_closed_solid = brep.is_solid();
+    out.is_closed_solid |= is_closed_solid;
 
     for (ei, edge) in brep.m_edges.iter().enumerate() {
         if edge.degenerated || edge.curve_3d_index < 0 {
@@ -184,7 +198,7 @@ pub(crate) fn push_brep(
                 p1,
                 object_row,
                 color_rgba: packed_edge,
-                head_kind: 0,
+                head_kind: STROKE_SURFACE_EDGE,
                 sub_id: ei as u32,
                 facing_oct,
             });

@@ -11,6 +11,9 @@ struct FrameUniform {
     cplane_origin: vec4<f32>,
     cplane_x: vec4<f32>,
     cplane_y: vec4<f32>,
+    clip_planes: array<vec4<f32>, 6>,
+    view_flags: vec4<f32>,
+    clip_opts: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniform;

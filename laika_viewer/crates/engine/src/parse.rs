@@ -1,13 +1,13 @@
 //! Interactive Command Dock & CLI line parser translating JSON payloads
 //! (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and
-//! multi-word Session Viewer / Rhino3D grammar (`Nurbs Surface Loft`, `Orient 3 Points`,
-//! `Layers On`, `Select By Name column`, `Copy 200 0 0`, `Trim 0.2 0.8`, `arctic`, ...).
+//! multi-word Session Viewer / Rhino3D grammar (`Nurbs Surface Loft`, `Clipping Plane`, ...).
 
 use crate::aliases::resolve_command_head;
+use crate::commands_clip::rewrite_phrase;
 use crate::commands_gumball::run_gumball_shorthand;
 use crate::registry::{find_command, run_by_id};
 use crate::spec::CommandOutput;
-use laika_viewer_doc::Document;
+use laika_viewer_doc::{ClipMode, Document};
 use laika_viewer_geometry::{parse_coord, resolve_coord};
 use laika_viewer_model::{Error, Result};
 use serde_json::{Map, Value, json};
@@ -20,6 +20,9 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     let trimmed = raw_line.trim();
     if trimmed.is_empty() {
         return Err(Error::invalid("empty command line"));
+    }
+    if let Some(rewritten) = rewrite_phrase(trimmed) {
+        return run_command_line(doc, &rewritten);
     }
     let (raw_head, raw_tail) = trimmed
         .split_once(char::is_whitespace)
@@ -63,23 +66,15 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
             tok_idx += 1;
             continue;
         }
-        if spec
-            .params
-            .get(positional_idx)
-            .is_some_and(|p| p.kind == "rest")
-        {
-            let joined = tokens[tok_idx..].join(" ");
+        if spec.params.get(positional_idx).is_some_and(|p| p.kind == "rest") {
             map.insert(
                 spec.params[positional_idx].name.to_owned(),
-                Value::String(joined),
+                Value::String(tokens[tok_idx..].join(" ")),
             );
             break;
         }
         if has_mesh_opt && (tok.eq_ignore_ascii_case("mesh") || tok.eq_ignore_ascii_case("brep")) {
-            map.insert(
-                "mesh".to_owned(),
-                Value::Bool(tok.eq_ignore_ascii_case("mesh")),
-            );
+            map.insert("mesh".to_owned(), Value::Bool(tok.eq_ignore_ascii_case("mesh")));
             tok_idx += 1;
             continue;
         }
@@ -88,7 +83,9 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
             let skip_vec3 = !param.required && !is_coord && param.kind == "vec3";
             let skip_f64 = !param.required && is_coord && param.kind == "f64";
             let skip_bool = !param.required && param.kind == "bool" && !is_bool_word(tok);
-            if skip_vec3 || skip_f64 || skip_bool {
+            let skip_mode =
+                id == "clip.add" && param.name == "mode" && ClipMode::parse(tok).is_none();
+            if skip_vec3 || skip_f64 || skip_bool || skip_mode {
                 positional_idx += 1;
             } else {
                 break;
@@ -116,11 +113,7 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
             {
                 map.insert(
                     param.name.to_owned(),
-                    json!([
-                        coerce_f64(dx, "x")?,
-                        coerce_f64(dy, "y")?,
-                        coerce_f64(dz, "z")?
-                    ]),
+                    json!([coerce_f64(dx, "x")?, coerce_f64(dy, "y")?, coerce_f64(dz, "z")?]),
                 );
                 positional_idx += 1;
                 tok_idx += 3;
@@ -155,10 +148,7 @@ fn apply_section_shorthand(
 }
 
 fn is_bool_word(tok: &str) -> bool {
-    matches!(
-        tok.to_ascii_lowercase().as_str(),
-        "true" | "false" | "on" | "off"
-    )
+    matches!(tok.to_ascii_lowercase().as_str(), "true" | "false" | "on" | "off")
 }
 
 fn coerce_f64(v: f64, label: &str) -> Result<Value> {
@@ -170,16 +160,11 @@ fn coerce_f64(v: f64, label: &str) -> Result<Value> {
 
 fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
     if kind == "vec3" || (kind.is_empty() && (tok.contains(',') || tok.contains('<'))) {
-        let parsed = parse_coord(tok)?;
-        let xyz = resolve_coord(parsed, &doc.cplane, None)?;
+        let xyz = resolve_coord(parse_coord(tok)?, &doc.cplane, None)?;
         return Ok(json!([xyz[0], xyz[1], xyz[2]]));
     }
     if kind == "bool" || (kind != "string" && is_bool_word(tok)) {
-        let b = match tok.to_ascii_lowercase().as_str() {
-            "true" | "on" | "1" => true,
-            "false" | "off" | "0" => false,
-            _ => return Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
-        };
+        let b = matches!(tok.to_ascii_lowercase().as_str(), "true" | "on" | "1");
         return Ok(Value::Bool(b));
     }
     if kind == "u64"

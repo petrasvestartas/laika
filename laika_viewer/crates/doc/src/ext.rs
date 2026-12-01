@@ -193,6 +193,9 @@ impl Document {
                     layer,
                     visible: geo.is_visible(),
                     locked: false,
+                    face_color: None,
+                    edge_color: None,
+                    alpha: None,
                 });
                 created.push(id);
             }

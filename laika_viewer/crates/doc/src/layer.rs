@@ -130,6 +130,7 @@ impl Document {
                     .map_or(LayerId::DEFAULT, |first| first.id)
             };
         }
+        self.sync_clipping_planes();
         self.bump_revision();
         Ok(before.saturating_sub(self.layers.len()))
     }
@@ -195,6 +196,9 @@ impl Document {
                 layer: dst_layer,
                 visible: rec.visible,
                 locked: rec.locked,
+                face_color: rec.face_color,
+                edge_color: rec.edge_color,
+                alpha: rec.alpha,
             });
         }
         let new_root = id_map.first().map_or(id, |&(_, v)| v);
@@ -207,39 +211,17 @@ impl Document {
 fn insert_geometry_copy(session: &mut laika_rs::Session, geo: laika_rs::Geometry) {
     use laika_rs::Geometry as G;
     match geo {
-        G::Point(g) => {
-            let _ = session.add_point((*g).clone(), None);
-        }
-        G::Line(g) => {
-            let _ = session.add_line((*g).clone(), None);
-        }
-        G::Plane(g) => {
-            let _ = session.add_plane((*g).clone(), None);
-        }
-        G::OBB(g) => {
-            let _ = session.add_obb((*g).clone());
-        }
-        G::Polyline(g) => {
-            let _ = session.add_polyline((*g).clone(), None);
-        }
-        G::PointCloud(g) => {
-            let _ = session.add_pointcloud((*g).clone(), None);
-        }
-        G::Mesh(g) => {
-            let _ = session.add_mesh((*g).clone(), None);
-        }
-        G::NurbsCurve(g) => {
-            let _ = session.add_nurbscurve((*g).clone(), None);
-        }
-        G::NurbsSurface(g) => {
-            let _ = session.add_nurbssurface((*g).clone(), None);
-        }
-        G::BRep(g) => {
-            let _ = session.add_brep((*g).clone(), None);
-        }
-        G::Element(g) => {
-            let _ = session.add_element((*g).clone(), None);
-        }
+        G::Point(g) => _ = session.add_point((*g).clone(), None),
+        G::Line(g) => _ = session.add_line((*g).clone(), None),
+        G::Plane(g) => _ = session.add_plane((*g).clone(), None),
+        G::OBB(g) => _ = session.add_obb((*g).clone()),
+        G::Polyline(g) => _ = session.add_polyline((*g).clone(), None),
+        G::PointCloud(g) => _ = session.add_pointcloud((*g).clone(), None),
+        G::Mesh(g) => _ = session.add_mesh((*g).clone(), None),
+        G::NurbsCurve(g) => _ = session.add_nurbscurve((*g).clone(), None),
+        G::NurbsSurface(g) => _ = session.add_nurbssurface((*g).clone(), None),
+        G::BRep(g) => _ = session.add_brep((*g).clone(), None),
+        G::Element(g) => _ = session.add_element((*g).clone(), None),
     }
 }
 

@@ -16,13 +16,13 @@ impl LaikaWorkbench {
     #[cfg(not(target_arch = "wasm32"))]
     fn save_native_screenshot(&mut self, name: &str) {
         use laika_viewer_model::Error;
-        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8_ao};
+        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_with_options};
         let [w, h] = self.viewport.as_ref().map_or([1_280, 720], |v| v.size_px);
-        let d = &self.doc.display;
+        let opts = self.doc.display.to_render_options();
         let res = RenderDevice::open_headless()
             .and_then(|rd| {
                 let (pkt, _, _) = self.doc.build_scene_packet()?;
-                render_scene_rgba8_ao(
+                render_scene_with_options(
                     &rd,
                     &pkt,
                     &self.doc.camera,
@@ -30,12 +30,8 @@ impl LaikaWorkbench {
                     w,
                     h,
                     self.doc.theme.viewport_bg,
-                    d.style,
-                    d.opacity,
-                    d.section_plane,
+                    &opts,
                     None,
-                    d.show_grid,
-                    d.uses_ao(),
                 )
             })
             .and_then(|rgba| encode_rgba_png(w, h, &rgba))
@@ -52,7 +48,7 @@ mod wasm_shot {
     use crate::web_io::wasm::download_bytes;
     use laika_viewer_doc::Document;
     use laika_viewer_render::{
-        DEPTH_FORMAT, DisplayStyle, RenderDevice, SceneGpu, SsaoPass, begin_cad_pass,
+        DEPTH_FORMAT, DisplayStyle, RenderDevice, SceneGpu, SectionPass, SsaoPass, begin_cad_pass,
         encode_rgba_png,
     };
     use wasm_bindgen::JsValue;
@@ -69,19 +65,11 @@ mod wasm_shot {
         };
         let (w, h) = (size[0].clamp(64, 4_096), size[1].clamp(64, 4_096));
         let (fmt, rd) = (wgpu::TextureFormat::Rgba8Unorm, rd.clone());
+        let opts = doc.display.to_render_options();
         let mut gpu = SceneGpu::new(&rd, fmt);
         gpu.upload(&rd, &pkt, doc.camera.target_mm());
-        gpu.prepare_frame(
-            &rd,
-            &doc.camera,
-            &doc.cplane,
-            w,
-            h,
-            doc.display.style,
-            doc.display.opacity,
-            doc.display.section_plane,
-            None,
-        );
+        gpu.prepare_frame_opts(&rd, &doc.camera, &doc.cplane, [w, h], &opts, None);
+        let mut section = SectionPass::new(&rd, fmt, gpu.bind_group_layout());
         let color = make_tex(
             &rd.device,
             w,
@@ -107,7 +95,7 @@ mod wasm_shot {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let bg = if doc.display.style == DisplayStyle::Arctic {
+        let bg = if opts.style == DisplayStyle::Arctic {
             [0.949, 0.949, 0.941, 1.0]
         } else {
             doc.theme.viewport_bg.to_f32_array()
@@ -121,22 +109,14 @@ mod wasm_shot {
         let mut enc = rd.device.create_command_encoder(&Default::default());
         {
             let mut p = begin_cad_pass(&mut enc, &cv, &dv, Some(clear));
-            gpu.draw_base_pass(
-                &mut p,
-                doc.display.style,
-                doc.display.opacity,
-                doc.display.show_grid,
-            );
+            gpu.draw_base_pass(&mut p, opts.style, opts.opacity, opts.show_grid);
         }
-        if doc.display.uses_ao() {
+        section.encode_caps(&rd, &mut enc, &gpu, &cv, &dv, &doc.camera, [w, h], &opts);
+        if opts.uses_post_pass() {
             let mut ao = SsaoPass::new(&rd, fmt);
-            ao.ambient = pkt.ambient();
-            ao.outline_px = if doc.display.style == DisplayStyle::Arctic {
-                doc.display.outline_px
-            } else {
-                0.0
-            };
-            ao.ground = doc.display.ground_shadow;
+            ao.ambient = if opts.uses_ao() { pkt.ambient() } else { [0.0; 3] };
+            ao.outline_px = if opts.outlines { opts.outline_px } else { 0.0 };
+            ao.ground = opts.uses_ao() && opts.ground_shadow;
             ao.encode(
                 &rd,
                 &mut enc,
@@ -148,9 +128,19 @@ mod wasm_shot {
                 [w, h],
             );
         }
+        section.encode_points_edl(
+            &rd,
+            &mut enc,
+            &gpu,
+            &cv,
+            &dv,
+            &doc.camera,
+            [w, h],
+            opts.edl_strength,
+        );
         {
             let mut p = begin_cad_pass(&mut enc, &cv, &dv, None);
-            gpu.draw_overlay_pass(&mut p, doc.display.style);
+            gpu.draw_overlay_pass(&mut p, opts.style);
         }
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {

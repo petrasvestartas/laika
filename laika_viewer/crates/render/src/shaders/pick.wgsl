@@ -7,6 +7,9 @@ struct FrameUniform {
     cplane_origin: vec4<f32>,
     cplane_x: vec4<f32>,
     cplane_y: vec4<f32>,
+    clip_planes: array<vec4<f32>, 6>,
+    view_flags: vec4<f32>,
+    clip_opts: vec4<f32>,
 };
 
 struct InstanceRow {
@@ -36,17 +39,19 @@ struct PickOut {
     @location(0) world_rel: vec3<f32>,
     @location(1) @interpolate(flat) slot: u32,
     @location(2) @interpolate(flat) sub_id: u32,
+    @location(3) @interpolate(flat) flags: u32,
 };
 
 @vertex
 fn vs_mesh(v: MeshPickIn) -> PickOut {
     let inst = instances[v.object_row];
     var out: PickOut;
-    if ((inst.flags & 4u) != 0u) {
+    if ((inst.flags & 44u) != 0u) {
         out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         out.world_rel = vec3<f32>(0.0);
         out.slot = 0u;
         out.sub_id = 0u;
+        out.flags = inst.flags;
         return out;
     }
     let world_rel = (inst.model * vec4<f32>(v.pos, 1.0)).xyz + translations[v.object_row].xyz;
@@ -54,6 +59,7 @@ fn vs_mesh(v: MeshPickIn) -> PickOut {
     out.world_rel = world_rel;
     out.slot = inst.entity_slot;
     out.sub_id = v.vert_id / 3u;
+    out.flags = inst.flags;
     return out;
 }
 
@@ -78,6 +84,7 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
         out.world_rel = vec3<f32>(0.0);
         out.slot = 0u;
         out.sub_id = 0u;
+        out.flags = inst.flags;
         return out;
     }
     let trans = translations[s.object_row].xyz;
@@ -109,6 +116,7 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
     out.world_rel = mix(w0, w1, along);
     out.slot = inst.entity_slot;
     out.sub_id = s.sub_id | 0x80000000u;
+    out.flags = inst.flags;
     return out;
 }
 
@@ -131,6 +139,7 @@ fn vs_point(d: DotPickIn) -> PickOut {
         out.world_rel = vec3<f32>(0.0);
         out.slot = 0u;
         out.sub_id = 0u;
+        out.flags = inst.flags;
         return out;
     }
     let world_rel = (inst.model * vec4<f32>(d.pos, 1.0)).xyz + translations[d.object_row].xyz;
@@ -145,21 +154,24 @@ fn vs_point(d: DotPickIn) -> PickOut {
         default: { quad = vec2<f32>(-1.0,  1.0); }
     }
     let vp = max(frame.viewport_px.xy, vec2<f32>(1.0, 1.0));
-    let rad = max(d.radius_px, 5.0);
+    let rad = max(d.radius_px * max(frame.view_flags.w, 0.25), 5.0);
     let z_biased = select(min(c.z * 1.0008, c.w), min(c.z + 6.0e-5, 1.0), abs(c.w - 1.0) < 1.0e-4);
     out.clip_pos = vec4<f32>(c.xy + (quad * rad / (0.5 * vp)) * c.w, z_biased, c.w);
     out.world_rel = world_rel;
     out.slot = inst.entity_slot;
     out.sub_id = d.sub_id;
+    out.flags = inst.flags;
     return out;
 }
 
 @fragment
 fn fs_pick(in: PickOut) -> @location(0) vec2<u32> {
-    if (frame.cplane_origin.w > 0.5) {
-        let sd = dot(frame.section_plane.xyz, in.world_rel) + frame.section_plane.w;
-        if (sd < 0.0) {
-            discard;
+    if ((in.flags & 32u) == 0u) {
+        let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
+        for (var i = 0u; i < clip_cnt; i++) {
+            if (dot(frame.clip_planes[i].xyz, in.world_rel) + frame.clip_planes[i].w < 0.0) {
+                discard;
+            }
         }
     }
     return vec2<u32>(in.slot, in.sub_id);

@@ -18,5 +18,6 @@ laika-viewer-io.workspace = true
 laika-viewer-engine.workspace = true
 laika-viewer-mcp.workspace = true
 laika_rs.workspace = true
+flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -7,6 +7,9 @@ struct FrameUniform {
     cplane_origin: vec4<f32>,
     cplane_x: vec4<f32>,
     cplane_y: vec4<f32>,
+    clip_planes: array<vec4<f32>, 6>,
+    view_flags: vec4<f32>,
+    clip_opts: vec4<f32>,
 };
 
 struct InstanceRow {
@@ -42,6 +45,7 @@ struct VsOut {
     @location(0) world_rel: vec3<f32>,
     @location(1) color: vec4<f32>,
     @location(2) edge_dist: f32,
+    @location(3) @interpolate(flat) flags: u32,
 };
 
 fn unpack_rgba8(c: u32) -> vec4<f32> {
@@ -77,55 +81,46 @@ fn cofactor_normal(m: mat4x4<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 
 fn bias_reverse_z(clip: vec4<f32>, scale: f32) -> f32 {
-    // Orthographic Reverse-Z has `w == 1.0`; perspective Reverse-Z has `z_ndc = z_near / w`.
     if (abs(clip.w - 1.0) < 1.0e-4) {
         return min(clip.z + 3.5e-5 * scale, 1.0);
     }
     return min(clip.z * (1.0 + 4.0e-4 * scale), clip.w);
 }
 
+fn dead_seg(flags: u32) -> VsOut {
+    return VsOut(vec4<f32>(2.0, 2.0, 2.0, 1.0), vec3<f32>(0.0), vec4<f32>(0.0), 0.0, flags);
+}
+
 @vertex
 fn vs_main(s: SegIn) -> VsOut {
     let inst = instances[s.object_row];
-    var out: VsOut;
-    if ((inst.flags & 4u) != 0u || (s.corner >= 6u && s.head_kind == 0u)) {
-        out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-        out.world_rel = vec3<f32>(0.0);
-        out.color = vec4<f32>(0.0);
-        out.edge_dist = 0.0;
-        return out;
+    let style = frame.eye_rel.w;
+    let surf_edge = (s.head_kind & 2u) != 0u;
+    let hide_edges = surf_edge && (abs(style - 1.0) < 0.25 || frame.view_flags.z < 0.5) && abs(style - 2.0) > 0.25;
+    if ((inst.flags & 4u) != 0u || hide_edges || (s.corner >= 6u && (s.head_kind & 1u) == 0u)) {
+        return dead_seg(inst.flags);
     }
 
     let trans = translations[s.object_row].xyz;
     let w0 = (inst.model * vec4<f32>(s.p0, 1.0)).xyz + trans;
     let w1 = (inst.model * vec4<f32>(s.p1, 1.0)).xyz + trans;
 
-    // Cull back-facing solid edges when neither adjacent face points toward the eye
-    // (disabled in Wireframe `2.0`, X-Ray `4.0`, or when a section plane slices open interiors).
-    let style = frame.eye_rel.w;
-    let solid_opaque = abs(style - 2.0) > 0.25 && abs(style - 4.0) > 0.25 && frame.cplane_origin.w < 0.5;
+    let trans_obj = ((inst.flags & 128u) != 0u && inst.reserved.x < 0.999) || frame.light_dir.w < 0.999;
+    let solid_opaque = abs(style - 2.0) > 0.25 && abs(style - 4.0) > 0.25 && frame.cplane_origin.w < 0.5 && !trans_obj;
     if (solid_opaque && s.facing_oct != NO_FACING) {
         let mid_rel = 0.5 * (w0 + w1);
         let to_eye = frame.eye_rel.xyz - mid_rel;
         let n0 = cofactor_normal(inst.model, oct16_decode(s.facing_oct & 0xffffu));
         let n1 = cofactor_normal(inst.model, oct16_decode((s.facing_oct >> 16u) & 0xffffu));
         if (dot(n0, to_eye) <= 0.0 && dot(n1, to_eye) <= 0.0) {
-            out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-            out.world_rel = mid_rel;
-            out.color = vec4<f32>(0.0);
-            out.edge_dist = 0.0;
-            return out;
+            return dead_seg(inst.flags);
         }
     }
 
     let c0 = frame.view_proj * vec4<f32>(w0, 1.0);
     let c1 = frame.view_proj * vec4<f32>(w1, 1.0);
     if (c0.w <= 1.0e-5 || c1.w <= 1.0e-5) {
-        out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-        out.world_rel = w0;
-        out.color = vec4<f32>(0.0);
-        out.edge_dist = 0.0;
-        return out;
+        return dead_seg(inst.flags);
     }
 
     let vp = max(frame.viewport_px.xy, vec2<f32>(1.0, 1.0));
@@ -157,7 +152,6 @@ fn vs_main(s: SegIn) -> VsOut {
         clip = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, bias_reverse_z(clip, 1.0), clip.w);
         dist = side;
     } else {
-        // Crisp arrowhead triangle at `p1` (`12 px` long, `4.6 px` half-wing).
         let head_len = 12.0;
         let head_wing = 4.6;
         var px_off = vec2<f32>(0.0);
@@ -172,27 +166,30 @@ fn vs_main(s: SegIn) -> VsOut {
     }
 
     var col = unpack_rgba8(s.color_rgba);
+    if ((inst.flags & 512u) != 0u) {
+        col = vec4<f32>(inst.reserved.yzw, 1.0);
+    }
     if ((inst.flags & 1u) != 0u) {
         col = vec4<f32>(0.84, 0.48, 0.06, 1.0);
     } else if ((inst.flags & 2u) != 0u) {
         col = vec4<f32>(0.08, 0.54, 0.72, 1.0);
-    } else if (abs(style - 3.0) < 0.25 && s.facing_oct != NO_FACING) {
-        // Arctic: a solid's edges in solid black, as the Session Viewer's outlines
-        col = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    } else if (abs(style - 3.0) < 0.25 && s.facing_oct != NO_FACING && (inst.flags & 512u) == 0u) {
+        // Arctic: solid black edges matching Session Viewer outlines (`Outline Off` softens them)
+        col = select(vec4<f32>(col.rgb, col.a * 0.28), vec4<f32>(0.0, 0.0, 0.0, 1.0), frame.clip_opts.w > 0.5);
     }
-    out.clip_pos = clip;
-    out.world_rel = world_p;
-    out.color = col;
-    out.edge_dist = dist;
-    return out;
+    return VsOut(clip, world_p, col, dist, inst.flags);
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    if (frame.cplane_origin.w > 0.5) {
-        let sd = dot(frame.section_plane.xyz, in.world_rel) + frame.section_plane.w;
-        if (sd < 0.0) {
-            discard;
+    if ((in.flags & 32u) == 0u) {
+        let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
+        for (var i = 0u; i < clip_cnt; i++) {
+            let pl = frame.clip_planes[i];
+            let rounding = 1.0e-5 * (abs(in.world_rel.x) + abs(in.world_rel.y) + abs(in.world_rel.z) + abs(pl.w));
+            if (dot(pl.xyz, in.world_rel) + pl.w < -rounding) {
+                discard;
+            }
         }
     }
     let aa = 1.0 - smoothstep(0.66, 1.0, abs(in.edge_dist));

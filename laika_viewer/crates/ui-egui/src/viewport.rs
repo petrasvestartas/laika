@@ -1,6 +1,6 @@
 //! Offscreen Reverse-Z `Rgba8Unorm` + `Depth32Float` 3D CAD viewport bound to an
-//! `egui::TextureId`, compositing Session Viewer Arctic GTAO/shadows, `4x MSAA` 3D Gumball,
-//! async `Rg32Uint` GPU picking, Window/Crossing box select, Lasso, and `OSnap` badges.
+//! `egui::TextureId`, compositing multi-plane section caps, Session Viewer Arctic GTAO +
+//! ground shadows, EDL point clouds, `4x MSAA` 3D Gumball, and async `Rg32Uint` picking.
 
 use crate::box_select::BoxSelectState;
 use crate::controls::{apply_click_pick, effective_pick_filter};
@@ -15,14 +15,15 @@ use eframe::egui::{self, Sense};
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
 use laika_viewer_render::{
-    AsyncPicker, DisplayStyle, GizmoDrawState, PickKind, RenderDevice, SceneGpu, ScenePacket,
-    SsaoPass, begin_cad_pass,
+    AsyncPicker, DisplayStyle, GizmoDrawState, PickKind, RenderDevice, RenderOptions, SceneGpu,
+    ScenePacket, SectionPass, SsaoPass, begin_cad_pass,
 };
 
 /// Live GPU target and modular gesture state for the central 3D viewport.
 pub struct ViewportTarget {
     pub(crate) rd: RenderDevice,
     pub(crate) scene_gpu: SceneGpu,
+    pub(crate) section: SectionPass,
     pub(crate) ssao: SsaoPass,
     pub(crate) picker: AsyncPicker,
     color_tex: wgpu::Texture,
@@ -47,6 +48,7 @@ impl ViewportTarget {
         let rd = RenderDevice::from_parts(rs.device.clone(), rs.queue.clone());
         let fmt = wgpu::TextureFormat::Rgba8Unorm;
         let scene_gpu = SceneGpu::new(&rd, fmt);
+        let section = SectionPass::new(&rd, fmt, scene_gpu.bind_group_layout());
         let picker = AsyncPicker::new(&rd, scene_gpu.bind_group_layout());
         let ssao = SsaoPass::new(&rd, fmt);
         let (color_tex, cv, depth_tex) = alloc_targets(&rd.device, 64, 64);
@@ -58,6 +60,7 @@ impl ViewportTarget {
         Self {
             rd,
             scene_gpu,
+            section,
             ssao,
             picker,
             color_tex,
@@ -114,11 +117,16 @@ impl ViewportTarget {
             gizmo,
             active_handle: state.highlighted_gizmo_handle(),
         });
-        let (d, cam, cp) = (&doc.display, &doc.camera, &doc.cplane);
-        let (st, op, sec) = (d.style, d.opacity, d.section_plane);
-        self.scene_gpu
-            .prepare_frame(&self.rd, cam, cp, pw, ph, st, op, sec, gs.as_ref());
-        self.encode_and_submit(ui, doc, ppp, [pw, ph]);
+        let opts = doc.display.to_render_options();
+        self.scene_gpu.prepare_frame_opts(
+            &self.rd,
+            &doc.camera,
+            &doc.cplane,
+            [pw, ph],
+            &opts,
+            gs.as_ref(),
+        );
+        self.encode_and_submit(ui, doc, &opts, ppp, [pw, ph]);
         state.frames_rendered = state.frames_rendered.saturating_add(1);
 
         let painter = ui.painter_at(rect);
@@ -139,12 +147,18 @@ impl ViewportTarget {
         self.last_nb_rect = show_number_box(ui, &rect, doc, state);
     }
 
-    fn encode_and_submit(&mut self, ui: &egui::Ui, doc: &Document, ppp: f32, [pw, ph]: [u32; 2]) {
-        let (d, cam, cp) = (&doc.display, &doc.camera, &doc.cplane);
-        let (st, op) = (d.style, d.opacity);
+    fn encode_and_submit(
+        &mut self,
+        ui: &egui::Ui,
+        doc: &Document,
+        opts: &RenderOptions,
+        ppp: f32,
+        [pw, ph]: [u32; 2],
+    ) {
+        let (cam, cp) = (&doc.camera, &doc.cplane);
         let cv = self.color_tex.create_view(&Default::default());
         let dv = self.depth_tex.create_view(&Default::default());
-        let bg = if st == DisplayStyle::Arctic {
+        let bg = if opts.style == DisplayStyle::Arctic {
             [0.949, 0.949, 0.941, 1.0]
         } else {
             doc.theme.viewport_bg.to_f32_array()
@@ -155,20 +169,36 @@ impl ViewportTarget {
         {
             let mut pass = begin_cad_pass(&mut enc, &cv, &dv, Some(clear));
             self.scene_gpu
-                .draw_base_pass(&mut pass, st, op, d.show_grid);
+                .draw_base_pass(&mut pass, opts.style, opts.opacity, opts.show_grid);
         }
-        if d.uses_ao() {
-            let arctic = st == DisplayStyle::Arctic;
-            self.ssao.outline_px = if arctic { d.outline_px * ppp } else { 0.0 };
-            self.ssao.ground = d.ground_shadow;
+        self.section
+            .encode_caps(&self.rd, &mut enc, &self.scene_gpu, &cv, &dv, cam, [pw, ph], opts);
+        if opts.uses_post_pass() {
+            self.ssao.ambient = if opts.uses_ao() {
+                self.cached_packet.ambient()
+            } else {
+                [0.0; 3]
+            };
+            self.ssao.outline_px = if opts.outlines { opts.outline_px * ppp } else { 0.0 };
+            self.ssao.ground = opts.uses_ao() && opts.ground_shadow;
             self.ssao.ppp = ppp;
             let anc = self.scene_gpu.rebase.anchor_mm;
             self.ssao
                 .encode(&self.rd, &mut enc, &dv, &cv, cam, cp, anc, [pw, ph]);
         }
+        self.section.encode_points_edl(
+            &self.rd,
+            &mut enc,
+            &self.scene_gpu,
+            &cv,
+            &dv,
+            cam,
+            [pw, ph],
+            opts.edl_strength,
+        );
         {
             let mut pass = begin_cad_pass(&mut enc, &cv, &dv, None);
-            self.scene_gpu.draw_overlay_pass(&mut pass, st);
+            self.scene_gpu.draw_overlay_pass(&mut pass, opts.style);
         }
         self.scene_gpu.draw_gizmo_pass(&mut enc, &cv);
         self.picker
@@ -202,24 +232,12 @@ impl ViewportTarget {
         };
         match h.kind {
             PickKind::Hover => {
-                apply_harvested_hover(
-                    doc,
-                    &mut self.cached_packet,
-                    &self.rd,
-                    &self.scene_gpu,
-                    h.hit,
-                );
+                apply_harvested_hover(doc, &mut self.cached_packet, &self.rd, &self.scene_gpu, h.hit);
             }
             PickKind::Click { shift, ctrl } => {
-                if let Some(m) = apply_click_pick(
-                    doc,
-                    rect,
-                    self.last_click_pos,
-                    h.hit,
-                    h.filter,
-                    shift,
-                    ctrl,
-                ) {
+                if let Some(m) =
+                    apply_click_pick(doc, rect, self.last_click_pos, h.hit, h.filter, shift, ctrl)
+                {
                     state.push_log(m);
                 }
                 doc.refresh_packet_flags(&mut self.cached_packet);
