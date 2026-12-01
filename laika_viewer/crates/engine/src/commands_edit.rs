@@ -1,11 +1,11 @@
-//! Rigid/scale `transform.*`, `select.*`, and `layer.*` engine commands.
+//! Rigid/scale `transform.*` and `select.*` engine commands.
 
 use crate::commands_solids::{opt_vec3, req_vec3};
 use crate::spec::{CommandOutput, ParamSpec};
 use laika_rs::{Point, Vector, Xform};
 use laika_viewer_doc::{Document, SelectionMode};
 use laika_viewer_geometry::Gizmo;
-use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ensure_finite};
+use laika_viewer_model::{EntityId, Error, Result, ensure_finite};
 use serde_json::{Value, json};
 
 pub const P_MOVE: &[ParamSpec] = &[ParamSpec::req("delta", "vec3", "Translation [dx,dy,dz] mm")];
@@ -20,11 +20,6 @@ pub const P_SCALE: &[ParamSpec] = &[ParamSpec::req(
 )];
 pub const P_BY_ID: &[ParamSpec] = &[ParamSpec::req("id", "u64", "1-based EntityId")];
 pub const P_SELECT_MODE: &[ParamSpec] = &[ParamSpec::req("mode", "string", "object | edge | face")];
-pub const P_LAYER_CREATE: &[ParamSpec] = &[ParamSpec::req("name", "string", "New layer name")];
-pub const P_LAYER_VIS: &[ParamSpec] = &[
-    ParamSpec::req("layer_id", "u64", "LayerId integer"),
-    ParamSpec::req("visible", "bool", "Layer visibility"),
-];
 
 pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let d = req_vec3(args, "delta")?;
@@ -111,6 +106,7 @@ pub fn cmd_transform_scale(doc: &mut Document, args: &Value) -> Result<CommandOu
         data: json!({ "scaled": count }),
     })
 }
+
 pub fn cmd_transform_delete(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let count = doc.delete_entities(&target_ids(doc, args));
     Ok(CommandOutput {
@@ -186,7 +182,12 @@ pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutpu
     if doc.record(id).is_none() {
         return Err(Error::not_found(format!("EntityId({raw}) not found")));
     }
-    doc.selection.select_single(id, None);
+    if args.get("add").and_then(Value::as_bool).unwrap_or(false) {
+        doc.selection.toggle(id);
+    } else {
+        doc.selection.select_single(id, None);
+    }
+    doc.bump_revision();
     Ok(CommandOutput {
         command_id: "select.by_id".to_owned(),
         message: format!("Selected #{}", id.0),
@@ -197,6 +198,7 @@ pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutpu
 
 pub fn cmd_select_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
     doc.selection.clear();
+    doc.bump_revision();
     Ok(CommandOutput {
         command_id: "select.clear".to_owned(),
         message: "Selection cleared".to_owned(),
@@ -218,54 +220,6 @@ pub fn cmd_select_mode(doc: &mut Document, args: &Value) -> Result<CommandOutput
         message: format!("Selection mode: {:?}", doc.selection.mode),
         created: Vec::new(),
         data: json!({ "mode": mode_str }),
-    })
-}
-
-pub fn cmd_layer_create(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let name = args
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::invalid("missing layer `name`"))?;
-    if name.trim().is_empty() {
-        return Err(Error::invalid("layer `name` cannot be empty"));
-    }
-    let palette = [
-        Rgba8::rgb(0, 124, 85),
-        Rgba8::rgb(184, 123, 66),
-        Rgba8::rgb(52, 118, 176),
-        Rgba8::rgb(164, 72, 68),
-    ];
-    let col = palette[doc.layers.len() % palette.len()];
-    let id = doc.create_layer(name.trim(), col, None);
-    doc.active_layer = id;
-    Ok(CommandOutput {
-        command_id: "layer.create".to_owned(),
-        message: format!("Created layer `{}` (id={})", name.trim(), id.0),
-        created: Vec::new(),
-        data: json!({ "layer_id": id.0 }),
-    })
-}
-
-pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args
-        .get("layer_id")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| Error::invalid("missing `layer_id`"))?;
-    let vis = args
-        .get("visible")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| Error::invalid("missing `visible` boolean"))?;
-    let id = LayerId(u32::try_from(raw).map_err(|_| Error::invalid("layer_id out of range"))?);
-    let layer = doc
-        .layer_mut(id)
-        .ok_or_else(|| Error::not_found(format!("LayerId({}) not found", id.0)))?;
-    layer.visible = vis;
-    doc.bump_revision();
-    Ok(CommandOutput {
-        command_id: "layer.set_visible".to_owned(),
-        message: format!("Layer #{} visible={vis}", id.0),
-        created: Vec::new(),
-        data: json!({ "layer_id": id.0, "visible": vis }),
     })
 }
 

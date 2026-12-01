@@ -1,4 +1,5 @@
-//! Serializable viewport `DisplaySettings` (`DisplayStyle`, opacity, grid, section plane).
+//! Serializable viewport `DisplaySettings` (`DisplayStyle`, opacity, grid, section plane,
+//! Arctic silhouette outlines, ground shadows, and `Layers` panel visibility).
 
 use laika_viewer_render::DisplayStyle;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,12 @@ pub struct DisplaySettings {
     /// Whether the construction plane takes the solids' contact shadows; off for the docs' pictures of the objects alone.
     #[serde(default = "default_ground_shadow")]
     pub ground_shadow: bool,
+    /// Whether the right-side hierarchical `Layers` panel is open (`false` by default).
+    #[serde(default)]
+    pub layers_panel: bool,
+    /// Monotonic counter bumped by `Layers All` (`layer.panel {"mode":"all"}`) to unfold all layer rows.
+    #[serde(default)]
+    pub layers_expand_all: u64,
 }
 
 /// Contact shadows on the construction plane, as the viewer has had them.
@@ -47,6 +54,8 @@ impl Default for DisplaySettings {
             shadows: false,
             outline_px: default_outline_px(),
             ground_shadow: default_ground_shadow(),
+            layers_panel: false,
+            layers_expand_all: 0,
         }
     }
 }

@@ -53,6 +53,7 @@ pub fn cmd_element_box(doc: &mut Document, args: &Value) -> Result<CommandOutput
 /// Populate an architectural showcase pavilion uniting `laika_rs` BReps, jointed timber
 /// `Element` beams, a double-curved NURBS lofted vault canopy, and directional annotations.
 pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
+    let keep_layers_panel = doc.display.layers_panel;
     let fresh = Document::new();
     doc.session = fresh.session;
     doc.records = fresh.records;
@@ -62,7 +63,13 @@ pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOu
     doc.camera = fresh.camera;
     doc.cplane = fresh.cplane;
     doc.display = fresh.display;
+    doc.display.layers_panel = keep_layers_panel;
     let solids_layer = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
+    let beams_layer = doc.create_layer(
+        "Timber Beams",
+        Rgba8::rgb(212, 180, 140),
+        Some(solids_layer),
+    );
     let surfaces_layer = doc.create_layer("Surfaces", Rgba8::rgb(132, 174, 198), None);
     let curves_layer = doc.create_layer("Annotations", Rgba8::rgb(0, 124, 85), None);
 
@@ -75,6 +82,7 @@ pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOu
             created.push(col);
         }
     }
+    doc.active_layer = beams_layer;
     for sy in [-320.0_f64, 320.0_f64] {
         let mut beam = Element::from_brep(BRep::create_box(1_060.0, 96.0, 120.0), "PrimaryBeam");
         let (y_out, s) = if sy < 0.0 { (-48.4, 1.0) } else { (48.4, -1.0) };
@@ -92,6 +100,7 @@ pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOu
         created.push(id);
     }
 
+    doc.active_layer = solids_layer;
     let plinth = doc.add_brep(
         BRep::create_block_with_hole(340.0, 340.0, 46.0, 95.0),
         "OculusPlinth",
@@ -134,8 +143,9 @@ pub fn cmd_doc_demo_scene(doc: &mut Document, _args: &Value) -> Result<CommandOu
     Ok(CommandOutput {
         command_id: "doc.demo_scene".to_owned(),
         message: format!(
-            "Built showcase CAD scene ({} objects across 3 layers)",
-            created.len()
+            "Built showcase CAD scene ({} objects across {} layers)",
+            created.len(),
+            doc.layers.len()
         ),
         created,
         data: json!({ "layers": doc.layers.len() }),

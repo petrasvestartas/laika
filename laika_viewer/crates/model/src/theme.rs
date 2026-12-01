@@ -1,9 +1,9 @@
 //! Serializable design-system `ThemeTokens` (`AGENTS.md`: never hard-code UI colours,
 //! radii, or spacing inside widget or diagram code).
 //!
-//! Default palette follows the Wood documentation technical-drafting aesthetic:
-//! crisp `#ffffff` ground, `#f4f4f2` matte cells, `1 px` `#d4d4d0` rules, `#16181a` ink,
-//! `#007c55` wood accent green, and `#b87b42` warm ochre selection/feature tone.
+//! Default palette follows the minimal Session Viewer & Wood technical-drafting aesthetic:
+//! crisp `#ffffff` dock & panels, `#f5f5f5` subtle cells, `1 px` `#d2d2d2` rules, `#111111`
+//! ink, `#c8def5` text/completion highlight, and warm clay/gold CAD indicators.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,18 @@ impl Rgba8 {
     }
 }
 
+const fn default_selection_bg() -> Rgba8 {
+    Rgba8::rgb(200, 222, 245)
+}
+
+const fn default_lamp_lit() -> Rgba8 {
+    Rgba8::rgb(255, 216, 80)
+}
+
+const fn default_lock_closed() -> Rgba8 {
+    Rgba8::rgb(225, 180, 90)
+}
+
 /// Complete colour, stroke, radius, and spacing token sheet shared by `ui-egui`, `render`, and CLI diagrams.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThemeTokens {
@@ -57,6 +69,12 @@ pub struct ThemeTokens {
     pub axis_x: Rgba8,
     pub axis_y: Rgba8,
     pub axis_z: Rgba8,
+    #[serde(default = "default_selection_bg")]
+    pub selection_bg: Rgba8,
+    #[serde(default = "default_lamp_lit")]
+    pub lamp_lit: Rgba8,
+    #[serde(default = "default_lock_closed")]
+    pub lock_closed: Rgba8,
     pub corner_radius_px: f32,
     pub panel_padding_px: f32,
     pub item_spacing_px: f32,
@@ -71,16 +89,16 @@ impl Default for ThemeTokens {
 }
 
 impl ThemeTokens {
-    /// Clean architectural drafting palette matching Wood documentation sheets.
+    /// Clean white paper drafting palette matching Session Viewer and Wood documentation sheets.
     pub fn wood_light() -> Self {
         Self {
             name: "wood-light".to_owned(),
             viewport_bg: Rgba8::rgb(249, 249, 247), // #f9f9f7
             panel_bg: Rgba8::rgb(255, 255, 255),    // #ffffff
-            cell_bg: Rgba8::rgb(244, 244, 242),     // #f4f4f2
-            border_hairline: Rgba8::rgb(212, 212, 208), // #d4d4d0
-            ink_primary: Rgba8::rgb(22, 24, 26),    // #16181a
-            ink_muted: Rgba8::rgb(96, 101, 108),    // #60656c
+            cell_bg: Rgba8::rgb(245, 245, 245),     // #f5f5f5
+            border_hairline: Rgba8::rgb(210, 210, 210), // #d2d2d2
+            ink_primary: Rgba8::rgb(17, 17, 17),    // #111111
+            ink_muted: Rgba8::rgb(112, 116, 122),   // #70747a
             accent_primary: Rgba8::rgb(0, 124, 85), // #007c55
             selection_gold: Rgba8::rgb(214, 134, 32), // #d68620
             hover_cyan: Rgba8::rgb(18, 138, 178),   // #128ab2
@@ -92,10 +110,13 @@ impl ThemeTokens {
             axis_x: Rgba8::rgb(204, 54, 48),
             axis_y: Rgba8::rgb(36, 150, 76),
             axis_z: Rgba8::rgb(42, 108, 204),
+            selection_bg: default_selection_bg(),
+            lamp_lit: default_lamp_lit(),
+            lock_closed: default_lock_closed(),
             corner_radius_px: 2.0,
-            panel_padding_px: 10.0,
-            item_spacing_px: 6.0,
-            row_height_px: 24.0,
+            panel_padding_px: 6.0,
+            item_spacing_px: 4.0,
+            row_height_px: 22.0,
             stroke_hairline_px: 1.0,
         }
     }
@@ -109,6 +130,7 @@ mod tests {
     fn theme_tokens_provide_high_contrast_drafting_defaults() {
         let t = ThemeTokens::wood_light();
         assert_eq!(t.panel_bg, Rgba8::rgb(255, 255, 255));
+        assert_eq!(t.border_hairline, Rgba8::rgb(210, 210, 210));
         assert!(t.ink_primary.to_f32_array()[0] < 0.15);
         assert!((t.stroke_hairline_px - 1.0).abs() < f32::EPSILON);
     }

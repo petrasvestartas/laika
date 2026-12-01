@@ -83,12 +83,27 @@ impl Document {
         Ok(())
     }
 
-    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects.
+    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects
+    /// together with any hierarchical `TreeNode` groups inside `session.tree`.
     pub fn load_session(&mut self, session: Session, layer: LayerId) {
         self.session = session;
         self.records.clear();
         self.selection.clear();
         self.next_entity = 1;
+
+        let mut guid_layers = std::collections::BTreeMap::new();
+        if layer == LayerId::DEFAULT {
+            self.layers = vec![Layer::default_root(&self.theme)];
+            self.next_layer = 1;
+            self.active_layer = LayerId::DEFAULT;
+            if let Some(root) = self.session.tree.root() {
+                let top_children = root.borrow().children();
+                for child in top_children {
+                    self.import_tree_group(&child, None, LayerId::DEFAULT, 0, &mut guid_layers);
+                }
+            }
+        }
+
         for guid in self.session.order() {
             if let Some(geo) = self.session.get_object(&guid) {
                 let id = EntityId(self.next_entity);
@@ -100,17 +115,56 @@ impl Document {
                 } else {
                     raw_name.to_owned()
                 };
+                let assigned = guid_layers.get(&guid).copied().unwrap_or(layer);
                 self.records.push(EntityRecord {
                     id,
                     guid,
                     name,
                     kind,
-                    layer,
+                    layer: assigned,
                     visible: geo.is_visible(),
                 });
             }
         }
         self.bump_revision();
+    }
+
+    fn import_tree_group(
+        &mut self,
+        node: &std::rc::Rc<std::cell::RefCell<laika_rs::TreeNode>>,
+        parent_layer: Option<LayerId>,
+        enclosing: LayerId,
+        depth: usize,
+        guid_layers: &mut std::collections::BTreeMap<String, LayerId>,
+    ) {
+        if depth > 16 || self.layers.len() >= 128 {
+            return;
+        }
+        let (name, node_color, children) = {
+            let b = node.borrow();
+            (b.name.clone(), b.color.clone(), b.children())
+        };
+        if self.session.get_object(&name).is_some() {
+            guid_layers.insert(name, enclosing);
+            for child in children {
+                self.import_tree_group(&child, parent_layer, enclosing, depth + 1, guid_layers);
+            }
+            return;
+        }
+        if name.trim().is_empty() {
+            return;
+        }
+        let tint = node_color.map_or(self.theme.surface_clay, |c| {
+            laika_viewer_model::Rgba8::rgb(
+                (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+                (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+                (c.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+            )
+        });
+        let lid = self.create_layer(name, tint, parent_layer);
+        for child in children {
+            self.import_tree_group(&child, Some(lid), lid, depth + 1, guid_layers);
+        }
     }
 }
 

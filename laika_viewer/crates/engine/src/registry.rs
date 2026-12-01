@@ -1,6 +1,7 @@
-//! Authoritative table of all `45` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `53` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_edit as ce;
+use crate::commands_layers as cl;
 use crate::commands_nurbs as cn;
 use crate::commands_scene as sc;
 use crate::commands_solids as cs;
@@ -43,8 +44,16 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "select.mode" | "Selection Mode" | "Set selection granularity (object | edge | face)" | ce::P_SELECT_MODE => false, ce::cmd_select_mode;
     "select.hide" | "Hide Selection" | "Hide selected objects (H shortcut)" | &[] => true, ce::cmd_select_hide;
     "select.show" | "Show Hidden" | "Restore all hidden objects (S shortcut)" | &[] => true, ce::cmd_select_show;
-    "layer.create" | "Create Layer" | "Create and activate a named CAD layer" | ce::P_LAYER_CREATE => true, ce::cmd_layer_create;
-    "layer.set_visible" | "Set Layer Visibility" | "Show or hide a layer by LayerId" | ce::P_LAYER_VIS => false, ce::cmd_layer_set_visible;
+    "layer.panel" | "Layers Panel" | "Toggle, open, close, or expand the hierarchical Layers panel" | cl::P_LAYER_PANEL => false, cl::cmd_layer_panel;
+    "layer.create" | "Create Layer" | "Create and activate a named CAD layer" | cl::P_LAYER_CREATE => true, cl::cmd_layer_create;
+    "layer.create_sublayer" | "Create Sublayer" | "Create and activate a nested sublayer under a parent layer" | cl::P_LAYER_SUBLAYER => true, cl::cmd_layer_create_sublayer;
+    "layer.rename" | "Rename Layer" | "Rename an existing CAD layer" | cl::P_LAYER_RENAME => true, cl::cmd_layer_rename;
+    "layer.delete" | "Delete Layer" | "Delete a non-root layer, its sublayers, and its objects" | cl::P_LAYER_ID_OPT => true, cl::cmd_layer_delete;
+    "layer.duplicate" | "Duplicate Layer" | "Duplicate a layer together with its sublayers and objects" | cl::P_LAYER_ID_OPT => true, cl::cmd_layer_duplicate;
+    "layer.set_visible" | "Set Layer Visibility" | "Toggle or set a layer's independent visibility lamp" | cl::P_LAYER_VIS => false, cl::cmd_layer_set_visible;
+    "layer.set_locked" | "Set Layer Locked" | "Lock or unlock selection and edits on a layer" | cl::P_LAYER_LOCK => false, cl::cmd_layer_set_locked;
+    "layer.set_color" | "Set Layer Colour" | "Assign a hex #RRGGBB swatch or restore default clay colour" | cl::P_LAYER_COLOR => true, cl::cmd_layer_set_color;
+    "layer.set_current" | "Set Current Layer" | "Make a layer active for newly created objects" | cl::P_LAYER_ID_REQ => false, cl::cmd_layer_set_current;
     "view.fit" | "Fit View" | "Frame camera to selected objects or entire scene" | &[] => false, cv::cmd_view_fit;
     "view.standard" | "Standard View" | "Snap camera to Isometric, Top, Front, Right, Back, or Left" | cv::P_VIEW_STD => false, cv::cmd_view_standard;
     "view.projection" | "Toggle Projection" | "Switch between Perspective and scale-matched Orthographic" | cv::P_VIEW_PROJ => false, cv::cmd_view_projection;
@@ -110,7 +119,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 45);
+        assert_eq!(COMMANDS.len(), 53);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

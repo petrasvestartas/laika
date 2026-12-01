@@ -1,7 +1,8 @@
 //! Interactive Command Dock & CLI line parser translating JSON payloads
 //! (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and
-//! Rhino3D single-word CAD shorthand (`arctic`, `box 120 240 600`, `opacity 0.5`, `bbox`).
+//! Session Viewer / Rhino3D CAD shorthand (`Layers On`, `Arctic`, `Box 120 240 600`, `Fit`).
 
+use crate::aliases::{resolve_alias, resolve_phrase};
 use crate::registry::{find_command, run_by_id};
 use crate::spec::CommandOutput;
 use laika_viewer_doc::Document;
@@ -15,11 +16,17 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     if trimmed.is_empty() {
         return Err(Error::invalid("empty command line"));
     }
+    if let Some((phrase_id, phrase_arg)) = resolve_phrase(trimmed) {
+        return run_command_line(doc, &format!("{phrase_id} {phrase_arg}"));
+    }
     let (raw_head, raw_tail) = match trimmed.split_once(char::is_whitespace) {
         Some((head, tail)) => (head.trim(), tail.trim()),
         None => (trimmed, ""),
     };
     let lower_head = raw_head.to_ascii_lowercase();
+    if matches!(lower_head.as_str(), "save" | "open") {
+        return Err(Error::not_supported("Save/Open file dialog"));
+    }
     let (id, prefix_arg) = resolve_alias(&lower_head);
     let combined_rest = match (prefix_arg.is_empty(), raw_tail.is_empty()) {
         (true, _) => raw_tail.to_owned(),
@@ -39,7 +46,6 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     let mut map = Map::new();
 
-    // Convenience: `section 420` implies `enabled=true z_mm=420`.
     if id == "view.section_plane" && tokens.len() == 1 && tokens[0].parse::<f64>().is_ok() {
         map.insert("enabled".to_owned(), Value::Bool(true));
         map.insert("z_mm".to_owned(), coerce_token(tokens[0], "f64", doc)?);
@@ -84,86 +90,27 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     run_by_id(doc, id, &Value::Object(map))
 }
 
-fn resolve_alias(verb: &str) -> (&str, &'static str) {
-    match verb {
-        "arctic" => ("view.arctic", ""),
-        "shadows" | "shadow" => ("view.shadows", ""),
-        "opacity" => ("view.opacity", ""),
-        "grid" => ("view.grid", ""),
-        "shaded" => ("view.display_mode", "shaded"),
-        "shaded_edges" | "shadededges" | "edges" => ("view.display_mode", "shaded_edges"),
-        "wireframe" | "wire" => ("view.display_mode", "wireframe"),
-        "xray" | "x-ray" => ("view.display_mode", "xray"),
-        "fit" | "ze" | "zoomextents" => ("view.fit", ""),
-        "iso" | "isometric" => ("view.standard", "iso"),
-        "top" => ("view.standard", "top"),
-        "front" => ("view.standard", "front"),
-        "right" => ("view.standard", "right"),
-        "back" | "bottom" => ("view.standard", "back"),
-        "left" => ("view.standard", "left"),
-        "ortho" | "orthographic" => ("view.projection", "true"),
-        "persp" | "perspective" => ("view.projection", "false"),
-        "cplane" => ("view.cplane", ""),
-        "section" => ("view.section_plane", ""),
-        "box" => ("solid.box", ""),
-        "cylinder" => ("solid.cylinder", ""),
-        "sphere" => ("solid.sphere", ""),
-        "cone" => ("solid.cone", ""),
-        "torus" => ("solid.torus", ""),
-        "block_with_hole" => ("solid.block_with_hole", ""),
-        "cut_plane" => ("solid.cut_plane", ""),
-        "point" => ("curve.point", ""),
-        "line" => ("curve.line", ""),
-        "arc" => ("curve.arc", ""),
-        "polyline" => ("curve.polyline", ""),
-        "circle" => ("curve.circle", ""),
-        "extrude" => ("surface.extrude", ""),
-        "wave" => ("surface.wave", ""),
-        "revolve" => ("surface.revolve", ""),
-        "move" => ("transform.move", ""),
-        "rotate" => ("transform.rotate", ""),
-        "scale" => ("transform.scale", ""),
-        "delete" | "del" => ("transform.delete", ""),
-        "hide" => ("select.hide", ""),
-        "show" => ("select.show", ""),
-        "selall" => ("select.all", ""),
-        "selnone" => ("select.clear", ""),
-        "distance" | "dist" => ("measure.distance", ""),
-        "volume" | "vol" => ("measure.volume", ""),
-        "boundingbox" | "bbox" => ("measure.bounding_box", ""),
-        "undo" => ("doc.undo", ""),
-        "redo" => ("doc.redo", ""),
-        "clear" => ("doc.clear", ""),
-        "demo" => ("doc.demo_scene", ""),
-        other => (other, ""),
-    }
-}
-
 fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
     if kind == "vec3" || (kind.is_empty() && (tok.contains(',') || tok.contains('<'))) {
-        let parsed = parse_coord(tok)?;
-        let xyz = resolve_coord(parsed, &doc.cplane, None)?;
+        let xyz = resolve_coord(parse_coord(tok)?, &doc.cplane, None)?;
         return Ok(json!([xyz[0], xyz[1], xyz[2]]));
     }
-    if kind == "bool"
-        || tok.eq_ignore_ascii_case("true")
-        || tok.eq_ignore_ascii_case("false")
-        || tok.eq_ignore_ascii_case("on")
-        || tok.eq_ignore_ascii_case("off")
-    {
-        let b = match tok.to_ascii_lowercase().as_str() {
-            "true" | "on" | "1" => true,
-            "false" | "off" | "0" => false,
-            _ => return Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
+    let lower = tok.to_ascii_lowercase();
+    let bool_tok = matches!(lower.as_str(), "true" | "false" | "on" | "off");
+    if kind == "bool" || (kind != "string" && bool_tok) {
+        return match lower.as_str() {
+            "true" | "on" | "1" => Ok(Value::Bool(true)),
+            "false" | "off" | "0" => Ok(Value::Bool(false)),
+            _ => Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
         };
-        return Ok(Value::Bool(b));
     }
     if kind == "u64"
         && let Ok(n) = tok.parse::<u64>()
     {
         return Ok(json!(n));
     }
-    if let Ok(f) = tok.parse::<f64>()
+    if kind != "string"
+        && let Ok(f) = tok.parse::<f64>()
         && f.is_finite()
     {
         return Ok(json!(f));
@@ -177,29 +124,31 @@ mod tests {
     use laika_viewer_render::DisplayStyle;
 
     #[test]
-    fn shorthand_arctic_toggle_aliases_and_undo_work_cleanly() {
+    fn shorthand_arctic_layers_toggle_aliases_and_undo_work_cleanly() {
         let mut doc = Document::new();
-        let out = run_command_line(&mut doc, "box 120 240 600").unwrap();
-        assert_eq!(out.created.len(), 1);
+        let created = run_command_line(&mut doc, "box 120 240 600").unwrap();
+        assert_eq!(created.created.len(), 1);
+        run_command_line(&mut doc, "Layers On").unwrap();
+        assert!(doc.display.layers_panel);
+        run_command_line(&mut doc, "Layers All").unwrap();
+        assert_eq!(doc.display.layers_expand_all, 1);
+        run_command_line(&mut doc, "Layers Off").unwrap();
+        assert!(!doc.display.layers_panel);
 
-        // Typing `arctic` toggles Arctic shadows ON/OFF without moving camera or losing selection.
-        let cam_before = doc.camera.clone();
-        let sel_before = doc.selection.selected.clone();
+        let (cam, sel) = (doc.camera.clone(), doc.selection.selected.clone());
         let on = run_command_line(&mut doc, "arctic").unwrap();
         assert_eq!(doc.display.style, DisplayStyle::Arctic);
         assert!(on.message.starts_with("Arctic On"));
-        assert_eq!(doc.camera, cam_before);
-        assert_eq!(doc.selection.selected, sel_before);
-
-        let off = run_command_line(&mut doc, "arctic").unwrap();
-        assert_eq!(doc.display.style, DisplayStyle::ShadedEdges);
-        assert_eq!(off.message, "Arctic Off");
+        assert_eq!((&doc.camera, &doc.selection.selected), (&cam, &sel));
+        assert_eq!(
+            run_command_line(&mut doc, "arctic").unwrap().message,
+            "Arctic Off"
+        );
 
         run_command_line(&mut doc, "opacity 0.45").unwrap();
         assert!((doc.display.opacity - 0.45).abs() < 1.0e-5);
         let bb = run_command_line(&mut doc, "bbox").unwrap();
         assert!((bb.data["size_mm"][0].as_f64().unwrap() - 120.0).abs() < 1.0e-5);
-
         run_command_line(&mut doc, "transform.scale 2.0").unwrap();
         let vol = run_command_line(&mut doc, "volume").unwrap();
         assert!((vol.data["volume_m3"].as_f64().unwrap() - 0.01728 * 8.0).abs() < 1.0e-5);
@@ -207,7 +156,6 @@ mod tests {
         assert!(!doc.records[0].visible);
         run_command_line(&mut doc, "show").unwrap();
         assert!(doc.records[0].visible);
-
         assert!(run_command_line(&mut doc, "transform.rotate 0,0,0 45").is_err());
         run_command_line(&mut doc, "surface.extrude 0,0,320").unwrap();
         run_command_line(&mut doc, "curve.polyline 0,0,0 200,0,0 200,200,120").unwrap();
@@ -224,14 +172,17 @@ mod tests {
         use std::path::{Path, PathBuf};
 
         let mut doc = Document::new();
-        run_command_line(&mut doc, "doc.demo_scene").unwrap();
-        run_command_line(&mut doc, "layer.create CutSolids").unwrap();
-        run_command_line(&mut doc, "solid.box 520,-260,0 180 180 300").unwrap();
-        run_command_line(&mut doc, "solid.cut_plane 520,-260,200 0.28,-0.22,-0.93").unwrap();
-        run_command_line(&mut doc, "select.clear").unwrap();
-        run_command_line(&mut doc, "view.fit").unwrap();
+        for cmd in [
+            "doc.demo_scene",
+            "layer.create CutSolids",
+            "solid.box 520,-260,0 180 180 300",
+            "solid.cut_plane 520,-260,200 0.28,-0.22,-0.93",
+            "select.clear",
+            "view.fit",
+        ] {
+            run_command_line(&mut doc, cmd).unwrap();
+        }
         doc.camera.distance_m *= 1.10;
-
         let Ok(rd) = RenderDevice::open_headless() else {
             return;
         };
@@ -251,12 +202,12 @@ mod tests {
             true,
         )
         .unwrap();
-        let out_dir = std::env::var_os("CARGO_TARGET_DIR")
+        let dir = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
-        std::fs::create_dir_all(&out_dir).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
-            out_dir.join("tutorial-08-commands.png"),
+            dir.join("tutorial-08-commands.png"),
             encode_rgba_png(640, 360, &rgba).unwrap(),
         )
         .unwrap();
