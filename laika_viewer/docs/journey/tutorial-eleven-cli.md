@@ -146,7 +146,7 @@ cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- exec \
   --render target/assembly.png
 ```
 
-Inspect `target/assembly.png` or open `target/assembly.laika` interactively in `laika-viewer` (`cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- target/assembly.laika`)!
+Inspect `target/assembly.png` (rendered in crisp flat unlit CAD colour by default; add `--cmd "view.arctic true"` or `--cmd "view.lighting true"` for AO/lit shading, or `--cmd "view.edl 0.35"` for point clouds), or open `target/assembly.laika` interactively in either the standalone desktop app (`cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- target/assembly.laika`) or by dragging `target/assembly.laika` into the browser WebGPU viewer!
 
 ## Predict and try
 

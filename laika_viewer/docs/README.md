@@ -32,3 +32,15 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/petrasvestart
 11. **[Tutorial 11 · Headless CLI, 26-PNG gallery and 13-stage compiler verifier](journey/tutorial-eleven-cli.md)** — `apps/laika-viewer-cli` (`8` files): batch `exec --render` & `render-pb` CLI, pure-Rust `26`-image tutorial gallery, `<= 280`-line audit, and automated `13`-stage student verifier.
 12. **[Tutorial 12 · Stage math presentations, OpenType MATH TeX, FD and TNA](journey/tutorial-thirteen-stage.md)** — `L6` `crates/stage` (`61` files): `NewCM` + `swash` OpenType `MATH` typesetter, LCS formula morphing, rounded matrices, `compas_fd` & `compas_tna` solvers, unclipped node-rim arrowheads, and 3D-Left / 2D-Right presentations across all `14` decks.
 13. **[Tutorial 13 · Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU](journey/tutorial-twelve-web.md)** — Root `laika_viewer` WASM target (`12` files): flat-color WebGPU launch, standalone zero-hook `Trunk.toml`, Potree & `view_floor` scene loading, `#session=`, `?live=1`, `?stage=`, 3D `$TeX$` overlays, and Chrome WebGPU verification.
+
+## Running Both on Web and as a Standalone Desktop App
+
+Every feature built in Tutorials `1..13` executes through the same `L0..L6` Rust crates (`LaikaWorkbench` + `laika-viewer-render` + `laika-viewer-io` + `laika-viewer-engine`) across **native standalone desktop**, **headless CLI**, and **browser WebGPU**:
+
+| Workflow | Standalone Desktop (`laika-viewer` / `laika-viewer-cli`) | Browser WebGPU (`trunk serve` / GitHub Pages) |
+| --- | --- | --- |
+| **Default flat unlit CAD view** | `cargo run -p laika-viewer -- assets/scenes/view_floor.yaml` (`lighting: false`, `ShadedEdges`) | `trunk serve --port 8770` → `http://127.0.0.1:8770/?data=off` (`lighting: false`, `ShadedEdges`) |
+| **Toggle Lighting or Arctic GTAO** | `--lit` / `--arctic` flags, press `A`, or type `view.lighting` / `view.arctic` | `?lit=1` / `?arctic=1`, press `A`, or type `view.lighting` / `view.arctic` |
+| **Potree 2.0 (`metadata.json` + `hierarchy.bin` + `octree.bin`)** | `cargo run -p laika-viewer -- path/to/potree_dir --edl 0.35 --point-size 5`, `open path/to/potree_dir`, or drag folder onto window | `?scene=...`, `open <url>/metadata.json` (auto-fetches siblings), or **drag-and-drop / multi-select `metadata.json` + `hierarchy.bin` + `octree.bin` together** |
+| **`.ply` / RGB `.xyz` / `.pb` / `.json` / `.obj` / `.laika`** | CLI path argument, `open <path>` / `import <path>`, or drag-and-drop | `?scene=`, `open` / `import` multi-file picker, `#session=<base64>`, or drag-and-drop |
+| **PNG screenshot & `.laika` save** | `view.screenshot out.png`, `--capture out.png`, `save scene.laika`, or `laika-viewer-cli exec --render out.png` | `view.screenshot` (`laika-viewport.png` download) and `save` (`scene.laika` download) |

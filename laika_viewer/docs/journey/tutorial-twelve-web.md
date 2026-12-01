@@ -175,7 +175,20 @@ cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- render-tutori
 trunk build --release
 ```
 
-Serve `dist/` (`trunk serve --port 8770`) and open Google Chrome with WebGPU enabled (`google-chrome --enable-unsafe-webgpu --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE http://127.0.0.1:8770/?data=off`) to orbit the `654`-object connected Wood C++ floor in crisp **flat unlit CAD colour**, press `A` (or type `arctic`) to toggle half-res GTAO + floor shadows, type `layer` + `Enter` to select and drag `quarter_0` at `80 fps` with manipulation-only `OSnap`, or open `?stage=thrust-network_analysis_one_node&data=off` and `?stage=tutorials-interaction&chapter=11&data=off`!
+Serve `dist/` (`trunk serve --port 8770`) and open Google Chrome with WebGPU enabled (`google-chrome --enable-unsafe-webgpu --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE http://127.0.0.1:8770/?data=off`) to orbit the `654`-object connected Wood C++ floor in crisp **flat unlit CAD colour**, press `A` (or type `arctic`) to toggle half-res GTAO + floor shadows, type `layer` + `Enter` to select and drag `quarter_0` at `80 fps` with manipulation-only `OSnap`, drag-and-drop a local Potree 2.0 trio (`metadata.json` + `hierarchy.bin` + `octree.bin`) or `.ply`/`.xyz` cloud directly onto `#canvas`, or open `?stage=thrust-network_analysis_one_node&data=off` and `?stage=tutorials-interaction&chapter=11&data=off`!
+
+### Web ↔ Standalone Desktop Workflow Reference
+
+Every workflow runs identically across the **Browser WebGPU App** (`laika_viewer` WASM) and the **Standalone Native Desktop App** ([Tutorial 9](tutorial-nine-ui.md) `laika-viewer` & [Tutorial 11](tutorial-eleven-cli.md) `laika-viewer-cli`):
+
+| Task | Browser WebGPU (`trunk serve` / GitHub Pages) | Standalone Desktop (`cargo run -p laika-viewer`) |
+| --- | --- | --- |
+| **Flat unlit CAD default** | `http://127.0.0.1:8770/?data=off` (`lighting: false`) | `cargo run -p laika-viewer -- assets/scenes/view_floor.yaml` |
+| **Headlight Lighting / Arctic GTAO** | `?lit=1`, `?arctic=1`, press `A`, or `view.lighting` / `view.arctic` | `--lit`, `--arctic`, press `A`, or `view.lighting` / `view.arctic` |
+| **Potree 2.0 (`metadata.json` + `hierarchy.bin` + `octree.bin`)** | `?scene=...`, `open <url>/metadata.json`, or **drag-and-drop / multi-select `metadata.json` + `hierarchy.bin` + `octree.bin` together** | `cargo run -p laika-viewer -- path/to/potree_dir --edl 0.35 --point-size 5`, `open path/to/potree_dir`, or drag folder onto window |
+| **`.ply` / RGB `.xyz` / `.pb` / `.obj` / `.laika`** | `?scene=`, `open` / `import` picker, `#session=<base64>`, or drag-and-drop | CLI path(s), `open <path>` / `import <path>`, or drag-and-drop |
+| **Adjust Potree splat size & EDL** | `?point_size=5&edl=0.35` or `view.point_size 5` / `view.edl 0.35` | `--point-size 5 --edl 0.35` or `view.point_size 5` / `view.edl 0.35` |
+| **Export `.laika` / `.obj` / PNG** | `save`, `export`, `view.screenshot` (instant browser downloads) | `save scene.laika`, `export mesh.obj`, `view.screenshot vp.png`, or `--capture vp.png` |
 
 ## Predict and try
 

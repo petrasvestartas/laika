@@ -460,18 +460,22 @@ cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unkn
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
 
 # Or open any Potree 2.0 directory / metadata.json, .ply, .xyz, or .pb point cloud with splat + EDL:
-# cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- path/to/potree_dir --edl 0.35
+# cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- path/to/potree_dir --point-size 5 --edl 0.35
+
+# Capture a live native desktop viewport PNG automatically after 4 rendered WGPU frames:
+# cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml --capture target/desktop-floor.png
 ```
 
-Notice how the viewer opens with only the full-window 3D canvas and the `32 px` bottom `Command:` bar (`Layers` hidden at startup!). Press `A` to toggle Arctic contact shadows, `F` to fit, or type `layer` (watching the inline `"s"` ghost suffix and popup appear) + `Enter` directly on the canvas to open the right-side `Layers` panel, click `quarter_0`, and drag an entire connected bay with live `7-tier` `OSnap`!
+Notice how the standalone desktop viewer opens with the exact same minimal full-window 3D canvas and `32 px` bottom `Command:` bar as the browser WebGPU build (`Layers` hidden at startup, flat unlit CAD colour by default!). Press `A` to toggle Arctic contact shadows, type `view.lighting` for headlight Lambert, `F` to fit, drag any `.laika` / `.yaml` / `.pb` / `.ply` / `.xyz` / Potree 2.0 directory directly onto the window, or type `layer` + `Enter` to open the right-side `Layers` panel, click `quarter_0`, and drag an entire connected bay with live `7-tier` `OSnap`!
 
 ## Predict and try
 
-Run the keyboard & type-anywhere handoff test and the manipulation-only `OSnap` test:
+Run the keyboard & type-anywhere handoff test, the manipulation-only `OSnap` test, and the multi-file Potree 2.0 drag-and-drop test (shared between Web and Desktop):
 
 ```sh
 cargo xtest -p laika-viewer-ui-egui -- canvas_shortcuts_and_type_anywhere --nocapture
 cargo xtest -p laika-viewer-ui-egui -- drag_only_osnap_collects_unselected_targets --nocapture
+cargo xtest -p laika-viewer-ui-egui -- dropped_potree2_trio_decodes_octree_and_fits_camera --nocapture
 ```
 
 Pressing `A` on the focused canvas toggles `DisplayStyle::Arctic` while keeping `command_input` empty, whereas typing `"L"` focuses `Command:` and populates `"L"` with `completion_visible == true` in the very same frame—and `HoverState::default().active_osnap` stays `None` until an active drag queries unselected snap targets!

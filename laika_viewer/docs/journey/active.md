@@ -29,3 +29,17 @@ cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
 ```
 
 Every stage `01..=13` passes the `<= 280`-line retypeability check, `100%` `--8<--` ownership audit, monotonic manifest progression, `cargo clippy -- -D warnings`, `cargo test`, `cargo check --target wasm32-unknown-unknown`, and standalone `trunk build`.
+
+## Run as Standalone Desktop App or Browser WebGPU App
+
+```sh
+# 1. Standalone native desktop GUI (flat unlit CAD colour by default; supports Potree folders, .ply, .xyz, .pb, .yaml, .laika):
+cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
+# cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- path/to/potree_dir --edl 0.35 --point-size 5
+
+# 2. Headless standalone CLI (batch scripts, Potree/.pb snapshots, and 26-PNG gallery):
+cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- exec --open assets/scenes/view_floor.yaml --render target/floor-flat.png
+
+# 3. Zero-JS Browser WebGPU app (drag-and-drop Potree metadata.json + hierarchy.bin + octree.bin, ?scene=, ?stage=, ?lit=1, ?arctic=1):
+trunk serve --port 8770
+```

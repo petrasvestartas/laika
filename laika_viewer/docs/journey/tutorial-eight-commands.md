@@ -402,7 +402,7 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 ??? tip "Think first — click to reveal how to work it out and the answer"
     **How to work it out:** Trace what happens when `laika-viewer-cli exec --cmd "solid.box 120 240 600" --cmd "view.edl 0.4"` or an autonomous MCP agent invokes `run_by_id` on a headless Linux CI container with no display server.
 
-    **The answer:** Engine commands are called identically by the `egui` workbench, batch CLI scripts, headless tests, and MCP JSON-RPC clients. Keeping every engine command a pure `(Document, JSON) -> Result<CommandOutput>` transition guarantees deterministic, non-blocking execution everywhere.
+    **The answer:** Engine commands are called identically by the native standalone desktop `egui` window (`open <path>` / `save <path>` / `view.screenshot <path>`), the browser WebGPU app (`ui_action` multi-file `<input type="file" multiple>`, `potree2_sibling_paths` URL fetch, and `Blob` downloads), headless CLI scripts, and MCP JSON-RPC clients. Keeping every engine command a pure `(Document, JSON) -> Result<CommandOutput>` transition guarantees deterministic, non-blocking execution across both Web and standalone desktop.
 
 ## Validation
 
