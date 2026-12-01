@@ -71,7 +71,7 @@ If browser WebGPU adapter creation fails (for instance on an unflagged headless 
 
 ### Step 4 · `index.html`
 
-- **What you're building:** Self-contained zero-JavaScript HTML5 shell mounting full-viewport `#canvas`, compiling the `laika_viewer` Rust `cdylib` via `data-trunk rel="rust"`, and providing a top-right `Docs` badge to `./docs/`.
+- **What you're building:** Self-contained zero-JavaScript HTML5 shell mounting full-viewport `#canvas`, compiling the `laika_viewer` Rust `cdylib` via `data-trunk rel="rust"`, and providing a crisp `#111111` bottom-right `#viewer-docs` corner triangle to `./docs/`.
 - **Key invariant:** Zero `copy-dir` assumptions on external folders and zero `.js`/`.ts` scripts (`AGENTS.md`).
 - **Watch out for:** Set `width: 100vw; height: 100vh; overflow: hidden;` on `html, body, #canvas` so browser scrollbars never clip the `egui` status dock.
 

@@ -16,7 +16,7 @@ Every crate in `laika_viewer` sits on a strict acyclic Craft ladder (`L0` throug
 
 ## Prerequisites and owned files
 
-None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files** (every file `<= 115` lines):
+None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files** (every file `<= 140` lines):
 
 1. `.cargo/config.toml`
 2. `crates/model/Cargo.toml`
@@ -181,7 +181,7 @@ pub use laika_viewer_model as model;
 
 ### Step 7 · `crates/model/src/theme.rs`
 
-- **What you're building:** Serializable `Rgba8` colour helper and `ThemeTokens::wood_light()` drafting palette.
+- **What you're building:** Serializable `Rgba8` colour helper and `ThemeTokens::wood_light()` white/paper drafting palette (`#ffffff` dock/panels, `#f5f5f5` cells, `#d2d2d2` hairlines, `#c8def5` completion highlight, warm lamp/lock indicators).
 - **Key invariant:** Every UI panel (`ui-egui`), 3D viewport clear colour (`render`), and technical diagram sheet (`diagram`) reads colours and stroke widths from `ThemeTokens`—zero hard-coded hex literals in widgets.
 - **Watch out for:** `to_f32_array()` normalizes `[0..255]` channels into `[0.0..1.0]` linear floats for `wgpu::Color` and WGSL uniforms.
 

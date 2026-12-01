@@ -15,7 +15,7 @@
         width: 100%;
         height: 100%;
         overscroll-behavior: none;
-        background: #f9f9f7;
+        background: #f2f2ef;
         overflow: hidden;
       }
       canvas {
@@ -38,12 +38,14 @@
         height: 0;
         z-index: 10;
         display: block;
-        border-bottom: 22px solid #007c55;
-        border-left: 22px solid transparent;
+        border-bottom: 20px solid #111111;
+        border-left: 20px solid transparent;
+        transition: border-bottom-width .25s cubic-bezier(.2, .8, .3, 1.25), border-left-width .25s cubic-bezier(.2, .8, .3, 1.25);
       }
-      #viewer-docs:hover {
-        border-bottom-width: 28px;
-        border-left-width: 28px;
+      #viewer-docs:hover, #viewer-docs:focus-visible {
+        border-bottom-width: 26px;
+        border-left-width: 26px;
+        outline: none;
       }
     </style>
   </head>

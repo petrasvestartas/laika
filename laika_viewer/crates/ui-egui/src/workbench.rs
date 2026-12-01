@@ -1,46 +1,104 @@
-//! `LaikaWorkbench`: thin `eframe::App` shell driving every action through
-//! `laika_viewer_engine` dotted commands (`AGENTS.md`).
+//! `LaikaWorkbench`: minimal Session Viewer-inspired `eframe::App` shell driving every
+//! action through `laika_viewer_engine` dotted commands (`AGENTS.md`).
 
+use crate::layers_panel::LayersUiState;
 use crate::state::UiState;
 use crate::theme::apply_theme_tokens;
 use crate::viewport::ViewportTarget;
-use eframe::egui::{self, CentralPanel, Key, Panel};
+use eframe::egui::{self, CentralPanel};
 use laika_viewer_doc::Document;
 use laika_viewer_engine::{run_by_id, run_command_line};
-use serde_json::json;
 
 /// Shared application struct compiled natively (`apps/laika-viewer`) and to WASM (`laika_viewer`).
 pub struct LaikaWorkbench {
     pub doc: Document,
     pub ui_state: UiState,
+    pub(crate) layers_ui: LayersUiState,
+    pub(crate) browsed_popup: bool,
     ctx: Option<egui::Context>,
     viewport: Option<ViewportTarget>,
     theme_applied: bool,
+    last_doc_layers_panel: bool,
 }
 
 impl LaikaWorkbench {
     pub fn new(cc: &eframe::CreationContext<'_>, doc: Document) -> Self {
         apply_theme_tokens(&cc.egui_ctx, &doc.theme);
         let viewport = cc.wgpu_render_state.as_ref().map(ViewportTarget::new);
+        let last_doc_layers_panel = doc.display.layers_panel;
+        let ui_state = UiState {
+            show_layers_panel: last_doc_layers_panel,
+            ..UiState::default()
+        };
         Self {
             doc,
-            ui_state: UiState::default(),
+            ui_state,
+            layers_ui: LayersUiState::default(),
+            browsed_popup: false,
             ctx: Some(cc.egui_ctx.clone()),
             viewport,
             theme_applied: true,
+            last_doc_layers_panel,
+        }
+    }
+
+    /// Construct a GPU-less workbench instance for unit-testing keyboard and panel flows.
+    pub fn headless(doc: Document) -> Self {
+        let last_doc_layers_panel = doc.display.layers_panel;
+        let ui_state = UiState {
+            show_layers_panel: last_doc_layers_panel,
+            ..UiState::default()
+        };
+        Self {
+            doc,
+            ui_state,
+            layers_ui: LayersUiState::default(),
+            browsed_popup: false,
+            ctx: None,
+            viewport: None,
+            theme_applied: false,
+            last_doc_layers_panel,
         }
     }
 
     pub fn execute_line(&mut self, line: &str) -> Result<String, String> {
-        let res = match run_command_line(&mut self.doc, line) {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed
+            .strip_prefix("stage")
+            .or_else(|| trimmed.strip_prefix("Stage"))
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            let arg = rest.trim();
+            let msg = if arg.eq_ignore_ascii_case("off")
+                || arg.is_empty() && self.ui_state.stage_deck.is_some()
+            {
+                self.ui_state.stage_deck = None;
+                "Stage Off".to_owned()
+            } else {
+                let deck = if arg.is_empty() { "01" } else { arg };
+                self.ui_state.stage_deck = Some(deck.to_owned());
+                format!("Stage {deck}")
+            };
+            self.ui_state.last_command = trimmed.to_owned();
+            self.ui_state.record_command(trimmed, &msg);
+            return Ok(msg);
+        }
+
+        let res = match run_command_line(&mut self.doc, trimmed) {
             Ok(out) => {
-                let entry = format!("{} -> {}", out.command_id, out.message);
-                self.ui_state.push_log(entry.clone());
-                Ok(entry)
+                if !matches!(
+                    out.command_id.as_str(),
+                    "select.clear" | "doc.undo" | "doc.redo"
+                ) {
+                    self.ui_state.last_command = trimmed.to_owned();
+                }
+                self.sync_layers_panel_flag();
+                self.ui_state.record_command(trimmed, &out.message);
+                Ok(out.message)
             }
             Err(err) => {
-                let msg = format!("Error: {err}");
-                self.ui_state.push_log(msg.clone());
+                let msg = format!("{err}");
+                self.ui_state.record_command(trimmed, &msg);
                 Err(msg)
             }
         };
@@ -52,44 +110,36 @@ impl LaikaWorkbench {
 
     pub(crate) fn invoke(&mut self, id: &str, params: serde_json::Value) {
         match run_by_id(&mut self.doc, id, &params) {
-            Ok(out) => self.ui_state.push_log(format!("{id} -> {}", out.message)),
-            Err(err) => self.ui_state.push_log(format!("{id} failed: {err}")),
+            Ok(out) => {
+                self.sync_layers_panel_flag();
+                self.ui_state.record_command(id, &out.message);
+            }
+            Err(err) => self.ui_state.record_command(id, &err.to_string()),
         }
     }
 
-    fn handle_shortcuts(&mut self, ui: &egui::Ui) {
-        if ui.ctx().egui_wants_keyboard_input() {
-            return;
+    fn sync_layers_panel_flag(&mut self) {
+        if self.doc.display.layers_panel != self.last_doc_layers_panel {
+            self.ui_state.show_layers_panel = self.doc.display.layers_panel;
+            self.last_doc_layers_panel = self.doc.display.layers_panel;
+        } else if self.ui_state.show_layers_panel != self.doc.display.layers_panel {
+            self.doc.display.layers_panel = self.ui_state.show_layers_panel;
+            self.last_doc_layers_panel = self.ui_state.show_layers_panel;
         }
-        let (fit, arctic, hide, show, del, undo, redo, sel_all) = ui.input(|i| {
-            (
-                i.key_pressed(Key::F),
-                !i.modifiers.command && i.key_pressed(Key::G),
-                !i.modifiers.command && i.key_pressed(Key::H),
-                !i.modifiers.command && i.key_pressed(Key::S),
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
-                i.modifiers.command && i.key_pressed(Key::Z) && !i.modifiers.shift,
-                (i.modifiers.command && i.key_pressed(Key::Y))
-                    || (i.modifiers.command && i.modifiers.shift && i.key_pressed(Key::Z)),
-                i.modifiers.command && i.key_pressed(Key::A),
-            )
-        });
-        if fit {
-            self.invoke("view.fit", json!({}));
-        } else if arctic {
-            self.invoke("view.arctic", json!({}));
-        } else if hide {
-            self.invoke("select.hide", json!({}));
-        } else if show {
-            self.invoke("select.show", json!({}));
-        } else if del {
-            self.invoke("transform.delete", json!({}));
-        } else if undo {
-            self.invoke("doc.undo", json!({}));
-        } else if redo {
-            self.invoke("doc.redo", json!({}));
-        } else if sel_all {
-            self.invoke("select.all", json!({}));
+    }
+
+    pub(crate) fn run_panels_and_keys(&mut self, ui: &mut egui::Ui) {
+        if !self.theme_applied {
+            apply_theme_tokens(ui.ctx(), &self.doc.theme);
+            self.theme_applied = true;
+        }
+        self.sync_layers_panel_flag();
+        self.handle_canvas_keys(ui);
+        if self.ui_state.show_command_dock {
+            self.show_bottom_command_dock(ui);
+        }
+        if self.ui_state.show_layers_panel {
+            self.show_right_layers_panel(ui);
         }
     }
 }
@@ -104,33 +154,7 @@ impl eframe::App for LaikaWorkbench {
         if self.ctx.is_none() {
             self.ctx = Some(ui.ctx().clone());
         }
-        if !self.theme_applied {
-            apply_theme_tokens(ui.ctx(), &self.doc.theme);
-            self.theme_applied = true;
-        }
-        self.handle_shortcuts(ui);
-
-        if self.ui_state.show_toolbar {
-            Panel::top("laika_top_bar")
-                .exact_size(36.0)
-                .show_inside(ui, |ui| self.top_toolbar(ui));
-        }
-
-        if self.ui_state.show_command_dock {
-            Panel::bottom("laika_cmd_dock")
-                .exact_size(58.0)
-                .show_inside(ui, |ui| self.bottom_command_dock(ui));
-        }
-        if self.ui_state.show_layers_panel {
-            Panel::left("laika_layers_panel")
-                .default_size(230.0)
-                .show_inside(ui, |ui| self.left_layers_panel(ui));
-        }
-        if self.ui_state.show_inspector_panel {
-            Panel::right("laika_inspector_panel")
-                .default_size(250.0)
-                .show_inside(ui, |ui| self.right_inspector_panel(ui));
-        }
+        self.run_panels_and_keys(ui);
 
         CentralPanel::default()
             .frame(egui::Frame::NONE)

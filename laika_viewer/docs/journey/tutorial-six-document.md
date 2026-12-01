@@ -79,9 +79,9 @@ pub use laika_viewer_doc as doc;
 
 ### Step 3 · `crates/doc/src/layer.rs`
 
-- **What you're building:** Serializable CAD `Layer` record (`id`, `name`, optional `parent`, `visible`, `locked`, and `Rgba8` colour).
-- **Key invariant:** `Layer::default_root(&theme)` seeds `LayerId::DEFAULT` (`0`) using `theme.surface_clay` so newly added solids inherit a warm architectural clay tint out of the box.
-- **Watch out for:** Optional `parent: Option<LayerId>` enables nested layer trees while keeping storage flat inside `Vec<Layer>`.
+- **What you're building:** Serializable CAD `Layer` record (`id`, `name`, `parent: Option<LayerId>`, `visible`, `locked`, `Rgba8` colour) plus `Document` hierarchy operations (`layer_depth`, `descendant_layers`, `set_layer_color_and_sync`, `delete_layer_tree`, and `duplicate_layer`).
+- **Key invariant:** Hiding a parent layer (`layer.visible = false`) hides all descendants via `doc.is_layer_visible(child)` *without* overwriting any child layer's own `visible` lamp state.
+- **Watch out for:** `delete_layer_tree` protects `LayerId::DEFAULT` (`0`) so every document retains at least one valid target layer.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/layer.rs"
@@ -99,9 +99,9 @@ pub use laika_viewer_doc as doc;
 
 ### Step 5 · `crates/doc/src/display.rs`
 
-- **What you're building:** `DisplaySettings` (`DisplayStyle`, `show_grid`, `opacity`, and optional world `section_plane: Option<[f64; 4]>`).
+- **What you're building:** `DisplaySettings` (`DisplayStyle`, `show_grid`, `opacity`, `section_plane`, `outline_px`, `ground_shadow`, and `layers_panel` default `false`).
 - **Key invariant:** `section_plane = Some([nx, ny, nz, d_mm])` keeps the half-space `nx*x + ny*y + nz*z + d_mm >= 0` in world millimetres (`[0, 0, -1, 595]` keeps `z <= 595 mm`).
-- **Watch out for:** Default `opacity` to `1.0` and `style` to `DisplayStyle::ShadedEdges`.
+- **Watch out for:** Default `layers_panel` to `false` so the viewer opens in its minimal full-canvas state until `Layers` / `Layers On` is invoked.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/display.rs"

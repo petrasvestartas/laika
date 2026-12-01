@@ -7,14 +7,16 @@
 //! use laika_viewer_engine::{COMMANDS, run_command_line};
 //! let mut doc = Document::new();
 //! let out = run_command_line(&mut doc, "solid.box 100 200 300")?;
-//! assert_eq!(COMMANDS.len(), 45);
+//! assert_eq!(COMMANDS.len(), 53);
 //! assert_eq!(out.created.len(), 1);
 //! # Ok::<(), laika_viewer_model::Error>(())
 //! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod aliases;
 pub mod commands_edit;
+pub mod commands_layers;
 pub mod commands_nurbs;
 pub mod commands_scene;
 pub mod commands_solids;

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_view`, `registry`, and `parse`) registering **`45` dotted lowercase `<area>.<thing>` commands** plus Rhino3D single-word command aliases (`arctic`, `shadows`, `opacity`, `bbox`, `hide`, `show`, `box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
+Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_layers`, `commands_view`, `registry`, `aliases`, and `parse`) registering **`53` dotted lowercase `<area>.<thing>` commands** plus Session Viewer / Rhino3D command aliases (`Arctic`, `Layers`, `Layers On`, `Layers Off`, `Layers All`, `Shadows`, `Opacity`, `BBox`, `Hide`, `Show`, `Box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -12,16 +12,16 @@ Following `AGENTS.md`, every user-visible action is a deterministic `CommandSpec
 
 - **Analytical BRep Solids (`commands_solids.rs`):** `solid.box`, `solid.block_with_hole` (`BRep::create_block_with_hole`), `solid.cylinder`, `solid.sphere`, `solid.cone`, `solid.torus`, and `solid.cut_plane` (`BRep::cut_by_plane`).
 - **Rational NURBS Curves & Surfaces (`commands_nurbs.rs`):** `curve.{point,line,arc,polyline,circle}` and `surface.{extrude,wave,revolve}` (`Primitives::{arc, circle, create_extrusion, wave_surface, create_revolve}`).
-- **Timber Elements & Document Scenes (`commands_scene.rs`):** `element.box` (timber `Element` with cross-lap `ElementFeature` pockets), `doc.demo_scene` (three-arch `Primitives::create_loft` pavilion), and `doc.{undo,redo,clear}`.
-- **Transforms, Selection, Layers, Arctic Shadows & SI Mass Properties (`commands_edit.rs`, `commands_view.rs`):** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode,hide,show}`, `layer.{create,set_visible}`, `view.{fit,standard,projection,display_mode,arctic,shadows,opacity,grid,section_plane,cplane}`, and `measure.{distance,volume,bounding_box}`.
+- **Timber Elements & Document Scenes (`commands_scene.rs`):** `element.box` (timber `Element` with cross-lap `ElementFeature` pockets), `doc.demo_scene` (three-arch `Primitives::create_loft` pavilion with nested `Solids -> Timber Beams` sublayer), and `doc.{undo,redo,clear}`.
+- **Transforms, Selection, Hierarchical Layers, Arctic Shadows & SI Mass Properties (`commands_edit.rs`, `commands_layers.rs`, `commands_view.rs`):** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode,hide,show}`, `layer.{panel,create,create_sublayer,rename,delete,duplicate,set_visible,set_locked,set_color,set_current}`, `view.{fit,standard,projection,display_mode,arctic,shadows,opacity,grid,section_plane,cplane}`, and `measure.{distance,volume,bounding_box}`.
 
-Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots `UndoStack` whenever `spec.mutates_doc` is `true`, and `run_command_line` accepts JSON (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and **Rhino3D single-word shorthand**—so typing **`arctic`** in the command line immediately toggles GTAO & ground-contact shadows ON/OFF without moving the camera or changing selection!
+Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots `UndoStack` whenever `spec.mutates_doc` is `true`, and `run_command_line` accepts JSON (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and **Session Viewer / Rhino3D shorthand** (`Arctic`, `Layers On`, `Layers All`, `View Isometric`).
 
-![Self-describing 45-command registry, CAD shorthand + JSON parser, and BRep/NURBS/measurement verbs](../screenshots/tutorials/explain-08-commands.png)
+![Self-describing command registry, CAD shorthand + JSON parser, and BRep/NURBS/measurement verbs](../screenshots/tutorials/explain-08-commands.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **10 files** in `crates/engine/` (every file `<= 280` lines):
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **12 files** in `crates/engine/` (every file `<= 280` lines):
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -30,9 +30,11 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 5. `crates/engine/src/commands_nurbs.rs`
 6. `crates/engine/src/commands_scene.rs`
 7. `crates/engine/src/commands_edit.rs`
-8. `crates/engine/src/commands_view.rs`
-9. `crates/engine/src/registry.rs`
-10. `crates/engine/src/parse.rs`
+8. `crates/engine/src/commands_layers.rs`
+9. `crates/engine/src/commands_view.rs`
+10. `crates/engine/src/registry.rs`
+11. `crates/engine/src/aliases.rs`
+12. `crates/engine/src/parse.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -56,13 +58,13 @@ pub use laika_viewer_engine as engine;
 
 ## Core code walkthrough
 
-### Dual JSON, Rhino3D alias, and `CPlane`-aware shorthand parser (`crates/engine/src/parse.rs:12:85`)
+### Dual JSON, Session Viewer / Rhino3D alias, and `CPlane`-aware shorthand parser (`crates/engine/src/parse.rs:13:90`)
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/parse.rs:12:85"
+--8<-- "laika_viewer/crates/engine/src/parse.rs:13:90"
 ```
 
-When the argument tail starts with `{`, `run_command_line` parses `serde_json::Value` directly; otherwise it walks `spec.params` in order, skipping optional `vec3` origin parameters when the user supplies scalar dimensions (`solid.box 120 240 600`) and resolving coordinate tokens (`w`, `@`, polar `r<deg`) through `doc.cplane`.
+When the argument tail starts with `{`, `run_command_line` parses `serde_json::Value` directly; otherwise it resolves multi-word phrases (`Layers On`, `Layers All`, `Select All`) and single-word aliases, walks `spec.params` in order, skips optional `vec3` origin parameters when scalar dimensions are supplied (`solid.box 120 240 600`), and resolves coordinate tokens (`w`, `@`, polar `r<deg`) through `doc.cplane`.
 
 ### Analytical `BRep::cut_by_plane` half-space trim (`crates/engine/src/commands_solids.rs:162:199`)
 
@@ -70,7 +72,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 --8<-- "laika_viewer/crates/engine/src/commands_solids.rs:162:199"
 ```
 
-`cmd_solid_cut_plane` bakes the selected solid's world `Xform` into a cloned `BRep` and slices it with `Plane::from_point_normal(origin, unit_normal, Some(true))`—where `laika_rs::BRep::cut_by_plane` retains the half-space the plane normal points *toward* (`nz < 0` keeps the base below the cut plane).
+`cmd_solid_cut_plane` bakes the selected solid's world `Xform` into a cloned `BRep` and slices it with `Plane::from_point_normal(origin, unit_normal, Some(true))`.
 
 ## Build
 
@@ -87,7 +89,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 ### Step 2 · `crates/engine/src/lib.rs`
 
 - **What you're building:** Module exports for `COMMANDS`, `CommandSpec`, `ParamSpec`, `CommandOutput`, `find_command`, `matching_commands`, `run_by_id`, and `run_command_line`.
-- **Key invariant:** Splitting `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, and `commands_view` keeps each command family focused and under `255` lines.
+- **Key invariant:** Splitting `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_layers`, `commands_view`, and `aliases` keeps each file focused and `<= 280` lines.
 - **Watch out for:** Keep `COMMANDS` `pub static` so `ui-egui`, `cli`, and `mcp` introspect the exact same slice at zero runtime cost.
 
 ```rust
@@ -127,8 +129,8 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 ### Step 6 · `crates/engine/src/commands_scene.rs`
 
 - **What you're building:** `element.box`, `doc.demo_scene`, and `doc.{undo,redo,clear}`.
-- **Key invariant:** `cmd_doc_demo_scene` lofts three vertical `YZ`-plane rational quadratic NURBS arches (`x = -500, 0, +500 mm`) via `Primitives::create_loft(&[...], 2)`, forming a self-intersection-free double-curved barrel vault above the `PrimaryBeam` timber elements.
-- **Watch out for:** Orient exterior `PrimaryBeam` cross-lap notches with outward `±Y` Newell normals (`s`) so `ribbon.wgsl` culls back-facing joinery cleanly.
+- **Key invariant:** `cmd_doc_demo_scene` lofts three vertical `YZ`-plane rational quadratic NURBS arches (`x = -500, 0, +500 mm`) via `Primitives::create_loft(&[...], 2)`, placing `PrimaryBeam` elements on a `Timber Beams` sublayer beneath `Solids`.
+- **Watch out for:** Preserve `doc.display.layers_panel` across `doc.demo_scene` reloads so an open `Layers` panel remains open.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_scene.rs"
@@ -136,17 +138,27 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ### Step 7 · `crates/engine/src/commands_edit.rs`
 
-- **What you're building:** `transform.{move,rotate,scale,delete}`, `select.{all,by_id,clear,mode}`, and `layer.{create,set_visible}`.
-- **Key invariant:** `cmd_transform_rotate` and `cmd_transform_scale` conjugate around `doc.selection_or_scene_bounds().center()` via `Gizmo::centred_about`, so objects spin and scale in place rather than flying around `(0, 0, 0)`.
+- **What you're building:** `transform.{move,rotate,scale,delete}` and `select.{all,by_id,clear,mode,hide,show}`.
+- **Key invariant:** `cmd_transform_rotate` and `cmd_transform_scale` conjugate around `doc.selection_or_scene_bounds().center()` via `Gizmo::centred_about`.
 - **Watch out for:** Clamp `scale` `factor` to `[1e-4, 1e4]` so `0.0` or negative factors cannot singularize `InstanceRow.model`.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_edit.rs"
 ```
 
-### Step 8 · `crates/engine/src/commands_view.rs`
+### Step 8 · `crates/engine/src/commands_layers.rs`
 
-- **What you're building:** `view.{fit,standard,projection,display_mode,section_plane,cplane}` and SI `measure.{distance,volume}`.
+- **What you're building:** All `10` hierarchical `layer.*` commands (`layer.panel`, `layer.create`, `layer.create_sublayer`, `layer.rename`, `layer.delete`, `layer.duplicate`, `layer.set_visible`, `layer.set_locked`, `layer.set_color`, `layer.set_current`).
+- **Key invariant:** `layer.set_visible` toggles only the target layer's own `visible` lamp while descendants inherit visibility dynamically via `doc.is_layer_visible`.
+- **Watch out for:** `layer.set_locked` prunes newly locked objects from `doc.selection.selected` so locked geometry cannot be transformed.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_layers.rs"
+```
+
+### Step 9 · `crates/engine/src/commands_view.rs`
+
+- **What you're building:** `view.{fit,standard,projection,display_mode,arctic,shadows,opacity,grid,section_plane,cplane}` and SI `measure.{distance,volume,bounding_box}`.
 - **Key invariant:** `cmd_measure_volume` queries `b.volume().abs()`, `m.volume().abs()`, and `e.element_geometry_brep().volume().abs()`, converting `mm^3` to SI `m^3` through `VolumeM3::from_mm3`.
 - **Watch out for:** `view.section_plane` sets `[0.0, 0.0, -1.0, z_mm]` so `-z + z_mm >= 0` keeps the lower architectural plan below `z_mm`.
 
@@ -154,21 +166,31 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 --8<-- "laika_viewer/crates/engine/src/commands_view.rs"
 ```
 
-### Step 9 · `crates/engine/src/registry.rs`
+### Step 10 · `crates/engine/src/registry.rs`
 
-- **What you're building:** Declarative `commands_table!` static `COMMANDS` slice (`38` entries), fuzzy `matching_commands` autocomplete, and `run_by_id`.
-- **Key invariant:** `every_registered_command_obeys_dotted_lowercase_convention` asserts `COMMANDS.len() == 38` and validates every ID via `CommandId::parse`.
-- **Watch out for:** Keep `mutates_doc: false` on pure camera/selection/measurement commands (`view.*`, `select.*`, `measure.*`, `doc.undo`, `doc.redo`) so inspecting a model never wipes the `redo_stack`!
+- **What you're building:** Declarative `commands_table!` static `COMMANDS` slice (`53` entries), fuzzy `matching_commands` autocomplete, and `run_by_id`.
+- **Key invariant:** `every_registered_command_obeys_dotted_lowercase_convention` asserts `COMMANDS.len() == 53` and validates every ID via `CommandId::parse`.
+- **Watch out for:** Keep `mutates_doc: false` on pure camera/selection/panel/measurement commands so inspecting a model never wipes the `redo_stack`!
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/registry.rs"
 ```
 
-### Step 10 · `crates/engine/src/parse.rs`
+### Step 11 · `crates/engine/src/aliases.rs`
+
+- **What you're building:** Session Viewer & Rhino3D phrase (`Layers On`, `Layers Off`, `Layers All`, `Select All`, `View Isometric`) and single-word (`Arctic`, `Box`, `Fit`, `Hide`, `Show`, `Opacity`) alias tables.
+- **Key invariant:** Pure static table lookups keep command resolution deterministic and zero-allocation.
+- **Watch out for:** Map both `Layers` and `Layer` to `layer.panel` so typing `Layers` toggles the right-side panel immediately.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/aliases.rs"
+```
+
+### Step 12 · `crates/engine/src/parse.rs`
 
 - **What you're building:** `run_command_line` parser plus unit & headless PNG tests (`target/tutorial-08-commands.png`).
 - **Key invariant:** Optional `vec3` origin parameters are skipped automatically when a token lacks `,`, so both `solid.box 120 240 600` and `solid.box 0,0,0 120 240 600` work identically.
-- **Watch out for:** Support `key=value` overrides (`view.section_plane enabled=true z_mm=580`) alongside positional shorthand.
+- **Watch out for:** Support `key=value` overrides (`layer.panel mode=all`) alongside positional shorthand.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/parse.rs"
@@ -176,7 +198,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ## Run and observe
 
-Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `45` command IDs, `"arctic"` toggle preservation of camera & selection, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, undo round-tripping, and render `target/tutorial-08-commands.png`:
+Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `53` command IDs, `"Layers On"` / `"Layers All"` / `"arctic"` toggles, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, undo round-tripping, and render `target/tutorial-08-commands.png`:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -185,18 +207,16 @@ cargo check -p laika-viewer-engine --target wasm32-unknown-unknown
 ls -lh target/tutorial-08-commands.png
 ```
 
-Open `target/tutorial-08-commands.png` to inspect the full `doc.demo_scene` pavilion alongside a foreground `BRep` column bevel-sliced via `solid.cut_plane`!
-
 ## Predict and try
 
 Predict the exact SI volume (`m^3`) reported by `measure.volume` after creating a `300 × 300 × 100 mm` perforated block with a `R = 50 mm` cylindrical through-hole (`solid.block_with_hole 300 300 100 50`):
 
 ```sh
-cargo xtest -p laika-viewer-engine -- shorthand_arctic_toggle_aliases --nocapture
+cargo xtest -p laika-viewer-engine -- shorthand_arctic_layers_toggle_aliases --nocapture
 ```
 
 - Solid outer block volume: `300 × 300 × 100 = 9,000,000 mm^3` (`0.009 m^3`).
-- Subtracted cylindrical bore: `\pi × 50^2 × 100 ≈ 785,398 mm^3` (`0.000785 m^3`), leaving `~0.008215 m^3`! Try calling `run_command_line(&mut doc, "solid.block_with_hole 300 300 100 50")` in `parse::tests` and printing `out.data["volume_m3"]`.
+- Subtracted cylindrical bore: `\pi × 50^2 × 100 ≈ 785,398 mm^3` (`0.000785 m^3`), leaving `~0.008215 m^3`!
 
 ## Question and answer
 
