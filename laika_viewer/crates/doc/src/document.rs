@@ -27,6 +27,8 @@ pub struct EntityRecord {
     pub layer: LayerId,
     #[serde(default = "default_true")]
     pub visible: bool,
+    #[serde(default)]
+    pub locked: bool,
 }
 
 /// Complete CAD document shared across desktop UI, web WASM, CLI, and MCP.
@@ -158,7 +160,6 @@ impl Document {
             .ok_or_else(|| Error::invalid("mesh must contain at least one face"))?;
         Ok(self.register_object(guid, name, "Mesh"))
     }
-
     pub fn add_brep(&mut self, mut brep: BRep, name: &str) -> Result<EntityId> {
         brep.name = name.to_owned();
         let guid = brep.guid().to_owned();
@@ -167,14 +168,12 @@ impl Document {
             .ok_or_else(|| Error::invalid("BRep solid is empty"))?;
         Ok(self.register_object(guid, name, "BRep"))
     }
-
     pub fn add_element(&mut self, mut elem: Element, name: &str) -> EntityId {
         elem.name = name.to_owned();
         let guid = elem.guid().to_owned();
         self.session.add_element(elem, None);
         self.register_object(guid, name, "Element")
     }
-
     pub fn add_point_cloud(&mut self, mut cloud: PointCloud, name: &str) -> Result<EntityId> {
         cloud.name = name.to_owned();
         let guid = cloud.guid().to_owned();
@@ -183,7 +182,6 @@ impl Document {
             .ok_or_else(|| Error::invalid("point cloud is empty"))?;
         Ok(self.register_object(guid, name, "PointCloud"))
     }
-
     pub fn add_plane(&mut self, mut plane: Plane, name: &str) -> EntityId {
         plane.name = name.to_owned();
         let guid = plane.guid().to_owned();
@@ -191,7 +189,7 @@ impl Document {
         self.register_object(guid, name, "Plane")
     }
 
-    fn register_object(&mut self, guid: String, name: &str, kind: &str) -> EntityId {
+    pub(crate) fn register_object(&mut self, guid: String, name: &str, kind: &str) -> EntityId {
         let id = EntityId(self.next_entity);
         self.next_entity += 1;
         let label = if name.is_empty() {
@@ -206,6 +204,7 @@ impl Document {
             kind: kind.to_owned(),
             layer: self.active_layer,
             visible: true,
+            locked: false,
         });
         self.bump_revision();
         id
@@ -218,7 +217,7 @@ impl Document {
             let Some(rec) = self.records.iter().find(|r| r.id == id).cloned() else {
                 continue;
             };
-            if self.is_layer_locked(rec.layer) {
+            if rec.locked || self.is_layer_locked(rec.layer) {
                 continue;
             }
             let current = self.session.xform(&rec.guid);
@@ -237,7 +236,7 @@ impl Document {
             let Some(pos) = self.records.iter().position(|r| r.id == id) else {
                 continue;
             };
-            if self.is_layer_locked(self.records[pos].layer) {
+            if self.records[pos].locked || self.is_layer_locked(self.records[pos].layer) {
                 continue;
             }
             let rec = self.records.remove(pos);

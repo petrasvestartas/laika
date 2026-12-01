@@ -125,7 +125,7 @@ pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput
     doc.selection.selected = doc
         .records
         .iter()
-        .filter(|r| r.visible && doc.is_layer_visible(r.layer) && !doc.is_layer_locked(r.layer))
+        .filter(|r| r.visible && doc.is_layer_visible(r.layer) && !doc.is_entity_locked(r.id))
         .map(|r| r.id)
         .collect();
     let n = doc.selection.selected.len();

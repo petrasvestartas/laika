@@ -3,6 +3,23 @@
 use laika_viewer_render::DisplayStyle;
 use serde::{Deserialize, Serialize};
 
+/// Snap kind bitmask flags (`End`, `Mid`, `Center`, `Vertex`, `Near`, `Perp`).
+pub const SNAP_END: u8 = 1 << 0;
+pub const SNAP_MID: u8 = 1 << 1;
+pub const SNAP_CENTER: u8 = 1 << 2;
+pub const SNAP_VERTEX: u8 = 1 << 3;
+pub const SNAP_NEAR: u8 = 1 << 4;
+pub const SNAP_PERP: u8 = 1 << 5;
+pub const SNAP_ALL: u8 = 0x3F;
+
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_snap_mask() -> u8 {
+    SNAP_ALL
+}
+
 /// Pure document display settings persisted in `.laika` project files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DisplaySettings {
@@ -18,6 +35,15 @@ pub struct DisplaySettings {
     /// Whether the construction plane takes the solids' contact shadows; off for the docs' pictures of the objects alone.
     #[serde(default = "default_ground_shadow")]
     pub ground_shadow: bool,
+    /// Whether child objects hung under an `Element` (`attributes` group) are displayed.
+    #[serde(default)]
+    pub element_attributes: bool,
+    /// Whether `Element` joint/contact/cut interaction outlines are displayed.
+    #[serde(default = "default_true")]
+    pub element_interactions: bool,
+    /// Active object-snap kind bitmask (`SNAP_END | SNAP_MID | ...`).
+    #[serde(default = "default_snap_mask")]
+    pub snap_mask: u8,
 }
 
 /// Contact shadows on the construction plane, as the viewer has had them.
@@ -47,6 +73,9 @@ impl Default for DisplaySettings {
             shadows: false,
             outline_px: default_outline_px(),
             ground_shadow: default_ground_shadow(),
+            element_attributes: false,
+            element_interactions: true,
+            snap_mask: SNAP_ALL,
         }
     }
 }

@@ -107,6 +107,7 @@ impl Document {
                     kind,
                     layer,
                     visible: geo.is_visible(),
+                    locked: false,
                 });
             }
         }

@@ -181,3 +181,35 @@ pub fn cmd_doc_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput>
         data: json!({}),
     })
 }
+
+pub fn cmd_element_attributes(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.element_attributes);
+    doc.display.element_attributes = on;
+    doc.bump_revision();
+    let s = if on { "On" } else { "Off" };
+    Ok(CommandOutput {
+        command_id: "element.attributes".to_owned(),
+        message: format!("Element Attributes {s}"),
+        created: Vec::new(),
+        data: json!({ "enabled": on }),
+    })
+}
+
+pub fn cmd_element_interactions(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.element_interactions);
+    doc.display.element_interactions = on;
+    doc.bump_revision();
+    let s = if on { "On" } else { "Off" };
+    Ok(CommandOutput {
+        command_id: "element.interactions".to_owned(),
+        message: format!("Element Interactions {s}"),
+        created: Vec::new(),
+        data: json!({ "enabled": on }),
+    })
+}

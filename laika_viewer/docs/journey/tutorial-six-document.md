@@ -14,7 +14,7 @@ Create the `L3` `laika-viewer-doc` crate (`layer`, `selection`, `display`, `docu
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **8 files** in `crates/doc/` (every file `<= 280` lines):
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **9 files** in `crates/doc/` (every file `<= 280` lines):
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`
@@ -24,6 +24,7 @@ Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mes
 6. `crates/doc/src/document.rs`
 7. `crates/doc/src/undo.rs`
 8. `crates/doc/src/sync.rs`
+9. `crates/doc/src/ext.rs`
 
 ### Append-only checkpoint slice (`Stage 06`)
 
@@ -135,6 +136,16 @@ pub use laika_viewer_doc as doc;
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/sync.rs"
+```
+
+### Step 9 · `crates/doc/src/ext.rs`
+
+- **What you're building:** Transactional `Document::run_atomic` undo rollback, in-place `replace_geometry`, fresh-GUID `add_geometry`, `is_entity_locked`, `entity_world_bounds`, and `world_nurbs_curve`.
+- **Key invariant:** `run_atomic` snapshots before a mutating command and restores both the pre-command `Session` and `redo_stack` if the command returns `Err`, so rejected edits never pollute the undo ring.
+- **Watch out for:** Always call `refresh_guid()` inside `add_geometry` so duplicated or exploded entities never collide with their source GUIDs in `Session`.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/ext.rs"
 ```
 
 ## Run and observe

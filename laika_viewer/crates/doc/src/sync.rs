@@ -59,8 +59,18 @@ impl Document {
                     .unwrap_or(default_tint)
             });
             // an object past the extraction limits is drawn empty, its instance row kept, so the rest of the scene still draws
+            let stripped_elem;
+            let draw_geo = match (self.display.element_interactions, geo) {
+                (false, Geometry::Element(elem)) => {
+                    let mut c = (**elem).clone();
+                    c.features.clear();
+                    stripped_elem = Geometry::Element(std::rc::Rc::new(c));
+                    &stripped_elem
+                }
+                _ => geo,
+            };
             let batch = extract_geometry(
-                geo,
+                draw_geo,
                 row_idx as u32,
                 layer_rgba,
                 edge_rgba,

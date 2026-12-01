@@ -1,7 +1,9 @@
 //! Interactive Command Dock & CLI line parser translating JSON payloads
 //! (`solid.box {"dx":120,"dy":240,"dz":600}`), dotted `<area>.<thing>` commands, and
-//! Rhino3D single-word CAD shorthand (`arctic`, `box 120 240 600`, `opacity 0.5`, `bbox`).
+//! multi-word Session Viewer / Rhino3D grammar (`Nurbs Surface Loft`, `Orient 3 Points`,
+//! `Select By Name column`, `Copy 200 0 0`, `Trim 0.2 0.8`, `arctic`, `bbox`, ...).
 
+use crate::aliases::resolve_command_head;
 use crate::registry::{find_command, run_by_id};
 use crate::spec::CommandOutput;
 use laika_viewer_doc::Document;
@@ -11,21 +13,14 @@ use serde_json::{Map, Value, json};
 
 /// Parse and execute a single command line against `doc`.
 pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOutput> {
+    if raw_line.len() > 65_536 {
+        return Err(Error::out_of_bounds("command line exceeds 64 KiB"));
+    }
     let trimmed = raw_line.trim();
     if trimmed.is_empty() {
         return Err(Error::invalid("empty command line"));
     }
-    let (raw_head, raw_tail) = match trimmed.split_once(char::is_whitespace) {
-        Some((head, tail)) => (head.trim(), tail.trim()),
-        None => (trimmed, ""),
-    };
-    let lower_head = raw_head.to_ascii_lowercase();
-    let (id, prefix_arg) = resolve_alias(&lower_head);
-    let combined_rest = match (prefix_arg.is_empty(), raw_tail.is_empty()) {
-        (true, _) => raw_tail.to_owned(),
-        (false, true) => prefix_arg.to_owned(),
-        (false, false) => format!("{prefix_arg} {raw_tail}"),
-    };
+    let (id, combined_rest) = resolve_command_head(trimmed);
     let rest = combined_rest.trim();
 
     if rest.starts_with('{') {
@@ -34,18 +29,24 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
         return run_by_id(doc, id, &params);
     }
 
-    let spec = find_command(id)
-        .ok_or_else(|| Error::not_found(format!("unknown command `{raw_head}`")))?;
+    let spec =
+        find_command(id).ok_or_else(|| Error::not_found(format!("unknown command `{id}`")))?;
     let tokens: Vec<&str> = rest.split_whitespace().collect();
     let mut map = Map::new();
 
-    // Convenience: `section 420` implies `enabled=true z_mm=420`.
-    if id == "view.section_plane" && tokens.len() == 1 && tokens[0].parse::<f64>().is_ok() {
-        map.insert("enabled".to_owned(), Value::Bool(true));
-        map.insert("z_mm".to_owned(), coerce_token(tokens[0], "f64", doc)?);
+    if id == "view.section_plane" && apply_section_shorthand(&tokens, doc, &mut map)? {
+        return run_by_id(doc, id, &Value::Object(map));
+    }
+    if id == "edit.extend"
+        && tokens.len() == 2
+        && let (Ok(a), Ok(b)) = (tokens[0].parse::<f64>(), tokens[1].parse::<f64>())
+    {
+        map.insert("t0".to_owned(), coerce_f64(a, "t0")?);
+        map.insert("t1".to_owned(), coerce_f64(b, "t1")?);
         return run_by_id(doc, id, &Value::Object(map));
     }
 
+    let has_mesh_opt = spec.params.iter().any(|p| p.name == "mesh");
     let (mut positional_idx, mut tok_idx) = (0_usize, 0_usize);
     while tok_idx < tokens.len() {
         let tok = tokens[tok_idx];
@@ -54,11 +55,32 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
             tok_idx += 1;
             continue;
         }
+        if spec
+            .params
+            .get(positional_idx)
+            .is_some_and(|p| p.kind == "rest")
+        {
+            let joined = tokens[tok_idx..].join(" ");
+            map.insert(
+                spec.params[positional_idx].name.to_owned(),
+                Value::String(joined),
+            );
+            break;
+        }
+        if has_mesh_opt && (tok.eq_ignore_ascii_case("mesh") || tok.eq_ignore_ascii_case("brep")) {
+            map.insert(
+                "mesh".to_owned(),
+                Value::Bool(tok.eq_ignore_ascii_case("mesh")),
+            );
+            tok_idx += 1;
+            continue;
+        }
         let is_coord = tok.contains(',') || tok.contains('<');
         while let Some(param) = spec.params.get(positional_idx) {
             let skip_vec3 = !param.required && !is_coord && param.kind == "vec3";
             let skip_f64 = !param.required && is_coord && param.kind == "f64";
-            if skip_vec3 || skip_f64 {
+            let skip_bool = !param.required && param.kind == "bool" && !is_bool_word(tok);
+            if skip_vec3 || skip_f64 || skip_bool {
                 positional_idx += 1;
             } else {
                 break;
@@ -75,6 +97,27 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
                 positional_idx += 1;
                 continue;
             }
+            if param.kind == "vec3"
+                && !is_coord
+                && tok_idx + 3 <= tokens.len()
+                && let (Ok(dx), Ok(dy), Ok(dz)) = (
+                    tokens[tok_idx].parse::<f64>(),
+                    tokens[tok_idx + 1].parse::<f64>(),
+                    tokens[tok_idx + 2].parse::<f64>(),
+                )
+            {
+                map.insert(
+                    param.name.to_owned(),
+                    json!([
+                        coerce_f64(dx, "x")?,
+                        coerce_f64(dy, "y")?,
+                        coerce_f64(dz, "z")?
+                    ]),
+                );
+                positional_idx += 1;
+                tok_idx += 3;
+                continue;
+            }
             map.insert(param.name.to_owned(), coerce_token(tok, param.kind, doc)?);
             positional_idx += 1;
         }
@@ -84,59 +127,37 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     run_by_id(doc, id, &Value::Object(map))
 }
 
-fn resolve_alias(verb: &str) -> (&str, &'static str) {
-    match verb {
-        "arctic" => ("view.arctic", ""),
-        "shadows" | "shadow" => ("view.shadows", ""),
-        "opacity" => ("view.opacity", ""),
-        "grid" => ("view.grid", ""),
-        "shaded" => ("view.display_mode", "shaded"),
-        "shaded_edges" | "shadededges" | "edges" => ("view.display_mode", "shaded_edges"),
-        "wireframe" | "wire" => ("view.display_mode", "wireframe"),
-        "xray" | "x-ray" => ("view.display_mode", "xray"),
-        "fit" | "ze" | "zoomextents" => ("view.fit", ""),
-        "iso" | "isometric" => ("view.standard", "iso"),
-        "top" => ("view.standard", "top"),
-        "front" => ("view.standard", "front"),
-        "right" => ("view.standard", "right"),
-        "back" | "bottom" => ("view.standard", "back"),
-        "left" => ("view.standard", "left"),
-        "ortho" | "orthographic" => ("view.projection", "true"),
-        "persp" | "perspective" => ("view.projection", "false"),
-        "cplane" => ("view.cplane", ""),
-        "section" => ("view.section_plane", ""),
-        "box" => ("solid.box", ""),
-        "cylinder" => ("solid.cylinder", ""),
-        "sphere" => ("solid.sphere", ""),
-        "cone" => ("solid.cone", ""),
-        "torus" => ("solid.torus", ""),
-        "block_with_hole" => ("solid.block_with_hole", ""),
-        "cut_plane" => ("solid.cut_plane", ""),
-        "point" => ("curve.point", ""),
-        "line" => ("curve.line", ""),
-        "arc" => ("curve.arc", ""),
-        "polyline" => ("curve.polyline", ""),
-        "circle" => ("curve.circle", ""),
-        "extrude" => ("surface.extrude", ""),
-        "wave" => ("surface.wave", ""),
-        "revolve" => ("surface.revolve", ""),
-        "move" => ("transform.move", ""),
-        "rotate" => ("transform.rotate", ""),
-        "scale" => ("transform.scale", ""),
-        "delete" | "del" => ("transform.delete", ""),
-        "hide" => ("select.hide", ""),
-        "show" => ("select.show", ""),
-        "selall" => ("select.all", ""),
-        "selnone" => ("select.clear", ""),
-        "distance" | "dist" => ("measure.distance", ""),
-        "volume" | "vol" => ("measure.volume", ""),
-        "boundingbox" | "bbox" => ("measure.bounding_box", ""),
-        "undo" => ("doc.undo", ""),
-        "redo" => ("doc.redo", ""),
-        "clear" => ("doc.clear", ""),
-        "demo" => ("doc.demo_scene", ""),
-        other => (other, ""),
+fn apply_section_shorthand(
+    tokens: &[&str],
+    doc: &Document,
+    map: &mut Map<String, Value>,
+) -> Result<bool> {
+    if tokens.len() == 1 && tokens[0].parse::<f64>().is_ok() {
+        map.insert("enabled".to_owned(), Value::Bool(true));
+        map.insert("z_mm".to_owned(), coerce_token(tokens[0], "f64", doc)?);
+        return Ok(true);
     }
+    if tokens.len() == 2 && tokens[0].eq_ignore_ascii_case("xy") {
+        let xyz = resolve_coord(parse_coord(tokens[1])?, &doc.cplane, None)?;
+        map.insert("enabled".to_owned(), Value::Bool(true));
+        map.insert("z_mm".to_owned(), json!(xyz[2]));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn is_bool_word(tok: &str) -> bool {
+    matches!(
+        tok.to_ascii_lowercase().as_str(),
+        "true" | "false" | "on" | "off"
+    )
+}
+
+fn coerce_f64(v: f64, label: &str) -> Result<Value> {
+    if !v.is_finite() {
+        return Err(Error::invalid(format!("non-finite number for `{label}`")));
+    }
+    Ok(json!(v))
 }
 
 fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
@@ -145,12 +166,7 @@ fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
         let xyz = resolve_coord(parsed, &doc.cplane, None)?;
         return Ok(json!([xyz[0], xyz[1], xyz[2]]));
     }
-    if kind == "bool"
-        || tok.eq_ignore_ascii_case("true")
-        || tok.eq_ignore_ascii_case("false")
-        || tok.eq_ignore_ascii_case("on")
-        || tok.eq_ignore_ascii_case("off")
-    {
+    if kind == "bool" || is_bool_word(tok) {
         let b = match tok.to_ascii_lowercase().as_str() {
             "true" | "on" | "1" => true,
             "false" | "off" | "0" => false,
@@ -163,10 +179,10 @@ fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
     {
         return Ok(json!(n));
     }
-    if let Ok(f) = tok.parse::<f64>()
-        && f.is_finite()
+    if kind != "string"
+        && let Ok(f) = tok.parse::<f64>()
     {
-        return Ok(json!(f));
+        return coerce_f64(f, tok);
     }
     Ok(Value::String(tok.to_owned()))
 }
@@ -182,7 +198,6 @@ mod tests {
         let out = run_command_line(&mut doc, "box 120 240 600").unwrap();
         assert_eq!(out.created.len(), 1);
 
-        // Typing `arctic` toggles Arctic shadows ON/OFF without moving camera or losing selection.
         let cam_before = doc.camera.clone();
         let sel_before = doc.selection.selected.clone();
         let on = run_command_line(&mut doc, "arctic").unwrap();
