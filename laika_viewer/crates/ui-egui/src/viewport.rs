@@ -148,6 +148,7 @@ impl ViewportTarget {
             } else {
                 0.0
             };
+            self.ssao.ground = doc.display.ground_shadow;
             self.ssao.encode(
                 &self.rd,
                 &mut enc,

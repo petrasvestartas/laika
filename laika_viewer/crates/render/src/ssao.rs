@@ -46,13 +46,11 @@ impl SsaoUniform {
             let th = (0.5 * cam.fov_y_rad).tan();
             (th * aspect, th, (dist_mm * 2.0e-2).max(0.05), dist_mm)
         };
-        let ao_r = (dist_mm * 0.16).clamp(35.0, 900.0) as f32;
+        // Arctic: the Session Viewer's faint occlusion in creases only, a small radius at under half strength
+        let arctic = style == DisplayStyle::Arctic;
+        let ao_r = if arctic { (dist_mm * 0.04).clamp(10.0, 200.0) } else { (dist_mm * 0.16).clamp(35.0, 900.0) } as f32;
         let gnd_r = (dist_mm * 0.42).clamp(90.0, 2_400.0) as f32;
-        let strength = if style == DisplayStyle::Arctic {
-            1.0
-        } else {
-            0.78
-        };
+        let strength = if arctic { 0.45 } else { 0.78 };
         let v4 = |v: [f64; 3], w_f: f64| [v[0] as f32, v[1] as f32, v[2] as f32, w_f as f32];
         let rel = |p: [f64; 3]| [p[0] - anc[0], p[1] - anc[1], p[2] - anc[2]];
         Self {
@@ -80,6 +78,7 @@ pub struct SsaoPass {
     pong_tex: wgpu::Texture,
     size_px: [u32; 2],
     pub outline_px: f32, // width of the black silhouette outline around every solid, px; 0 draws none
+    pub ground: bool,    // contact shadows on the construction plane under the solids
 }
 
 fn tex_bgl_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
@@ -133,6 +132,7 @@ impl SsaoPass {
             pong_tex: alloc_r8(dev, 16, 16),
             size_px: [16, 16],
             outline_px: 0.0,
+            ground: true,
         }
     }
 
@@ -156,7 +156,8 @@ impl SsaoPass {
             self.size_px = [pw, ph];
         }
         let outline = [0.5 * self.outline_px.max(0.0), 0.0, 0.0, 0.0];
-        let ubo = SsaoUniform { outline, ..SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style) };
+        let mut ubo = SsaoUniform { outline, ..SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style) };
+        ubo.light_dir[3] = if self.ground { 1.0 } else { 0.0 };
         rd.queue.write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 
         let ping_v = self.ping_tex.create_view(&Default::default());

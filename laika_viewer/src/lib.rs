@@ -110,6 +110,11 @@ mod web_app {
             )
             .await?;
 
+        // the docs link in the corner goes with the panels
+        if !chrome && let Some(link) = dom.get_element_by_id("viewer-docs") {
+            let _ = link.set_attribute("hidden", "");
+            let _ = link.set_attribute("style", "display:none");
+        }
         let _ = canvas.set_attribute("data-laika-ready", "1");
         let _ = canvas.set_attribute("data-laika-objects", &initial_objects.to_string());
         RUNNER.with(|slot| {
@@ -156,6 +161,9 @@ mod web_app {
         if params.get("chrome").is_some_and(|val| !on(&val)) {
             chrome = false;
         }
+        if params.get("ground").is_some_and(|val| !on(&val)) {
+            doc.display.ground_shadow = false;
+        }
 
         // commands, `;` apart in one `cmd` or one per `cmd`: the engine's own, or the Session Viewer's names the docs use
         let lines = params.get_all("cmd");
@@ -166,6 +174,10 @@ mod web_app {
             for line in value.split(';').map(str::trim).filter(|line| !line.is_empty()) {
                 chrome &= run_session_viewer_command(doc, line);
             }
+        }
+        // the canvas alone, as the docs' screenshots take it: no shadow on the plane under the objects either
+        if !chrome {
+            doc.display.ground_shadow = false;
         }
         chrome
     }

@@ -15,6 +15,14 @@ pub struct DisplaySettings {
     /// Width of the Arctic silhouette outline around every solid, logical px (times the pixel ratio on screen).
     #[serde(default = "default_outline_px")]
     pub outline_px: f32,
+    /// Whether the construction plane takes the solids' contact shadows; off for the docs' pictures of the objects alone.
+    #[serde(default = "default_ground_shadow")]
+    pub ground_shadow: bool,
+}
+
+/// Contact shadows on the construction plane, as the viewer has had them.
+const fn default_ground_shadow() -> bool {
+    true
 }
 
 /// The Session Viewer's Arctic outline: about one and a half logical pixels.
@@ -38,6 +46,7 @@ impl Default for DisplaySettings {
             section_plane: None,
             shadows: false,
             outline_px: default_outline_px(),
+            ground_shadow: default_ground_shadow(),
         }
     }
 }
