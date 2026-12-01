@@ -165,7 +165,7 @@ pub fn decode_potree2(js: &str, hier: &[u8], oct: &[u8], opt: PotreeOptions) -> 
     while let Some((co, cl, m0, s0, lv0, p0, al0)) = q.pop_front() {
         let ch = sub(hier, co, cl, REC_LEN)?;
         let (n_rec, mut loc) = (ch.len() / REC_LEN, vec![(m0, s0, lv0, p0, al0)]);
-        for (ri, r) in ch.chunks_exact(REC_LEN).enumerate() {
+        for (ri, r) in ch.as_chunks::<REC_LEN>().0.iter().enumerate() {
             let &(mn, sz, lv, par, al) = loc.get(ri).ok_or_else(|| Error::io("disconnected"))?;
             let (nt, mask, np) = (r[0], r[1], u32::from_le_bytes(le(r, 2)));
             let (bo, bs) = (u64::from_le_bytes(le(r, 6)), u64::from_le_bytes(le(r, 14)));
@@ -227,7 +227,7 @@ pub fn decode_potree2(js: &str, hier: &[u8], oct: &[u8], opt: PotreeOptions) -> 
     }
     req(!pb.coords.is_empty(), "empty Potree cloud")?;
     if hi {
-        for c in pb.colors.chunks_exact_mut(4) {
+        for c in pb.colors.as_chunks_mut::<4>().0 {
             c[..u16_ch].iter_mut().for_each(|v| *v >>= 8);
         }
     }
