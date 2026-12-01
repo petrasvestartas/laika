@@ -18,7 +18,12 @@ pub const BREP_QUALITY: (f64, f64) = (5.0, 0.001);
 /// Coarser display qualities tried in turn, each under the same vertex budget, when a BRep does not fit it at `BREP_QUALITY`.
 pub const BREP_FALLBACK_QUALITIES: [(f64, f64); 2] = [(15.0, 0.004), (30.0, 0.01)];
 
-/// The BRep's face meshes at the finest display quality that fits the vertex budget; never unbounded, so a BRep with dense
+/// How many times the vertex budget the last, coarsest attempt may use: a solid of exact curved boards cut by many mortises
+/// (a Delorme pointed roof's apex boards) needs a few million evaluations to trim; still bounded, its meshes stay small.
+pub const BREP_LAST_BUDGET_FACTOR: usize = 32;
+
+/// The BRep's face meshes at the finest display quality that fits the vertex budget, then at the coarsest under a larger one;
+/// never unbounded, so a BRep with dense
 /// trimming curves (a boolean's refitted arcs with hundreds of control points) cannot exhaust memory. Surfaces backed by
 /// their own mesh are not tessellated and keep the unbounded path.
 fn bounded_face_meshes(brep: &BRep, vertex_budget: usize) -> Result<Vec<laika_rs::Mesh>> {
@@ -26,9 +31,11 @@ fn bounded_face_meshes(brep: &BRep, vertex_budget: usize) -> Result<Vec<laika_rs
         return Ok(brep.face_meshes_q(Some(BREP_QUALITY)));
     }
 
+    let coarsest = BREP_FALLBACK_QUALITIES[BREP_FALLBACK_QUALITIES.len() - 1];
     std::iter::once(BREP_QUALITY)
         .chain(BREP_FALLBACK_QUALITIES)
         .find_map(|quality| brep.face_meshes_q_bounded(quality, vertex_budget))
+        .or_else(|| brep.face_meshes_q_bounded(coarsest, vertex_budget.saturating_mul(BREP_LAST_BUDGET_FACTOR)))
         .ok_or_else(|| Error::out_of_bounds("BRep tessellation exceeds the vertex budget at every display quality"))
 }
 
