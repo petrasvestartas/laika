@@ -217,31 +217,21 @@ fn fs_blur_x(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     return sum / max(wsum, 1.0e-6);
 }
 
-fn along_or(c: vec2<i32>, fallback: f32) -> f32 {
-    let z = load_z(c);
-    return select(fallback, along_from_z(z), z > 0.0);
-}
-
 fn silhouette(c: vec2<i32>, zc: f32) -> f32 {
     let r = ubo.ambient.x;
-    if (r <= 0.0) { return 0.0; }
-    let solid_c = zc > 0.0;
-    let ac = select(0.0, along_from_z(zc), solid_c);
-    let gx = 0.5 * (along_or(c + vec2<i32>(1, 0), ac) - along_or(c - vec2<i32>(1, 0), ac));
-    let gy = 0.5 * (along_or(c + vec2<i32>(0, 1), ac) - along_or(c - vec2<i32>(0, 1), ac));
-    let tol = max(pixel_mm_at(max(ac, 1.0)) * 2.0, 3.0);
-    for (var i = 0; i < 8; i++) {
-        let d = vec2<f32>(cos(f32(i) * 0.785398163), sin(f32(i) * 0.785398163));
-        for (var k = 1; k <= 2; k++) {
-            let o = vec2<i32>(round(d * r * f32(k) * 0.5));
-            let zq = load_z(c + o);
-            if (zq <= 0.0) { continue; }
-            if (!solid_c || along_from_z(zq) < ac + gx * f32(o.x) + gy * f32(o.y) - tol) {
-                return 1.0;
+    if (r <= 0.0 || zc > 0.0) { return 0.0; }
+    let reach = clamp(i32(ceil(r + 0.5)), 1, 3);
+    var cov = 0.0;
+    for (var oy = -reach; oy <= reach; oy++) {
+        for (var ox = -reach; ox <= reach; ox++) {
+            if (ox == 0 && oy == 0) { continue; }
+            if (load_z(c + vec2<i32>(ox, oy)) > 0.0) {
+                let d = length(vec2<f32>(f32(ox), f32(oy)));
+                cov = max(cov, clamp(max(r, 0.85) + 0.5 - d, 0.0, 1.0));
             }
         }
     }
-    return 0.0;
+    return cov;
 }
 
 @fragment

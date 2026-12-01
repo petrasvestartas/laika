@@ -84,9 +84,9 @@ fn cofactor_normal(m: mat4x4<f32>, n: vec3<f32>) -> vec3<f32> {
 
 fn bias_reverse_z(clip: vec4<f32>, scale: f32) -> f32 {
     if (abs(clip.w - 1.0) < 1.0e-4) {
-        return min(clip.z + 3.5e-5 * scale, 1.0);
+        return min(clip.z + 4.0e-6 * scale, 1.0);
     }
-    return min(clip.z * (1.0 + 4.0e-4 * scale), clip.w);
+    return min(clip.z * (1.0 + 5.0e-5 * scale), clip.w);
 }
 
 fn dead_seg(flags: u32) -> VsOut {

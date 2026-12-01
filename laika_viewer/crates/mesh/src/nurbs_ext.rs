@@ -2,10 +2,10 @@
 //! and `NurbsCurve` (`get_span_vector`, 4D control-polygon turning angle) evaluators.
 
 use crate::extract::{
-    DisplayBatch, ExtractLimits, dist_sq, grow_bounds, resolve_surface_color, unit_f32,
+    DisplayBatch, ExtractLimits, dist_sq, dot3, grow_bounds, resolve_surface_color, unit_f32,
 };
 use crate::layout::{GpuVertex, STROKE_SURFACE_EDGE, StrokeSegment, pack_rgba8};
-use crate::octahedral::{NO_FACING, oct32_encode};
+use crate::octahedral::{NO_FACING, oct32_decode, oct32_encode};
 use laika_rs::{NurbsCurve, NurbsSurface};
 use laika_viewer_model::{Error, Result};
 
@@ -67,24 +67,37 @@ pub(crate) fn push_nurbs_surface(
         }
     }
 
+    let diag = out.local_bounds.diagonal().max(1.0) as f32;
+    let seam_tol_sq = (diag * 1.0e-4) * (diag * 1.0e-4);
+    let border_grid = |b: usize| -> Vec<usize> {
+        match b {
+            0 => (0..=nv).collect(),
+            1 => (0..=nv).map(|j| nu * (nv + 1) + j).collect(),
+            2 => (0..=nu).map(|i| i * (nv + 1)).collect(),
+            _ => (0..=nu).map(|i| i * (nv + 1) + nv).collect(),
+        }
+    };
     let (packed_edge, border_w) = (pack_rgba8(edge_rgba), (srf.width as f32).clamp(1.4, 6.0));
     for border in 0..4_usize {
         if srf.is_closed(border / 2) {
             continue;
         }
-        let grid_indices: Vec<usize> = match border {
-            0 => (0..=nv).collect(),
-            1 => (0..=nv).map(|j| nu * (nv + 1) + j).collect(),
-            2 => (0..=nu).map(|i| i * (nv + 1)).collect(),
-            _ => (0..=nu).map(|i| i * (nv + 1) + nv).collect(),
-        };
+        let (grid_indices, opp_indices) = (border_grid(border), border_grid(border ^ 1));
+        if grid_indices.iter().zip(&opp_indices).all(|(&ia, &ib)| {
+            let (va, vb) = (&out.vertices[first_v + ia], &out.vertices[first_v + ib]);
+            dist_sq(va.position, vb.position) <= seam_tol_sq
+                && oct32_decode(va.normal)
+                    .zip(oct32_decode(vb.normal))
+                    .is_some_and(|(na, nb)| dot3(na, nb) > crate::mesh_ext::CREASE_COS)
+        }) {
+            continue;
+        }
         if let (Some(&i0), Some(&i1)) = (grid_indices.first(), grid_indices.last())
             && out.snap_endpoints.len() < 256
         {
             for idx in [i0, i1] {
-                let p = out.vertices[first_v + idx].position;
                 out.snap_endpoints
-                    .push([f64::from(p[0]), f64::from(p[1]), f64::from(p[2])]);
+                    .push(out.vertices[first_v + idx].position.map(f64::from));
             }
         }
         for pair in grid_indices.windows(2) {
@@ -123,35 +136,29 @@ fn build_surface_params(srf: &NurbsSurface, dir: usize) -> Vec<f64> {
     if srf.degree(dir) <= 1 {
         return knots;
     }
-    let mut max_turn = 0.0_f64;
-    if let Some((o0, o1)) = srf.domain(1 - dir) {
-        for k in 0..=4 {
-            let c = o0 + (o1 - o0) * (f64::from(k) / 4.0);
-            if let Some(iso) = srf.iso_curve(dir, c) {
-                max_turn = max_turn.max(curve_turning_degrees(&iso));
-            }
-        }
-    }
+    let max_turn = srf.domain(1 - dir).map_or(0.0, |(o0, o1)| {
+        (0..=4)
+            .filter_map(|k| srf.iso_curve(dir, o0 + (o1 - o0) * (f64::from(k) / 4.0)))
+            .map(|iso| curve_turning_degrees(&iso))
+            .fold(0.0_f64, f64::max)
+    });
     let span_count = (knots.len() - 1).max(1);
-    let target_total = ((max_turn / 4.0).ceil() as usize)
+    let per_span = ((max_turn / 4.0).ceil() as usize)
         .max(srf.cv_count(dir) * 8)
-        .clamp(24, 96);
-    let per_span = target_total.div_ceil(span_count).max(2);
+        .clamp(24, 96)
+        .div_ceil(span_count)
+        .max(2);
 
     let mut params = Vec::with_capacity(span_count * per_span + 1);
     for (si, win) in knots.windows(2).enumerate() {
-        let count = if si + 1 == span_count {
-            per_span
-        } else {
-            per_span - 1
-        };
+        let last = si + 1 == span_count;
+        let count = if last { per_span } else { per_span - 1 };
         for step in 0..=count {
-            let t = if si + 1 == span_count && step == count {
+            params.push(if last && step == count {
                 win[1]
             } else {
                 win[0] + (win[1] - win[0]) * (step as f64 / per_span as f64)
-            };
-            params.push(t);
+            });
         }
     }
     params
@@ -161,8 +168,7 @@ pub(crate) fn sample_nurbs_curve(curve: &NurbsCurve, limits: ExtractLimits) -> V
     if !curve.is_valid() || curve.cv_count() < 2 {
         return Vec::new();
     }
-    let spans = curve.get_span_vector();
-    let (t0, t1) = curve.domain();
+    let (spans, (t0, t1)) = (curve.get_span_vector(), curve.domain());
     let knots = if spans.len() >= 2 {
         spans
     } else {
@@ -172,18 +178,19 @@ pub(crate) fn sample_nurbs_curve(curve: &NurbsCurve, limits: ExtractLimits) -> V
     let per_span = if curve.degree() <= 1 {
         1
     } else {
-        let total = ((curve_turning_degrees(curve) / 3.5).ceil() as usize)
+        ((curve_turning_degrees(curve) / 3.5).ceil() as usize)
             .max(span_count * 8)
-            .clamp(16, limits.max_segments.min(512));
-        total.div_ceil(span_count).max(2)
+            .clamp(16, limits.max_segments.min(512))
+            .div_ceil(span_count)
+            .max(2)
     };
 
     let mut pts = Vec::with_capacity(span_count * per_span + 1);
     for (si, win) in knots.windows(2).enumerate() {
-        let last_span = si + 1 == span_count;
-        let end_step = if last_span { per_span } else { per_span - 1 };
+        let last = si + 1 == span_count;
+        let end_step = if last { per_span } else { per_span - 1 };
         for step in 0..=end_step {
-            let t = if last_span && step == per_span {
+            let t = if last && step == per_span {
                 win[1]
             } else {
                 win[0] + (win[1] - win[0]) * (step as f64 / per_span as f64)
@@ -203,17 +210,16 @@ pub(crate) fn curve_turning_degrees(c: &NurbsCurve) -> f64 {
         };
         let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        if len <= 1.0e-12 {
-            continue;
+        if len > 1.0e-12 {
+            let u = d.map(|v| v / len);
+            if let Some(q) = prev {
+                total += (q[0] * u[0] + q[1] * u[1] + q[2] * u[2])
+                    .clamp(-1.0, 1.0)
+                    .acos()
+                    .to_degrees();
+            }
+            prev = Some(u);
         }
-        let u = [d[0] / len, d[1] / len, d[2] / len];
-        if let Some(q) = prev {
-            total += (q[0] * u[0] + q[1] * u[1] + q[2] * u[2])
-                .clamp(-1.0, 1.0)
-                .acos()
-                .to_degrees();
-        }
-        prev = Some(u);
     }
     total
 }
@@ -224,7 +230,47 @@ fn euclid_cv(c: &NurbsCurve, idx: usize) -> Option<[f64; 3]> {
         let inv = if w.abs() > 1.0e-14 { 1.0 / w } else { 1.0 };
         Some([x * inv, y * inv, z * inv])
     } else {
-        let p = c.get_cv(idx)?;
-        Some([p[0], p[1], p[2]])
+        c.get_cv(idx).map(|p| [p[0], p[1], p[2]])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::extract::{ExtractLimits, extract_geometry};
+    use laika_rs::{Geometry, Mesh, Point, Primitives};
+    use std::rc::Rc;
+
+    #[test]
+    fn nurbs_surface_and_curved_vault_mesh_emit_only_outer_and_hole_boundaries() {
+        let (lim, col, ink) = (ExtractLimits::default(), [0.58, 0.69, 0.90, 1.0], [0.1; 4]);
+        let ext = |g: &Geometry| extract_geometry(g, 0, col, ink, lim).unwrap();
+        let w = Primitives::wave_surface(400.0, 60.0);
+        let wb = ext(&Geometry::NurbsSurface(Rc::new(w)));
+        let on_b = |p: [f32; 3]| {
+            [p[0], 400.0 - p[0], p[1], 400.0 - p[1]]
+                .into_iter()
+                .any(|d| d.abs() < 0.5)
+        };
+        assert!(!wb.strokes.is_empty() && wb.strokes.iter().all(|s| on_b(s.p0) && on_b(s.p1)));
+        let pts: Vec<Point> = (0..49)
+            .map(|k| {
+                let (x, y) = (
+                    (k / 7) as f64 * 100.0 - 300.0,
+                    (k % 7) as f64 * 100.0 - 300.0,
+                );
+                Point::new(x, y, 220.0 - 0.0022 * (x * x + y * y))
+            })
+            .collect();
+        let faces: Vec<Vec<usize>> = (0..36)
+            .filter(|k| !((2..4).contains(&(k / 6)) && (2..4).contains(&(k % 6))))
+            .map(|k| {
+                let a = (k / 6) * 7 + (k % 6);
+                vec![a, a + 7, a + 8, a + 1]
+            })
+            .collect();
+        let vault = Mesh::from_vertices_and_faces(pts, faces);
+        assert_eq!(ext(&Geometry::Mesh(Rc::new(vault))).strokes.len(), 32);
+        let cube = Mesh::create_box(100.0, 100.0, 100.0);
+        assert_eq!(ext(&Geometry::Mesh(Rc::new(cube))).strokes.len(), 12);
     }
 }

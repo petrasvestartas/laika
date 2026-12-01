@@ -205,7 +205,7 @@ Matching Session Viewer's `arrow.wgsl`, `vs_main` sizes each arrowhead to `head_
 
 ### Step 11 · `crates/render/src/shaders/ssao.wgsl`
 
-- **What you're building:** `SsaoUniform` (`160 B`), `fs_ao` (half-res IGN-jittered Jimenez GTAO + footprint-culled `12 × 4` 3D `CPlane` floor contact shadow), `fs_blur_x`, and `fs_composite_y` (`4`-tap depth-aware bilateral upsample + full-res crisp silhouettes).
+- **What you're building:** `SsaoUniform` (`144 B`), `fs_ao` (half-res IGN-jittered Jimenez GTAO + footprint-culled `12 × 4` 3D `CPlane` floor contact shadow), `fs_blur_x`, and `fs_composite_y` (depth-aware bilateral upsample + anti-aliased exterior-only `silhouette` against `z <= 0` background so smooth NURBS/vault interiors never receive false depth-jump scratches).
 - **Key invariant:** Checking actual 3D height `h = dot(delta, n_up)` and planar reach `d_xy <= r_gnd` prevents foreground objects near the camera from casting false screen-space halos onto distant floors, while bilateral depth weights preserve razor-sharp full-res object silhouettes!
 
 ```wgsl

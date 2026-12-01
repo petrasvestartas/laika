@@ -128,8 +128,7 @@ pub(crate) fn push_brep(
         face_samples.push(samples_fi);
     }
 
-    let packed_edge = pack_rgba8(edge_rgba);
-    let edge_w = (brep.width as f32).clamp(1.35, 6.0);
+    let (packed_edge, edge_w) = (pack_rgba8(edge_rgba), (brep.width as f32).clamp(1.35, 6.0));
     let is_closed_solid = brep.is_solid();
     out.is_closed_solid |= is_closed_solid;
 
@@ -143,55 +142,47 @@ pub(crate) fn push_brep(
         let adj = brep.edge_faces(ei);
         if adj.len() >= 2 && adj[0].index == adj[1].index {
             let fi = adj[0].index.max(0) as usize;
-            if let Some(face) = brep.m_faces.get(fi)
-                && let Some(srf) = brep.m_surfaces.get(face.surface_index as usize)
-                && (srf.is_closed(0) || srf.is_closed(1))
+            if brep
+                .m_faces
+                .get(fi)
+                .and_then(|f| brep.m_surfaces.get(f.surface_index as usize))
+                .is_some_and(|s| s.is_closed(0) || s.is_closed(1))
             {
                 continue;
             }
         }
-
         let pts = sample_nurbs_curve(curve, limits);
-        if pts.len() < 2 {
+        if pts.len() < 2 || (adj.len() >= 2 && is_smooth_seam(brep, &face_samples, ei, &adj, &pts))
+        {
             continue;
         }
-        if out.snap_endpoints.len() < 256 {
-            if let Some(&first) = pts.first() {
-                out.snap_endpoints.push(first);
-            }
-            if let Some(&last) = pts.last() {
-                out.snap_endpoints.push(last);
-            }
+        if let (Some(&a), Some(&b)) = (pts.first(), pts.last())
+            && out.snap_endpoints.len() < 256
+        {
+            out.snap_endpoints.extend_from_slice(&[a, b]);
         }
 
-        for pair in pts.windows(2) {
+        let n_seg = (pts.len() - 1).max(1) as f64;
+        for (si, pair) in pts.windows(2).enumerate() {
             if out.strokes.len() >= limits.max_segments {
                 break;
             }
-            let p0 = [pair[0][0] as f32, pair[0][1] as f32, pair[0][2] as f32];
-            let p1 = [pair[1][0] as f32, pair[1][1] as f32, pair[1][2] as f32];
+            let p0 = pair[0].map(|v| v as f32);
+            let p1 = pair[1].map(|v| v as f32);
             if dist_sq(p0, p1) <= 1.0e-10 {
                 continue;
             }
-            let mid = [
-                0.5 * (p0[0] + p1[0]),
-                0.5 * (p0[1] + p1[1]),
-                0.5 * (p0[2] + p1[2]),
-            ];
+            let (frac, mid) = (
+                (si as f64 + 0.5) / n_seg,
+                [0, 1, 2].map(|k| 0.5 * (p0[k] + p1[k])),
+            );
             let facing_oct = if is_closed_solid && adj.len() >= 2 {
-                let (f0, f1) = (adj[0].index.max(0) as usize, adj[1].index.max(0) as usize);
-                match (
-                    nearest_face_normal(&face_samples, f0, mid),
-                    nearest_face_normal(&face_samples, f1, mid),
-                ) {
-                    (Some(na), Some(nb)) if f0 != f1 && dot3(na, nb) > 0.978 => continue,
-                    (Some(na), Some(nb)) => pack_facing_oct16(na, nb),
-                    _ => NO_FACING,
-                }
+                edge_face_nrm(brep, &face_samples, ei, &adj[0], frac, mid)
+                    .zip(edge_face_nrm(brep, &face_samples, ei, &adj[1], frac, mid))
+                    .map_or(NO_FACING, |(na, nb)| pack_facing_oct16(na, nb))
             } else {
                 NO_FACING
             };
-
             out.strokes.push(StrokeSegment {
                 p0,
                 width_px: edge_w,
@@ -207,18 +198,79 @@ pub(crate) fn push_brep(
     Ok(())
 }
 
-fn nearest_face_normal(
-    face_samples: &[Vec<([f32; 3], [f32; 3])>],
-    face_idx: usize,
-    target: [f32; 3],
+fn is_smooth_seam(
+    brep: &BRep,
+    samples: &[Vec<([f32; 3], [f32; 3])>],
+    ei: usize,
+    adj: &[laika_rs::brep::BRepRef],
+    pts: &[[f64; 3]],
+) -> bool {
+    adj[0].index != adj[1].index
+        && [0.25_f64, 0.5, 0.75].into_iter().all(|frac| {
+            let idx = (((pts.len() - 1) as f64 * frac).round() as usize).min(pts.len() - 1);
+            let mid = pts[idx].map(|v| v as f32);
+            edge_face_nrm(brep, samples, ei, &adj[0], frac, mid)
+                .zip(edge_face_nrm(brep, samples, ei, &adj[1], frac, mid))
+                .is_some_and(|(na, nb)| dot3(na, nb) > crate::mesh_ext::CREASE_COS)
+        })
+}
+
+fn edge_face_nrm(
+    brep: &BRep,
+    samples: &[Vec<([f32; 3], [f32; 3])>],
+    ei: usize,
+    u_ref: &laika_rs::brep::BRepRef,
+    frac: f64,
+    mid: [f32; 3],
 ) -> Option<[f32; 3]> {
-    let samples = face_samples.get(face_idx)?;
-    let mut best: Option<(f32, [f32; 3])> = None;
-    for &(pos, nrm) in samples {
-        let d2 = dist_sq(pos, target);
-        if best.is_none_or(|(bd2, _)| d2 < bd2) {
-            best = Some((d2, nrm));
+    let fi = u_ref.index.max(0) as usize;
+    let ref_n = samples
+        .get(fi)?
+        .iter()
+        .min_by(|a, b| dist_sq(a.0, mid).total_cmp(&dist_sq(b.0, mid)))?
+        .1;
+    let ci = brep.pcurve_index(ei, fi, u_ref.orientation);
+    if ci >= 0
+        && let Some(c2) = brep.m_curves_2d.get(ci as usize).filter(|c| c.is_valid())
+    {
+        let (t0, t1) = c2.domain();
+        let d_at = |t: f64| {
+            let uv = c2.point_at(t);
+            let p = brep.point_at(fi, uv[0], uv[1]);
+            dist_sq([p[0] as f32, p[1] as f32, p[2] as f32], mid)
+        };
+        let (ta, tb) = (t0 + frac * (t1 - t0), t1 - frac * (t1 - t0));
+        let uv = c2.point_at(if d_at(ta) <= d_at(tb) { ta } else { tb });
+        let n = brep.normal_at(fi, uv[0], uv[1]);
+        if let Some(an) = unit_f32([n[0] as f32, n[1] as f32, n[2] as f32]) {
+            return Some(if dot3(an, ref_n) < 0.0 {
+                an.map(|v| -v)
+            } else {
+                an
+            });
         }
     }
-    best.map(|(_, n)| n)
+    Some(ref_n)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::extract::{ExtractLimits, extract_geometry};
+    use laika_rs::{BRep, Geometry};
+    use std::rc::Rc;
+
+    #[test]
+    fn open_multi_face_brep_suppresses_smooth_seams_while_keeping_sharp_creases() {
+        let mut open_cyl = BRep::create_cylinder(120.0, 300.0);
+        open_cyl.m_solids.clear(); // open 3-face BRep shell
+        let b = extract_geometry(
+            &Geometry::BRep(Rc::new(open_cyl)),
+            0,
+            [0.8; 4],
+            [0.1; 4],
+            ExtractLimits::default(),
+        )
+        .unwrap();
+        assert!(b.strokes.iter().all(|s| (s.p0[2] - s.p1[2]).abs() < 1.0e-3));
+    }
 }
