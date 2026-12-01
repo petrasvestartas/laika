@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`38` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
+Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`45` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
 
 ![Agent-authored timber portal frame — perforated steel BRep anchor plates, mortised timber Element posts & tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
 
@@ -14,39 +14,38 @@ Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the M
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 8](tutorial-eight-commands.md). Owns **3 files** in `crates/mcp/`:
+Requires [Tutorial 8](tutorial-eight-commands.md). Owns **3 files** in `crates/mcp/` (every file `<= 230` lines):
 
 1. `crates/mcp/Cargo.toml`
 2. `crates/mcp/src/lib.rs`
 3. `crates/mcp/src/server.rs`
 
-### Compilable checkpoint slice (`Stage 10`)
+### Append-only checkpoint slice (`Stage 10`)
 
-Add `laika-viewer-mcp` to root `Cargo.toml` and re-export `mcp` alongside `ui` in `src/lib.rs`:
+Append `"crates/mcp"` and `laika-viewer-mcp` to root `Cargo.toml` and append `pub use laika_viewer_mcp as mcp;` to `src/lib.rs`:
 
 ```toml
-# In root Cargo.toml:
-# 1) Append "crates/mcp" to [workspace].members
-# 2) Append to [workspace.dependencies]:
+# Append to [workspace].members in Cargo.toml:
+    "crates/mcp",
+
+# Append to [workspace.dependencies]:
 laika-viewer-mcp = { path = "crates/mcp" }
 
-# 3) Append to [dependencies]:
+# Append to [dependencies]:
 laika-viewer-mcp.workspace = true
 ```
 
 ```rust
-// Root src/lib.rs at Stage 10:
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
-pub use laika_viewer_ui_egui as ui;
+// Append to src/lib.rs:
 pub use laika_viewer_mcp as mcp;
 ```
 
 ## Core code walkthrough
 
-### Dynamic `tools/list` and `tools/call` over `COMMANDS` (`crates/mcp/src/server.rs:67:126`)
+### Dynamic `tools/list` and `tools/call` over `COMMANDS` (`crates/mcp/src/server.rs:67:132`)
 
 ```rust
---8<-- "laika_viewer/crates/mcp/src/server.rs:67:126"
+--8<-- "laika_viewer/crates/mcp/src/server.rs:67:132"
 ```
 
 Notice how `tools/call` maps domain `Error` values into MCP's `isError: true` content block rather than crashing or closing the JSON-RPC stream, allowing an LLM client to inspect parameter errors (`"hole_radius must fit inside min(dx, dy) / 2"`) and self-correct on the next turn.

@@ -2,17 +2,22 @@
 //! octahedral normal encoding, `f64` camera-anchor rebasing, and bounded extraction of
 //! every `laika_rs::Geometry` variant (`BRep`, `NurbsSurface`, `NurbsCurve`, `Element`, `Mesh`).
 //!
-//! Layer boundary (`AGENTS.md`): zero dependencies on `wgpu`, `egui`, `eframe`,
-//! `winit`, or `rfd`; builds cleanly for `wasm32-unknown-unknown`.
+//! ```rust
+//! use laika_viewer_mesh::{oct32_decode, oct32_encode};
+//! let decoded = oct32_decode(oct32_encode([0.0, 0.0, 1.0])).unwrap_or([0.0; 3]);
+//! assert!((decoded[2] - 1.0).abs() < 1.0e-4);
+//! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod brep_ext;
 pub mod curves;
 pub mod extract;
 pub mod layout;
+pub mod mesh_ext;
+pub mod nurbs_ext;
 pub mod octahedral;
 pub mod rebase;
-pub mod surfaces;
 
 pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
 pub use layout::{

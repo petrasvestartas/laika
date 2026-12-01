@@ -5,6 +5,8 @@ struct FrameUniform {
     viewport_px: vec4<f32>,
     section_plane: vec4<f32>,
     cplane_origin: vec4<f32>,
+    cplane_x: vec4<f32>,
+    cplane_y: vec4<f32>,
 };
 
 struct InstanceRow {
@@ -122,13 +124,13 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
 
     var lit: vec3<f32>;
     if (abs(style - 3.0) < 0.25) {
-        // Arctic architectural museum-board mode: clay albedo + high-contrast ambient dome.
-        let clay = vec3<f32>(0.90, 0.895, 0.88);
+        // McNeel Rhino3D Arctic mode: grey plaster sculpted by sky dome + GTAO pass, the Session Viewer's solids (about 0.8).
+        let chalk = vec3<f32>(0.865, 0.865, 0.858);
         let sky = 0.5 + 0.5 * n.z;
-        let view_ao = pow(clamp(dot(n, view_dir), 0.0, 1.0), 0.75);
-        let bounce = max(dot(n, key_dir), 0.0) * 0.26;
-        let dome = 0.28 + 0.38 * sky + 0.20 * view_ao + bounce;
-        lit = clay * dome;
+        let key = max(dot(n, key_dir), 0.0);
+        let fill = max(dot(n, normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.35))), 0.0);
+        let dome = 0.68 + 0.18 * sky + 0.11 * key + 0.05 * fill;
+        lit = chalk * min(dome, 1.0);
     } else {
         let ndl = max(dot(n, key_dir), 0.0);
         let fill_dir = normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.45));

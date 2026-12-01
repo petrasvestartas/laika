@@ -5,6 +5,8 @@ struct FrameUniform {
     viewport_px: vec4<f32>,
     section_plane: vec4<f32>,
     cplane_origin: vec4<f32>,
+    cplane_x: vec4<f32>,
+    cplane_y: vec4<f32>,
 };
 
 struct InstanceRow {

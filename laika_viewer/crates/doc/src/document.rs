@@ -1,11 +1,10 @@
 //! `Document`: authoritative CAD state wrapping `laika_rs::Session`, `Layer`s,
-//! `SelectionState`, `OrbitCamera`, `CPlane`, `DisplaySettings`, and a bounded `64`-step
-//! lossless `UndoStack`.
+//! `SelectionState`, `OrbitCamera`, `CPlane`, `DisplaySettings`, and `ThemeTokens`.
 
 use crate::display::DisplaySettings;
 use crate::layer::Layer;
 use crate::selection::SelectionState;
-use crate::sync::geometry_kind_label;
+use crate::undo::UndoEntry;
 use laika_rs::{
     BRep, Element, Line, Mesh, NurbsCurve, NurbsSurface, Plane, Point, PointCloud, Polyline,
     Session, Xform,
@@ -14,8 +13,9 @@ use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ThemeTokens};
 use serde::{Deserialize, Serialize};
 
-/// Maximum undo/redo snapshots retained in memory (`AGENTS.md`: bounded collections).
-pub const MAX_UNDO_STEPS: usize = 64;
+fn default_true() -> bool {
+    true
+}
 
 /// Metadata associating a monotonic `EntityId` with its `laika_rs::Session` GUID and `LayerId`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,16 +25,8 @@ pub struct EntityRecord {
     pub name: String,
     pub kind: String,
     pub layer: LayerId,
-}
-
-#[derive(Clone)]
-struct UndoEntry {
-    pb_bytes: Vec<u8>,
-    records: Vec<EntityRecord>,
-    layers: Vec<Layer>,
-    active_layer: LayerId,
-    next_entity: u64,
-    next_layer: u32,
+    #[serde(default = "default_true")]
+    pub visible: bool,
 }
 
 /// Complete CAD document shared across desktop UI, web WASM, CLI, and MCP.
@@ -50,10 +42,10 @@ pub struct Document {
     pub display: DisplaySettings,
     pub theme: ThemeTokens,
     pub revision: u64,
-    next_entity: u64,
-    next_layer: u32,
-    undo_stack: Vec<UndoEntry>,
-    redo_stack: Vec<UndoEntry>,
+    pub(crate) next_entity: u64,
+    pub(crate) next_layer: u32,
+    pub(crate) undo_stack: Vec<UndoEntry>,
+    pub(crate) redo_stack: Vec<UndoEntry>,
 }
 
 impl Default for Document {
@@ -85,99 +77,8 @@ impl Document {
         }
     }
 
-    /// Capture an undo checkpoint prior to mutating document geometry or layers.
-    pub fn snapshot_for_undo(&mut self) {
-        let entry = self.capture_entry();
-        if self.undo_stack.len() >= MAX_UNDO_STEPS {
-            self.undo_stack.remove(0);
-        }
-        self.undo_stack.push(entry);
-        self.redo_stack.clear();
-    }
-
-    pub fn undo(&mut self) -> Result<bool> {
-        let Some(prev) = self.undo_stack.pop() else {
-            return Ok(false);
-        };
-        let current = self.capture_entry();
-        if self.redo_stack.len() >= MAX_UNDO_STEPS {
-            self.redo_stack.remove(0);
-        }
-        self.redo_stack.push(current);
-        self.restore_entry(prev)?;
-        Ok(true)
-    }
-
-    pub fn redo(&mut self) -> Result<bool> {
-        let Some(next) = self.redo_stack.pop() else {
-            return Ok(false);
-        };
-        let current = self.capture_entry();
-        if self.undo_stack.len() >= MAX_UNDO_STEPS {
-            self.undo_stack.remove(0);
-        }
-        self.undo_stack.push(current);
-        self.restore_entry(next)?;
-        Ok(true)
-    }
-
-    fn capture_entry(&mut self) -> UndoEntry {
-        UndoEntry {
-            pb_bytes: self.session.pb_dumps(),
-            records: self.records.clone(),
-            layers: self.layers.clone(),
-            active_layer: self.active_layer,
-            next_entity: self.next_entity,
-            next_layer: self.next_layer,
-        }
-    }
-
-    fn restore_entry(&mut self, entry: UndoEntry) -> Result<()> {
-        self.session = Session::pb_loads(&entry.pb_bytes)
-            .map_err(|e| Error::io(format!("undo snapshot decode failed: {e}")))?;
-        self.records = entry.records;
-        self.layers = entry.layers;
-        self.active_layer = entry.active_layer;
-        self.next_entity = entry.next_entity;
-        self.next_layer = entry.next_layer;
-        self.selection
-            .selected
-            .retain(|id| self.records.iter().any(|r| r.id == *id));
-        self.bump_revision();
-        Ok(())
-    }
-
     pub fn bump_revision(&mut self) {
         self.revision = self.revision.wrapping_add(1).max(1);
-    }
-
-    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects.
-    pub fn load_session(&mut self, session: Session, layer: LayerId) {
-        self.session = session;
-        self.records.clear();
-        self.selection.clear();
-        self.next_entity = 1;
-        for guid in self.session.order() {
-            if let Some(geo) = self.session.get_object(&guid) {
-                let id = EntityId(self.next_entity);
-                self.next_entity += 1;
-                let kind = geometry_kind_label(geo).to_owned();
-                let raw_name = geo.name();
-                let name = if raw_name.is_empty() || raw_name.starts_with("my_") {
-                    format!("{kind}_{}", id.0)
-                } else {
-                    raw_name.to_owned()
-                };
-                self.records.push(EntityRecord {
-                    id,
-                    guid,
-                    name,
-                    kind,
-                    layer,
-                });
-            }
-        }
-        self.bump_revision();
     }
 
     pub fn create_layer(
@@ -203,22 +104,18 @@ impl Document {
     pub fn layer(&self, id: LayerId) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
     }
-
     pub fn layer_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
         self.layers.iter_mut().find(|l| l.id == id)
     }
-
     pub fn record(&self, id: EntityId) -> Option<&EntityRecord> {
         self.records.iter().find(|r| r.id == id)
     }
-
     pub fn add_point(&mut self, mut pt: Point, name: &str) -> EntityId {
         pt.name = name.to_owned();
         let guid = pt.guid().to_owned();
         self.session.add_point(pt, None);
         self.register_object(guid, name, "Point")
     }
-
     pub fn add_line(&mut self, mut line: Line, name: &str) -> EntityId {
         line.name = name.to_owned();
         let guid = line.guid().to_owned();
@@ -308,6 +205,7 @@ impl Document {
             name: label,
             kind: kind.to_owned(),
             layer: self.active_layer,
+            visible: true,
         });
         self.bump_revision();
         id
@@ -353,59 +251,27 @@ impl Document {
         removed
     }
 
-    pub fn is_layer_visible(&self, mut id: LayerId) -> bool {
-        let mut depth = 0;
-        while depth < 32 {
-            let Some(layer) = self.layer(id) else {
-                return true;
-            };
-            if !layer.visible {
-                return false;
-            }
-            let Some(parent) = layer.parent else {
-                return true;
-            };
-            id = parent;
-            depth += 1;
-        }
-        true
+    pub fn is_layer_visible(&self, id: LayerId) -> bool {
+        !self.any_layer_ancestor(id, |l| !l.visible)
     }
 
-    pub fn is_layer_locked(&self, mut id: LayerId) -> bool {
-        let mut depth = 0;
-        while depth < 32 {
+    pub fn is_layer_locked(&self, id: LayerId) -> bool {
+        self.any_layer_ancestor(id, |l| l.locked)
+    }
+
+    fn any_layer_ancestor(&self, mut id: LayerId, pred: impl Fn(&Layer) -> bool) -> bool {
+        for _ in 0..32 {
             let Some(layer) = self.layer(id) else {
                 return false;
             };
-            if layer.locked {
+            if pred(layer) {
                 return true;
             }
             let Some(parent) = layer.parent else {
                 return false;
             };
             id = parent;
-            depth += 1;
         }
         false
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn undo_and_redo_restore_exact_document_records_and_geometry() {
-        let mut doc = Document::new();
-        doc.snapshot_for_undo();
-        let id = doc
-            .add_brep(BRep::create_box(100.0, 200.0, 300.0), "column")
-            .unwrap();
-        assert_eq!(doc.records.len(), 1);
-        assert!(doc.undo().unwrap());
-        assert!(doc.records.is_empty());
-        assert!(doc.redo().unwrap());
-        assert_eq!(doc.records.len(), 1);
-        assert_eq!(doc.records[0].id, id);
     }
 }

@@ -1,4 +1,4 @@
-//! Rigid/scale `transform.*`, `select.*`, `layer.*`, and `doc.{undo,redo,clear}` engine commands.
+//! Rigid/scale `transform.*`, `select.*`, and `layer.*` engine commands.
 
 use crate::commands_solids::{opt_vec3, req_vec3};
 use crate::spec::{CommandOutput, ParamSpec};
@@ -8,62 +8,22 @@ use laika_viewer_geometry::Gizmo;
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ensure_finite};
 use serde_json::{Value, json};
 
-pub const P_MOVE: &[ParamSpec] = &[ParamSpec {
-    name: "delta",
-    kind: "vec3",
-    required: true,
-    description: "Translation [dx,dy,dz] mm",
-}];
-
+pub const P_MOVE: &[ParamSpec] = &[ParamSpec::req("delta", "vec3", "Translation [dx,dy,dz] mm")];
 pub const P_ROTATE: &[ParamSpec] = &[
-    ParamSpec {
-        name: "axis",
-        kind: "vec3",
-        required: false,
-        description: "Rotation axis [x,y,z]",
-    },
-    ParamSpec {
-        name: "angle_deg",
-        kind: "f64",
-        required: true,
-        description: "Angle in degrees",
-    },
+    ParamSpec::opt("axis", "vec3", "Rotation axis [x,y,z]"),
+    ParamSpec::req("angle_deg", "f64", "Angle in degrees"),
 ];
-
-pub const P_SCALE: &[ParamSpec] = &[ParamSpec {
-    name: "factor",
-    kind: "f64",
-    required: true,
-    description: "Uniform scale factor (> 0)",
-}];
-
-pub const P_BY_ID: &[ParamSpec] = &[ParamSpec {
-    name: "id",
-    kind: "u64",
-    required: true,
-    description: "1-based EntityId",
-}];
-
-pub const P_LAYER_CREATE: &[ParamSpec] = &[ParamSpec {
-    name: "name",
-    kind: "string",
-    required: true,
-    description: "New layer name",
-}];
-
+pub const P_SCALE: &[ParamSpec] = &[ParamSpec::req(
+    "factor",
+    "f64",
+    "Uniform scale factor (> 0)",
+)];
+pub const P_BY_ID: &[ParamSpec] = &[ParamSpec::req("id", "u64", "1-based EntityId")];
+pub const P_SELECT_MODE: &[ParamSpec] = &[ParamSpec::req("mode", "string", "object | edge | face")];
+pub const P_LAYER_CREATE: &[ParamSpec] = &[ParamSpec::req("name", "string", "New layer name")];
 pub const P_LAYER_VIS: &[ParamSpec] = &[
-    ParamSpec {
-        name: "layer_id",
-        kind: "u64",
-        required: true,
-        description: "LayerId integer",
-    },
-    ParamSpec {
-        name: "visible",
-        kind: "bool",
-        required: true,
-        description: "Layer visibility",
-    },
+    ParamSpec::req("layer_id", "u64", "LayerId integer"),
+    ParamSpec::req("visible", "bool", "Layer visibility"),
 ];
 
 pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -86,6 +46,10 @@ pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOut
 
 pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let axis = opt_vec3(args, "axis", [0.0, 0.0, 1.0])?;
+    let axis_len = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    if axis_len <= 1.0e-9 {
+        return Err(Error::invalid("rotation `axis` cannot be zero"));
+    }
     let deg = args
         .get("angle_deg")
         .and_then(Value::as_f64)
@@ -102,7 +66,7 @@ pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandO
         Point::new(0.0, 0.0, 0.0)
     };
     let rot = Xform::rotation(
-        &Vector::new(axis[0], axis[1], axis[2]),
+        &Vector::new(axis[0] / axis_len, axis[1] / axis_len, axis[2] / axis_len),
         deg.to_radians(),
         false,
     );
@@ -147,7 +111,6 @@ pub fn cmd_transform_scale(doc: &mut Document, args: &Value) -> Result<CommandOu
         data: json!({ "scaled": count }),
     })
 }
-
 pub fn cmd_transform_delete(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let count = doc.delete_entities(&target_ids(doc, args));
     Ok(CommandOutput {
@@ -162,7 +125,7 @@ pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput
     doc.selection.selected = doc
         .records
         .iter()
-        .filter(|r| doc.is_layer_visible(r.layer) && !doc.is_layer_locked(r.layer))
+        .filter(|r| r.visible && doc.is_layer_visible(r.layer) && !doc.is_layer_locked(r.layer))
         .map(|r| r.id)
         .collect();
     let n = doc.selection.selected.len();
@@ -171,6 +134,46 @@ pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput
         message: format!("Selected {n} object(s)"),
         created: Vec::new(),
         data: json!({ "count": n }),
+    })
+}
+
+pub fn cmd_select_hide(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
+    let targets = target_ids(doc, args);
+    let mut hidden = 0_usize;
+    for rec in &mut doc.records {
+        if targets.contains(&rec.id) && rec.visible {
+            rec.visible = false;
+            hidden += 1;
+        }
+    }
+    doc.selection.selected.retain(|id| !targets.contains(id));
+    if hidden > 0 {
+        doc.bump_revision();
+    }
+    Ok(CommandOutput {
+        command_id: "select.hide".to_owned(),
+        message: format!("Hid {hidden} object(s)"),
+        created: Vec::new(),
+        data: json!({ "hidden": hidden }),
+    })
+}
+
+pub fn cmd_select_show(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
+    let mut shown = 0_usize;
+    for rec in &mut doc.records {
+        if !rec.visible {
+            rec.visible = true;
+            shown += 1;
+        }
+    }
+    if shown > 0 {
+        doc.bump_revision();
+    }
+    Ok(CommandOutput {
+        command_id: "select.show".to_owned(),
+        message: format!("Shown {shown} hidden object(s)"),
+        created: Vec::new(),
+        data: json!({ "shown": shown }),
     })
 }
 
@@ -263,46 +266,6 @@ pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<Command
         message: format!("Layer #{} visible={vis}", id.0),
         created: Vec::new(),
         data: json!({ "layer_id": id.0, "visible": vis }),
-    })
-}
-
-pub fn cmd_doc_undo(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    let did = doc.undo()?;
-    Ok(CommandOutput {
-        command_id: "doc.undo".to_owned(),
-        message: if did {
-            "Undid last command"
-        } else {
-            "Nothing to undo"
-        }
-        .to_owned(),
-        created: Vec::new(),
-        data: json!({ "undone": did }),
-    })
-}
-
-pub fn cmd_doc_redo(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    let did = doc.redo()?;
-    Ok(CommandOutput {
-        command_id: "doc.redo".to_owned(),
-        message: if did {
-            "Redid command"
-        } else {
-            "Nothing to redo"
-        }
-        .to_owned(),
-        created: Vec::new(),
-        data: json!({ "redone": did }),
-    })
-}
-
-pub fn cmd_doc_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    doc.load_session(laika_rs::Session::new("laika_document"), LayerId::DEFAULT);
-    Ok(CommandOutput {
-        command_id: "doc.clear".to_owned(),
-        message: "Cleared scene objects".to_owned(),
-        created: Vec::new(),
-        data: json!({}),
     })
 }
 

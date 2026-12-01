@@ -14,6 +14,26 @@ pub struct ParamSpec {
     pub description: &'static str,
 }
 
+impl ParamSpec {
+    pub const fn req(name: &'static str, kind: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            kind,
+            required: true,
+            description,
+        }
+    }
+
+    pub const fn opt(name: &'static str, kind: &'static str, description: &'static str) -> Self {
+        Self {
+            name,
+            kind,
+            required: false,
+            description,
+        }
+    }
+}
+
 /// Structured result returned by every engine command execution.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CommandOutput {
@@ -35,6 +55,24 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
+    pub const fn new(
+        id: &'static str,
+        label: &'static str,
+        summary: &'static str,
+        params: &'static [ParamSpec],
+        mutates_doc: bool,
+        run: fn(&mut Document, &Value) -> Result<CommandOutput>,
+    ) -> Self {
+        Self {
+            id,
+            label,
+            summary,
+            params,
+            mutates_doc,
+            run,
+        }
+    }
+
     /// Emit JSON Schema `inputSchema` object consumed directly by MCP `tools/list`.
     pub fn json_schema(&self) -> Value {
         let mut props = serde_json::Map::new();
@@ -49,19 +87,12 @@ impl CommandSpec {
             };
             props.insert(
                 p.name.to_owned(),
-                serde_json::json!({
-                    "type": json_ty,
-                    "description": p.description,
-                }),
+                serde_json::json!({ "type": json_ty, "description": p.description }),
             );
             if p.required {
                 req.push(Value::String(p.name.to_owned()));
             }
         }
-        serde_json::json!({
-            "type": "object",
-            "properties": props,
-            "required": req,
-        })
+        serde_json::json!({ "type": "object", "properties": props, "required": req })
     }
 }

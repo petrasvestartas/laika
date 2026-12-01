@@ -2,37 +2,38 @@
 
 ## Goal
 
-Complete `L1` `laika-viewer-render` (`pick.wgsl`, `snapshot.rs`, `pick.rs`, `canvas.rs`, `diagram.rs`, and `lib.rs`) with a cropped `19×19 px` `Rg32Uint` GPU ID pick pass, headless `RGBA8` PNG snapshot rendering, and a pure-Rust Wood-style technical sheet rasterizer—rendering your **first live headless GPU PNG**!
+Complete `L1` `laika-viewer-render` (`pick.wgsl`, `snapshot.rs`, `pick.rs`, `canvas.rs`, `visuals.rs`, `diagram.rs`, and `lib.rs`) with a cropped `19×19 px` `Rg32Uint` GPU ID pick pass, headless `RGBA8` PNG snapshot rendering, and a pure-Rust Wood-style technical sheet rasterizer—rendering your **first live headless GPU PNG**!
 
 ![X-Ray Fresnel translucency revealing the internal cylindrical bore of a perforated BRep block, cone core, and torus ring](../screenshots/tutorials/t05.png)
 
 ## How it works
 
-Reading back a full `4K` ID texture on hover would stall PCIe/UMA bandwidth. Instead, `pick_id_at` sets a `19×19 px` hardware scissor rectangle around `(cursor_x, cursor_y)`, renders `(entity_slot, sub_id)` into an `Rg32Uint` target with Reverse-Z `Depth32Float` and section-plane discard parity, copies only that `256 B`-row-aligned `19×19` tile (`4,864` bytes) to a staging buffer, and returns the closest non-zero `EntityId` to the cursor center. Alongside `snapshot.rs` (`render_scene_rgba8` + `encode_rgba_png`), `canvas.rs` and `diagram.rs` rasterize anti-aliased Wood-style 3-panel technical diagrams (`NurbsAndBrepPatch`, `CroppedPickWindow`, `McpJsonRpcSchema`, ...) using `ab_glyph` and `ThemeTokens` in `100%` pure Rust.
+Reading back a full `4K` ID texture on hover would stall PCIe/UMA bandwidth. Instead, `pick_id_at` sets a `19×19 px` hardware scissor rectangle around `(cursor_x, cursor_y)`, renders `(entity_slot, sub_id)` into an `Rg32Uint` target with Reverse-Z `Depth32Float` and section-plane discard parity, copies only that `256 B`-row-aligned `19×19` tile (`4,864` bytes) to a staging buffer, and returns the closest non-zero `EntityId` to the cursor center. Alongside `snapshot.rs` (`render_scene_rgba8` + `encode_rgba_png`), `canvas.rs`, `visuals.rs`, and `diagram.rs` rasterize anti-aliased Wood-style 3-panel technical diagrams (`NurbsAndBrepPatch`, `CroppedPickWindow`, `McpJsonRpcSchema`, ...) using `ab_glyph` and `ThemeTokens` in `100%` pure Rust.
 
 ![Cropped 19x19 Rg32Uint GPU pick window, offscreen RGBA8 PNG readback, and pure-Rust technical sheet renderer](../screenshots/tutorials/explain-05-picking.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). Completes `crates/render/` with **6 files**:
+Requires [Tutorial 4](tutorial-four-render.md). Completes `crates/render/` with **7 files** (every file `<= 280` lines):
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/snapshot.rs`
 3. `crates/render/src/pick.rs`
 4. `crates/render/src/canvas.rs`
-5. `crates/render/src/diagram.rs`
-6. `crates/render/src/lib.rs`
+5. `crates/render/src/visuals.rs`
+6. `crates/render/src/diagram.rs`
+7. `crates/render/src/lib.rs`
 
-### Compilable checkpoint slice (`Stage 05`)
+### Append-only checkpoint slice (`Stage 05`)
 
-No root `Cargo.toml` changes are needed—`crates/render/src/lib.rs` (Step 6) now exports all seven `crates/render` modules (`canvas`, `device`, `diagram`, `pick`, `pipelines`, `scene_gpu`, `shaders`, `snapshot`).
+No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates/render/src/lib.rs` to export all `10` modules of `crates/render`.
 
 ## Core code walkthrough
 
-### `Rg32Uint` solid + curve pick shader with section parity (`crates/render/src/shaders/pick.wgsl:39:122`)
+### `Rg32Uint` solid + curve pick shader with section parity (`crates/render/src/shaders/pick.wgsl:41:124`)
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:39:122"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:41:124"
 ```
 
 `vs_mesh` writes `(inst.entity_slot, 0u)` for solid faces while `vs_stroke` inflates thin curves to at least `4 px` half-width (`max(s.width_px, 4.0)`) so `1.4 px` NURBS curves remain effortless to click. `fs_pick` applies the exact same section-plane `discard` as `mesh.wgsl`, ensuring sliced-away geometry never intercepts clicks!
@@ -51,7 +52,7 @@ No root `Cargo.toml` changes are needed—`crates/render/src/lib.rs` (Step 6) no
 
 ### Step 2 · `crates/render/src/snapshot.rs`
 
-- **What you're building:** Offscreen `Rgba8Unorm` + `Depth32Float` renderer (`render_scene_rgba8`), synchronous staging-buffer mapper (`map_buffer_sync`), and `encode_rgba_png`.
+- **What you're building:** Offscreen `Rgba8Unorm` + `Depth32Float` renderer (`render_scene_rgba8`), `encode_rgba_png`, and the live GPU render + pick integration test writing `target/tutorial-05-pick.png`!
 - **Key invariant:** `padded_bpr = (w * 4).div_ceil(256) * 256` satisfies `wgpu::COPY_BYTES_PER_ROW_ALIGNMENT == 256` for arbitrary viewport widths, stripping row padding during CPU unpack.
 - **Watch out for:** `encode_rgba_png` stays available on `wasm32`, while blocking `poll(wait_indefinitely)` helpers are cleanly gated to `#[cfg(not(target_arch = "wasm32"))]`.
 
@@ -61,9 +62,9 @@ No root `Cargo.toml` changes are needed—`crates/render/src/lib.rs` (Step 6) no
 
 ### Step 3 · `crates/render/src/pick.rs`
 
-- **What you're building:** `PickHit` and `pick_id_at` (`19×19 px` scissored `Rg32Uint` pass) plus a headless visual & GPU pick unit test writing `target/tutorial-05-pick.png`!
+- **What you're building:** `PICK_WGSL`, `PickHit`, `pick_id_at` (`19×19 px` scissored `Rg32Uint` pass), `map_buffer_sync`, and `naga` validation of `pick.wgsl`.
 - **Key invariant:** `copy_texture_to_buffer` sets `origin = (x0, y0, 0)` and `Extent3d = (win_w, win_h, 1)`, transferring `< 5 KB` instead of `33 MB` on a `2K` display.
-- **Watch out for:** If `RenderDevice::open_headless()` finds no adapter on a bare container, the unit test prints `"no GPU adapter; skipped"` so CI stays explicit and green.
+- **Watch out for:** Clear `Rg32Uint` to `wgpu::Color::TRANSPARENT` (`(0, 0)`) so `EntityId::from_pick_slot(0) == None` cleanly rejects background pixels.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/pick.rs"
@@ -79,21 +80,31 @@ No root `Cargo.toml` changes are needed—`crates/render/src/lib.rs` (Step 6) no
 --8<-- "laika_viewer/crates/render/src/canvas.rs"
 ```
 
-### Step 5 · `crates/render/src/diagram.rs`
+### Step 5 · `crates/render/src/visuals.rs`
 
-- **What you're building:** `DiagramCard`, `DiagramVisual` (`14` specialized CAD/GPU diagrams including `NurbsAndBrepPatch` and `McpJsonRpcSchema`), `TechnicalSheet`, and `render_technical_sheet_png`.
-- **Key invariant:** Fixed `1440 × 560` card geometry (`3 × 438 px` columns + `24 px` gutters) guarantees zero text/border overlap across all `12` course architecture sheets.
-- **Watch out for:** Style every background, rule, badge, and accent exclusively from `tokens: &ThemeTokens`.
+- **What you're building:** Geometric vector figure renderer (`draw_visual`) for all `14` `DiagramVisual` technical cards (`NurbsAndBrepPatch`, `ReverseZFrustum`, `CroppedPickWindow`, `McpJsonRpcSchema`, ...).
+- **Key invariant:** Every vector stroke, frame, and formula callout uses `ThemeTokens` colours (`accent_primary`, `selection_gold`, `hover_cyan`, `ink_primary`).
+- **Watch out for:** Draw the subtle `24 px` drafting grid first so vector geometry and labels sit crisply above it.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/visuals.rs"
+```
+
+### Step 6 · `crates/render/src/diagram.rs`
+
+- **What you're building:** `DiagramCard`, `DiagramVisual`, `TechnicalSheet`, and `render_technical_sheet_png` (`1440 × 560` 3-column sheet layout).
+- **Key invariant:** Fixed `3 × 438 px` card columns + `24 px` gutters guarantee zero text/border overlap across all `12` course architecture sheets.
+- **Watch out for:** Return `Error::io` if `FontRef::try_from_slice` receives invalid font bytes rather than panicking.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/diagram.rs"
 ```
 
-### Step 6 · `crates/render/src/lib.rs`
+### Step 7 · `crates/render/src/lib.rs`
 
-- **What you're building:** Final `crates/render/src/lib.rs` exporting all passes, offscreen snapshots, `Rg32Uint` picking, and Wood-style diagram rendering.
+- **What you're building:** Final `crates/render/src/lib.rs` exporting all passes, `ScenePacket`, offscreen snapshots, `Rg32Uint` picking, and Wood-style diagram rendering.
 - **Key invariant:** Native-only synchronous readback functions (`pick_id_at`, `render_scene_rgba8`) carry `#[cfg(not(target_arch = "wasm32"))]` while `SceneGpu`, `DisplayStyle`, and `FrameUniform` build everywhere.
-- **Watch out for:** Replace the interim 4-module `Stage 04` `lib.rs` stub with this complete file.
+- **Watch out for:** Replace the interim 5-module `Stage 04` `lib.rs` stub with this complete file.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
@@ -114,7 +125,7 @@ Open `target/tutorial-05-pick.png` in any image viewer to inspect your newly bui
 
 ## Predict and try
 
-In `pick.rs`'s `offscreen_render_and_cropped_rg32uint_pick_identify_brep_and_write_png` test, predict what `pick_id_at(&rd, &gpu, 640, 360, 320, 180)` returns if you pass `Some([0.0, 0.0, -1.0, -200.0])` (a horizontal section plane below the entire `[-110, +110] mm` box) into `gpu.prepare_frame`:
+In `snapshot.rs`'s `offscreen_render_and_cropped_rg32uint_pick_identify_brep_and_write_png` test, predict what `pick_id_at(&rd, &gpu, 640, 360, 320, 180)` returns if you pass `Some([0.0, 0.0, -1.0, -200.0])` (a horizontal section plane below the entire `[-110, +110] mm` box) into `gpu.prepare_frame`:
 
 ```sh
 cargo xtest -p laika-viewer-render -- offscreen_render_and_cropped --nocapture
@@ -133,4 +144,4 @@ Because `pick.wgsl` evaluates `dot(frame.section_plane.xyz, world_rel) + frame.s
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-render -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-render` (`2/2` passed + `target/tutorial-05-pick.png` verified), `cargo check -p laika-viewer-render --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 05`).
+Verified via `cargo clippy -p laika-viewer-render -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-render` (`3/3` passed + `target/tutorial-05-pick.png` verified), `cargo check -p laika-viewer-render --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 05`).

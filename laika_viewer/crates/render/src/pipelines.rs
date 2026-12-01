@@ -219,3 +219,39 @@ pub(crate) fn build_gizmo_pipeline(
         cache: None,
     })
 }
+
+/// Open a Reverse-Z `wgpu::RenderPass` clearing on the base pass (`Some(clear)`) or loading on overlay.
+pub fn begin_cad_pass<'a>(
+    enc: &'a mut wgpu::CommandEncoder,
+    color_view: &'a wgpu::TextureView,
+    depth_view: &'a wgpu::TextureView,
+    clear: Option<wgpu::Color>,
+) -> wgpu::RenderPass<'a> {
+    let (c_load, d_load) = match clear {
+        Some(c) => (wgpu::LoadOp::Clear(c), wgpu::LoadOp::Clear(0.0)),
+        None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
+    };
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("laika-cad-pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: color_view,
+            resolve_target: None,
+            depth_slice: None,
+            ops: wgpu::Operations {
+                load: c_load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth_view,
+            depth_ops: Some(wgpu::Operations {
+                load: d_load,
+                store: wgpu::StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}

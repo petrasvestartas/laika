@@ -14,7 +14,7 @@ Every external byte buffer passes through `validate_bytes_len` (`<= 128 MiB`) an
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/`:
+Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/` (every file `<= 181` lines):
 
 1. `crates/io/Cargo.toml`
 2. `crates/io/src/lib.rs`
@@ -23,35 +23,34 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/
 5. `crates/io/src/mesh_cloud.rs`
 6. `crates/io/src/archive.rs`
 
-### Compilable checkpoint slice (`Stage 07`)
+### Append-only checkpoint slice (`Stage 07`)
 
-Add `prost`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and re-export `io` in `src/lib.rs`:
+Append `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and append `pub use laika_viewer_io as io;` to `src/lib.rs`:
 
 ```toml
-# In root Cargo.toml:
-# 1) Append "crates/io" to [workspace].members
-# 2) Append to [workspace.dependencies]:
+# Append to [workspace].members in Cargo.toml:
+    "crates/io",
+
+# Append to [workspace.dependencies]:
 laika-viewer-io = { path = "crates/io" }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
-prost = "0.14"
 
-# 3) In [dependencies]:
+# Append to [dependencies]:
 laika-viewer-io.workspace = true
 ```
 
 ```rust
-// Root src/lib.rs at Stage 07:
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+// Append to src/lib.rs:
 pub use laika_viewer_io as io;
 ```
 
 ## Core code walkthrough
 
-### Versioned `.laika` project envelope (`crates/io/src/archive.rs:11:77`)
+### Versioned `.laika` project envelope (`crates/io/src/archive.rs:11:78`)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/archive.rs:11:77"
+--8<-- "laika_viewer/crates/io/src/archive.rs:11:78"
 ```
 
 `save_laika_archive` embeds `encode_session_pb(&mut doc.session)` as hex inside `LaikaArchive`, while `load_laika_archive` checks `format == "laika-viewer-project"` and `version == 1`, decodes and validates the `Session`, and restores each entity's authored name and `LayerId` by matching its persistent `Session` GUID.
@@ -60,7 +59,7 @@ pub use laika_viewer_io as io;
 
 ### Step 1 · `crates/io/Cargo.toml`
 
-- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `mesh`, `doc`, `laika_rs`, `prost`, `serde_json` (`float_roundtrip`), and `serde_yaml_ng`.
+- **What you're building:** `L4` IO crate manifest linking `model`, `geometry`, `render`, `doc`, `laika_rs`, `serde`, `serde_json` (`float_roundtrip`), and `serde_yaml_ng`.
 - **Key invariant:** Zero filesystem `std::fs` calls inside `crates/io`—every encoder/decoder operates on `&[u8]` or `&str` so WebAssembly drag-and-drop and native CLI share `100%` of the code!
 - **Watch out for:** Enable `serde_json`'s `float_roundtrip` feature so `f64` camera targets and millimetre coordinates serialize with exact Grisu/Ryu precision.
 
@@ -110,9 +109,9 @@ pub use laika_viewer_io as io;
 
 ### Step 6 · `crates/io/src/archive.rs`
 
-- **What you're building:** Versioned `.laika` project archive (`save_laika_archive`, `load_laika_archive`) and `StageManifest` YAML parser.
+- **What you're building:** Versioned `.laika` project archive (`save_laika_archive`, `load_laika_archive`), `SceneManifest` (`parse_scene_manifest`), and `StageSlideSummary` (`parse_stage_deck_summary`) YAML parsers.
 - **Key invariant:** Hex-encoding `session_pb` inside UTF-8 JSON keeps `.laika` files human-inspectable in Git diffs while preserving bit-exact `BRep` and rational `NURBS` weights.
-- **Watch out for:** Reject odd-length or non-hex `session_pb_hex` strings cleanly in `from_hex` without `unwrap()`.
+- **Watch out for:** Reject odd-length or non-hex `session_pb_hex` strings cleanly in `decode_hex` without `unwrap()`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/archive.rs"

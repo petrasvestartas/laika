@@ -70,6 +70,7 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
         if let Some(saved) = archive.records.iter().find(|s| s.guid == rec.guid) {
             rec.name.clone_from(&saved.name);
             rec.layer = saved.layer;
+            rec.visible = saved.visible;
         }
     }
     doc.bump_revision();
@@ -133,7 +134,7 @@ fn decode_hex(hex: &str) -> Result<Vec<u8>> {
     validate_bytes_len(trimmed.len() / 2, "decoded hex")?;
     let mut out = Vec::with_capacity(trimmed.len() / 2);
     let bytes = trimmed.as_bytes();
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let s = core::str::from_utf8(pair).map_err(|_| Error::io("non-ASCII hex byte"))?;
         let val = u8::from_str_radix(s, 16).map_err(|_| Error::io("invalid hex digit"))?;
         out.push(val);

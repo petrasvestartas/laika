@@ -2,23 +2,25 @@
 
 ## Goal
 
-Create the `L1` `laika-viewer-mesh` crate (`octahedral`, `layout`, `rebase`, `curves`, `surfaces`, and `extract`) packing `Pod` GPU records, encoding unit normals into `32` bits, rebasing `f64` world translations around the camera, and extracting `laika_rs` `BRep` solids and rational `NurbsSurface`/`NurbsCurve` geometry with exact analytic normals and `oct16×2` silhouette edge facing.
+Create the `L1` `laika-viewer-mesh` crate (`octahedral`, `layout`, `rebase`, `curves`, `brep_ext`, `nurbs_ext`, `mesh_ext`, and `extract`) packing `Pod` GPU records, encoding unit normals into `32` bits, rebasing `f64` world translations around the camera, and extracting `laika_rs` `BRep` solids, rational `NurbsSurface`/`NurbsCurve` patches, and `Mesh` creases with exact analytic normals and `oct16×2` silhouette edge facing.
 
 ![Trimmed BRep block-with-hole, analytic BRep torus, and rational NURBS spiral rail extracted with oct32 normals and oct16x2 edge facing](../screenshots/tutorials/t03.png)
 
+> **Preview note:** The render above previews this crate's trimmed BRep and NURBS tessellation inside the finished viewer; you generate your first headless GPU PNG in [Tutorial 5](tutorial-five-picking.md) and open the live interactive 3D window in [Tutorial 9](tutorial-nine-ui.md).
+
 ## How it works
 
-Calling a naive welded polygonizer on CAD solids blurs `90°` box corners into `45°` Gouraud pillows, draws ugly vertical periodic seam lines down cylinders, and misses trimmed holes. Instead, `laika-viewer-mesh` calls `laika_rs`'s native evaluators directly:
+Calling a naive welded polygonizer on CAD solids blurs `90°` box corners into `45°` Gouraud pillows, draws ugly vertical periodic seam lines down cylinders, and misses trimmed holes. Instead, `laika-viewer-mesh` splits extraction across dedicated kernel modules:
 
-- **`BRep` (`surfaces.rs`):** Tessellates each topological face independently via `brep.face_meshes_q_bounded((5.0, 0.001), 250_000)`, evaluates exact analytic surface normals via `brep.normal_at(fi, u, v)` (zero normal bleeding across sharp edges!), walks `brep.m_edges` -> `brep.m_curves_3d`, suppresses smooth periodic seam edges (`srf.is_closed`), and packs each chord's two adjacent outward face normals `(n0, n1)` into `StrokeSegment.facing_oct` (`oct16×2`) for hidden-line culling.
-- **`NurbsSurface` (`surfaces.rs`):** Builds a knot-span-preserving UV parameter schedule from `srf.get_span_vector(dir)` and `srf.iso_curve` turning angles, evaluates exact `srf.point_at(u, v)` and `srf.normal_at(u, v)`, and emits crisp outer UV boundary curves only on non-periodic sides (`!srf.is_closed(dir)`).
-- **`NurbsCurve` & `Element` (`curves.rs`, `extract.rs`):** Samples rational `NurbsCurve`s per knot span (`~3.5°` per chord, `1` chord/span for degree-`1` polylines), computes Newell outward normals on `ElementFeature` timber joint pockets, and inherits CAD `Layer` colours whenever an object carries `laika_rs`'s default `Color::lightgrey()`.
+- **`BRep` (`brep_ext.rs`):** Tessellates each topological face independently via `brep.face_meshes_q_bounded((5.0, 0.001), 250_000)`, evaluates exact analytic surface normals via `brep.normal_at(fi, u, v)` (zero normal bleeding across sharp edges!), walks `brep.m_edges` -> `brep.m_curves_3d`, suppresses smooth periodic seam edges (`srf.is_closed`), and packs each chord's two adjacent outward face normals `(n0, n1)` into `StrokeSegment.facing_oct` (`oct16×2`) for hidden-line culling.
+- **`NurbsSurface` & `NurbsCurve` (`nurbs_ext.rs`):** Builds a knot-span-preserving UV parameter schedule from `srf.get_span_vector(dir)` and `srf.iso_curve` turning angles, evaluates exact `srf.point_at(u, v)` and `srf.normal_at(u, v)`, emits outer UV borders only on non-periodic sides (`!srf.is_closed(dir)`), and samples rational `NurbsCurve`s per knot span (`~3.5°` per chord).
+- **`Mesh`, `Element` & Curves (`mesh_ext.rs`, `curves.rs`, `extract.rs`):** Extracts `25°` (`CREASE_COS = 0.906`) dihedral creases on polygonal `laika_rs::Mesh` objects, computes Newell outward normals on `ElementFeature` timber joint pockets, and inherits CAD `Layer` colours whenever an object carries `laika_rs`'s default `Color::lightgrey()`.
 
 ![Cigolle oct32 octahedral normal codec, f64 camera-anchor rebasing, and native laika_rs NURBS/BRep evaluators](../screenshots/tutorials/explain-03-mesh.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md). Owns **8 files** in `crates/mesh/`:
+Requires [Tutorial 1](tutorial-one-model.md). Owns **10 files** in `crates/mesh/` (every file `<= 268` lines):
 
 1. `crates/mesh/Cargo.toml`
 2. `crates/mesh/src/lib.rs`
@@ -26,29 +28,29 @@ Requires [Tutorial 1](tutorial-one-model.md). Owns **8 files** in `crates/mesh/`
 4. `crates/mesh/src/layout.rs`
 5. `crates/mesh/src/rebase.rs`
 6. `crates/mesh/src/curves.rs`
-7. `crates/mesh/src/surfaces.rs`
-8. `crates/mesh/src/extract.rs`
+7. `crates/mesh/src/brep_ext.rs`
+8. `crates/mesh/src/nurbs_ext.rs`
+9. `crates/mesh/src/mesh_ext.rs`
+10. `crates/mesh/src/extract.rs`
 
-### Compilable checkpoint slice (`Stage 03`)
+### Append-only checkpoint slice (`Stage 03`)
 
-Add `bytemuck` and `laika-viewer-mesh` to root `Cargo.toml` and re-export `mesh` in `src/lib.rs`:
+Append `bytemuck` and `laika-viewer-mesh` to root `Cargo.toml` and append `pub use laika_viewer_mesh as mesh;` to `src/lib.rs`:
 
 ```toml
-# In root Cargo.toml:
-# 1) Append "crates/mesh" to [workspace].members
-# 2) Append to [workspace.dependencies]:
+# Append to [workspace].members in Cargo.toml:
+    "crates/mesh",
+
+# Append to [workspace.dependencies]:
 laika-viewer-mesh = { path = "crates/mesh" }
 bytemuck = { version = "1.20", features = ["derive"] }
 
-# 3) Append to [dependencies]:
+# Append to [dependencies]:
 laika-viewer-mesh.workspace = true
 ```
 
 ```rust
-// Root src/lib.rs at Stage 03:
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
-pub use laika_viewer_model as model;
-pub use laika_viewer_geometry as geometry;
+// Append to src/lib.rs:
 pub use laika_viewer_mesh as mesh;
 ```
 
@@ -62,10 +64,10 @@ pub use laika_viewer_mesh as mesh;
 
 Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` across the diagonals maps the unit sphere onto `[-1, 1]^2`: `oct32_encode` quantizes vertex normals to two `i16` snorms (`< 0.014°` max error), while `pack_facing_oct16(n0, n1)` packs *two* adjacent face normals into a single `u32` (`4 × i8`) on every solid `StrokeSegment`.
 
-### Per-face bounded `BRep` tessellation and analytic `normal_at` (`crates/mesh/src/surfaces.rs:20:98`)
+### Per-face bounded `BRep` tessellation and analytic `normal_at` (`crates/mesh/src/brep_ext.rs:18:95`)
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/surfaces.rs:20:98"
+--8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:18:95"
 ```
 
 `face_meshes_q_bounded` tessellates trimmed BRep faces (such as `BRep::create_block_with_hole`) within a `250,000`-vertex safety budget and attaches `(u, v)` surface parameters to each vertex; `push_brep` evaluates `brep.normal_at(fi, u, v)` per face and aligns orientation against the face's geometric triangle normal so curved cylinders, spheres, and tori shade smoothly right up to razor-sharp `90°` trims.
@@ -86,7 +88,7 @@ Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` acros
 
 - **What you're building:** Public exports for `DisplayBatch`, `ExtractLimits`, `extract_geometry`, `Pod` layouts, `oct32`/`oct16` codecs, and `AnchorRebase`.
 - **Key invariant:** Exporting `NO_FACING` (`0x8080_8080`) and `NO_NORMAL` (`0x8000_8000`) gives shaders unambiguous sentinel bit-patterns for free curves and unlit points.
-- **Watch out for:** Keep `curves` and `surfaces` modular while exposing a single unified `extract_geometry` entry point.
+- **Watch out for:** Keep `brep_ext`, `nurbs_ext`, `mesh_ext`, and `curves` focused under `250` lines each behind the single `extract_geometry` entry point.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/lib.rs"
@@ -116,7 +118,7 @@ Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` acros
 
 - **What you're building:** `split_world_xform` and `AnchorRebase` (`50,000 mm` re-anchoring threshold).
 - **Key invariant:** Subtracting `anchor_mm` from `world_translations_mm` in `f64` before casting to `f32` preserves sub-micrometre relative accuracy even at `10 km` UTM/survey coordinates.
-- **Watch out for:** `laika_rs::Xform` stores its `4×4` matrix column-major (`m[12..15]` is the world translation `[tx, ty, tz]`); zero those slots in the `f32` `InstanceRow.model` matrix so translation isn't applied twice!
+- **Watch out for:** `laika_rs::Xform` stores its `4×4` matrix column-major (`m[12..15]` is `[tx, ty, tz]`); zero those slots in the `f32` `InstanceRow.model` matrix so translation isn't applied twice!
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/rebase.rs"
@@ -124,27 +126,47 @@ Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` acros
 
 ### Step 6 · `crates/mesh/src/curves.rs`
 
-- **What you're building:** Extraction of `Point`, `Line`, `Polyline`, rational `NurbsCurve`, `PointCloud`, `Plane`, `OBB`, stroke colour inheritance, and `ElementFeature` Newell polygon facing.
-- **Key invariant:** `sample_nurbs_curve` steps along `curve.get_span_vector()` and dehomogenizes `4D` rational control vertices `(x/w, y/w, z/w)` when estimating curvature turning angles.
-- **Watch out for:** `Arrowhead::{START, END, BOTH}` emits `head_kind = 1` on the terminal segment (and reversed start segment for `START`/`BOTH`) so `ribbon.wgsl` draws crisp `11 px` vector arrows.
+- **What you're building:** Extraction of `Point`, `Line`, `Polyline`, rational `NurbsCurve`, `PointCloud`, stroke colour inheritance, and `ElementFeature` Newell polygon facing.
+- **Key invariant:** `Arrowhead::{START, END, BOTH}` emits `head_kind = 1` on the terminal segment (and reversed start segment for `START`/`BOTH`) so `ribbon.wgsl` draws crisp `11 px` vector arrows.
+- **Watch out for:** `feature_outline_facing` packs the Newell loop normal `(u, u)` into `oct16×2` so timber joinery pockets on the back face of a beam cull cleanly in opaque views.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/curves.rs"
 ```
 
-### Step 7 · `crates/mesh/src/surfaces.rs`
+### Step 7 · `crates/mesh/src/brep_ext.rs`
 
-- **What you're building:** Native `laika_rs::BRep` (`push_brep`) and `laika_rs::NurbsSurface` (`push_nurbs_surface`) evaluators.
-- **Key invariant:** `push_brep` suppresses internal tangent seams (`dot(na, nb) > 0.978`) and periodic self-seams (`adj[0] == adj[1]` on closed surfaces) while packing `(na, nb)` into `facing_oct` on true sharp/silhouette edges.
-- **Watch out for:** `push_nurbs_surface` checks `srf.is_closed(border / 2)` so closed revolved shells only emit top/bottom rim curves without an artificial vertical seam stripe.
+- **What you're building:** Native `laika_rs::BRep` face & topological edge extractor (`push_brep`).
+- **Key invariant:** Suppresses internal tangent seams (`dot(na, nb) > 0.978`) and periodic self-seams (`adj[0] == adj[1]` on `srf.is_closed`) while packing `(na, nb)` into `facing_oct` on true sharp/silhouette edges.
+- **Watch out for:** Nearest-sample face-normal lookup (`nearest_face_normal`) handles curved BRep trim loops such as cylindrical through-holes accurately.
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/surfaces.rs"
+--8<-- "laika_viewer/crates/mesh/src/brep_ext.rs"
 ```
 
-### Step 8 · `crates/mesh/src/extract.rs`
+### Step 8 · `crates/mesh/src/nurbs_ext.rs`
 
-- **What you're building:** Top-level `extract_geometry` dispatcher, `laika_rs::Mesh` `25°` (`CREASE_COS`) dihedral crease extractor, `Element` joinery combiner, and `Color::lightgrey()` layer inheritance.
+- **What you're building:** Knot-span adaptive `laika_rs::NurbsSurface` (`push_nurbs_surface`) and rational `NurbsCurve` (`sample_nurbs_curve`) evaluators.
+- **Key invariant:** `span_parameters` walks `srf.get_span_vector(dir)` and probes `srf.iso_curve` curvature so C0 creases on multi-knot spans stay crisp while smooth bicubic patches sample evenly.
+- **Watch out for:** Dehomogenize `4D` rational CVs (`cv / w`) when estimating chord turning angles on rational circular/elliptical NURBS arcs!
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/nurbs_ext.rs"
+```
+
+### Step 9 · `crates/mesh/src/mesh_ext.rs`
+
+- **What you're building:** Polygonal `laika_rs::Mesh` triangle fan tessellator and `25°` (`CREASE_COS = 0.906`) dihedral crease edge extractor (`push_mesh`).
+- **Key invariant:** Coplanar internal triangulation diagonals (`dot(n0, n1) >= 0.906`) are suppressed automatically while boundary edges (`1` adjacent face) and sharp creases (`> 25°`) emit `oct16×2`-tagged `StrokeSegment`s.
+- **Watch out for:** Canonicalize undirected edge keys `(va.min(vb), va.max(vb))` so shared mesh edges pair their two face normals cleanly.
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/mesh_ext.rs"
+```
+
+### Step 10 · `crates/mesh/src/extract.rs`
+
+- **What you're building:** Top-level `extract_geometry` dispatcher, `Plane`/`OBB`/`Element` joinery combiners, `Color::lightgrey()` layer inheritance, and kernel unit tests.
 - **Key invariant:** `resolve_surface_color` treats `authored.name == "lightgrey"` (`laika_rs`'s default `BRep`/`Mesh` tint) as "inherit CAD `Layer` colour", so solids on `Timber` and `Steel` layers render in their true layer materials.
 - **Watch out for:** Enforce `limits.max_triangles` and `limits.max_segments` before extending buffers so hostile meshes return `Err(OutOfBounds)` cleanly.
 
@@ -172,7 +194,7 @@ Predict how many strokes `extract_geometry` emits for `BRep::create_cylinder(100
 cargo xtest -p laika-viewer-mesh -- brep_cylinder_and_nurbs_wave_surface --nocapture
 ```
 
-Because the cylindrical wall is a single periodic NURBS surface (`srf.is_closed(0) == true`) meeting itself along `adj[0].index == adj[1].index`, `surfaces.rs` suppresses the vertical seam edge completely—every emitted stroke has `|p0.z - p1.z| < 1e-3` (`2` clean circular cap rings, `0` vertical seam artifacts)!
+Because the cylindrical wall is a single periodic NURBS surface (`srf.is_closed(0) == true`) meeting itself along `adj[0].index == adj[1].index`, `brep_ext.rs` suppresses the vertical seam edge completely—every emitted stroke has `|p0.z - p1.z| < 1e-3` (`2` clean circular cap rings, `0` vertical seam artifacts)!
 
 ## Question and answer
 

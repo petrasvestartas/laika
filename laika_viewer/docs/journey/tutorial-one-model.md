@@ -6,6 +6,8 @@ Create the `L0` `laika-viewer-model` foundation crate (`error`, `units`, `id`, a
 
 ![SI/millimetre calibrated BRep triad — timber box, perforated steel block-with-hole, and exact NURBS sphere on the Z-up floor grid](../screenshots/tutorials/t01.png)
 
+> **Preview note:** The render above previews this stage's SI/millimetre primitives inside the finished viewer; you generate your first headless GPU PNG in [Tutorial 5](tutorial-five-picking.md) and open the live interactive 3D window in [Tutorial 9](tutorial-nine-ui.md).
+
 ## How it works
 
 Every crate in `laika_viewer` sits on a strict acyclic Craft ladder (`L0` through `L6` plus `apps`). `L0` (`crates/model`) has zero dependencies on `laika_rs`, `wgpu`, `egui`, `eframe`, `winit`, or `rfd`: it defines recoverable `Result<T>` errors, converts SI `Metres` (`1 m = 1,000 mm`, `1 m^3 = 10^9 mm^3`) at CAD boundaries while rejecting `NaN`/`Inf` and survey coordinates beyond `10^10 mm` (`10,000 km`), validates dotted lowercase `CommandId` strings, and centralizes every colour, stroke width, radius, and spacing token in `ThemeTokens`.
@@ -14,7 +16,7 @@ Every crate in `laika_viewer` sits on a strict acyclic Craft ladder (`L0` throug
 
 ## Prerequisites and owned files
 
-None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files**:
+None — this first stage bootstraps an empty `laika_viewer/` workspace and owns **7 files** (every file `<= 115` lines):
 
 1. `.cargo/config.toml`
 2. `crates/model/Cargo.toml`
@@ -26,12 +28,23 @@ None — this first stage bootstraps an empty `laika_viewer/` workspace and owns
 
 ### Empty-folder workspace bootstrap (`Stage 01`)
 
-Create a new `laika_viewer/` folder next to your `laika_rs` checkout (`mkdir -p laika_viewer/src`) and write this complete `Stage 01` root `Cargo.toml` and `src/lib.rs` so Cargo compiles `crates/model` standalone before higher crates exist ([Tutorial 12](tutorial-twelve-web.md) completes the full `12`-member WebAssembly root):
+Starting from an empty parent folder (`laika-course/`), clone `laika_rs` as a sibling directory (used starting in [Tutorial 2](tutorial-two-geometry.md)) and create `laika_viewer/src`:
+
+```sh
+mkdir -p laika-course && cd laika-course
+git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
+mkdir -p laika_viewer/src && cd laika_viewer
+```
+
+Write this initial `Stage 01` root `Cargo.toml` and `src/lib.rs` inside `laika_viewer/`. Across Tutorials `2` through `12`, you will **only ever append** new workspace members, dependencies, and `pub use` lines—never deleting earlier stages:
 
 ```toml
 [workspace]
 resolver = "3"
-members = [".", "crates/model"]
+members = [
+    ".",
+    "crates/model",
+]
 default-members = ["."]
 
 [workspace.package]
@@ -72,6 +85,13 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 getrandom.workspace = true
 laika-viewer-model.workspace = true
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
 ```
 
 ```rust

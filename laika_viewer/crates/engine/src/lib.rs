@@ -2,12 +2,21 @@
 //! shared identically by the `egui` UI, CLI, scripts, and MCP server (`AGENTS.md`: zero
 //! dialogs in programmatic calls).
 //!
-//! Layer boundary (`AGENTS.md`): zero dependencies on `egui`, `eframe`, `winit`, or `rfd`.
+//! ```rust
+//! use laika_viewer_doc::Document;
+//! use laika_viewer_engine::{COMMANDS, run_command_line};
+//! let mut doc = Document::new();
+//! let out = run_command_line(&mut doc, "solid.box 100 200 300")?;
+//! assert_eq!(COMMANDS.len(), 45);
+//! assert_eq!(out.created.len(), 1);
+//! # Ok::<(), laika_viewer_model::Error>(())
+//! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod commands_edit;
 pub mod commands_nurbs;
+pub mod commands_scene;
 pub mod commands_solids;
 pub mod commands_view;
 pub mod parse;

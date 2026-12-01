@@ -3,6 +3,14 @@
 //!
 //! Layer boundary (`AGENTS.md`): zero dependencies on `laika_rs`, `wgpu`, `egui`,
 //! `eframe`, `winit`, or `rfd`.
+//!
+//! ```rust
+//! use laika_viewer_model::{CommandId, Metres, VolumeM3};
+//! assert_eq!(Metres(2.5).to_mm().0, 2_500.0);
+//! assert!((VolumeM3::from_mm3(1_000_000_000.0)?.0 - 1.0).abs() < 1.0e-12);
+//! assert!(CommandId::parse("solid.block_with_hole").is_ok());
+//! # Ok::<(), laika_viewer_model::Error>(())
+//! ```
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

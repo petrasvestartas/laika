@@ -14,7 +14,6 @@ laika-viewer-geometry.workspace = true
 laika-viewer-mesh.workspace = true
 laika-viewer-render.workspace = true
 laika-viewer-doc.workspace = true
-laika-viewer-io.workspace = true
 laika-viewer-engine.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true

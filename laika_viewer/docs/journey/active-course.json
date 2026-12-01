@@ -29,7 +29,7 @@
     },
     {
       "id": "render",
-      "title": "WGPU 29 Reverse-Z studio passes, Arctic mode and hidden-line ribbons",
+      "title": "WGPU 29 Reverse-Z passes, Rhino3D CPlane grid and GTAO Arctic shadows",
       "page": "journey/tutorial-four-render.md",
       "prerequisites": ["geometry", "mesh"],
       "chapters": [],
@@ -69,7 +69,7 @@
     },
     {
       "id": "ui",
-      "title": "Data-driven egui workbench and Reverse-Z offscreen viewport",
+      "title": "Data-driven egui workbench and live desktop 3D window",
       "page": "journey/tutorial-nine-ui.md",
       "prerequisites": ["picking", "commands"],
       "chapters": [],
@@ -85,7 +85,7 @@
     },
     {
       "id": "cli",
-      "title": "Native desktop app, headless CLI and stage compiler verifier",
+      "title": "Headless CLI, diagram generator and 12-stage compiler verifier",
       "page": "journey/tutorial-eleven-cli.md",
       "prerequisites": ["ui", "mcp"],
       "chapters": [],
@@ -93,7 +93,7 @@
     },
     {
       "id": "web",
-      "title": "Zero-JS WebAssembly viewer, Trunk bundle and Chrome WebGPU",
+      "title": "Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU",
       "page": "journey/tutorial-twelve-web.md",
       "prerequisites": ["cli"],
       "chapters": [],

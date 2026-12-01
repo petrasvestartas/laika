@@ -2,19 +2,19 @@
 
 ## Goal
 
-Create the `L3` `laika-viewer-doc` crate (`layer`, `selection`, `display`, `document`, and `sync`) uniting `laika_rs::Session` geometry, hierarchical `Layer` visibility/locking, `SelectionState`, `DisplaySettings`, `ScenePacket` synchronization, and a bounded `64`-step lossless `UndoStack`.
+Create the `L3` `laika-viewer-doc` crate (`layer`, `selection`, `display`, `document`, `undo`, and `sync`) uniting `laika_rs::Session` geometry, hierarchical `Layer` visibility/locking, `SelectionState`, `DisplaySettings`, a bounded `64`-step lossless `UndoStack`, and `ScenePacket` synchronization.
 
 ![Horizontal Z = 595 mm section plane slicing the multi-layer showcase pavilion and tinting interior cut faces](../screenshots/tutorials/t06.png)
 
 ## How it works
 
-`Document` is the single source of truth shared across the desktop window, WebAssembly canvas, CLI, and MCP server. Each added or imported `laika_rs` object (`BRep`, `NurbsSurface`, `NurbsCurve`, `Element`, `Mesh`, `PointCloud`) receives a monotonic 1-based `EntityId` paired with its `Session` GUID and `LayerId`. Before any mutating command runs, `snapshot_for_undo()` serializes `Session::pb_dumps()` plus the `records` and `layers` tables into a bounded `64`-entry ring buffer, guaranteeing that `undo()` and `redo()` restore exact rational NURBS weights, trimmed BRep topology, `ElementFeature` outlines, and `Xform` placements without drift.
+`Document` is the single source of truth shared across the desktop window, WebAssembly canvas, CLI, and MCP server. Each added or imported `laika_rs` object (`BRep`, `NurbsSurface`, `NurbsCurve`, `Element`, `Mesh`, `PointCloud`) receives a monotonic 1-based `EntityId` paired with its `Session` GUID and `LayerId`. Before any mutating command runs, `undo.rs`'s `snapshot_for_undo()` serializes `Session::pb_dumps()` plus the `records` and `layers` tables into a bounded `64`-entry ring buffer, guaranteeing that `undo()` and `redo()` restore exact rational NURBS weights, trimmed BRep topology, `ElementFeature` outlines, and `Xform` placements without drift.
 
 ![Session-backed EntityId index, 64-step protobuf undo/redo ring, and ScenePacket extraction](../screenshots/tutorials/explain-06-document.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **7 files** in `crates/doc/`:
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **8 files** in `crates/doc/` (every file `<= 280` lines):
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`
@@ -22,34 +22,35 @@ Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mes
 4. `crates/doc/src/selection.rs`
 5. `crates/doc/src/display.rs`
 6. `crates/doc/src/document.rs`
-7. `crates/doc/src/sync.rs`
+7. `crates/doc/src/undo.rs`
+8. `crates/doc/src/sync.rs`
 
-### Compilable checkpoint slice (`Stage 06`)
+### Append-only checkpoint slice (`Stage 06`)
 
-Add `laika-viewer-doc` to root `Cargo.toml` and re-export `doc` in `src/lib.rs`:
+Append `laika-viewer-doc` to root `Cargo.toml` and append `pub use laika_viewer_doc as doc;` to `src/lib.rs` (keeping all `L0..L1` entries intact):
 
 ```toml
-# In root Cargo.toml:
-# 1) Append "crates/doc" to [workspace].members
-# 2) Append to [workspace.dependencies]:
+# Append to [workspace].members in Cargo.toml:
+    "crates/doc",
+
+# Append to [workspace.dependencies]:
 laika-viewer-doc = { path = "crates/doc" }
 
-# 3) In [dependencies], laika-viewer-doc transitively pulls L0..L1:
+# Append to [dependencies]:
 laika-viewer-doc.workspace = true
 ```
 
 ```rust
-// Root src/lib.rs at Stage 06:
-#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+// Append to src/lib.rs:
 pub use laika_viewer_doc as doc;
 ```
 
 ## Core code walkthrough
 
-### Bounded 64-step protobuf `UndoStack` (`crates/doc/src/document.rs:88:148`)
+### Bounded 64-step protobuf `UndoStack` (`crates/doc/src/undo.rs:23:85`)
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/document.rs:88:148"
+--8<-- "laika_viewer/crates/doc/src/undo.rs:23:85"
 ```
 
 `snapshot_for_undo` caps `undo_stack` at `MAX_UNDO_STEPS = 64` (`AGENTS.md` bounded-memory rule) and clears `redo_stack` on new edits; `restore_entry` decodes `Session::pb_loads`, prunes any `SelectionState` IDs that no longer exist in the restored snapshot, and bumps `self.revision` so `SceneGpu` re-uploads automatically on the next frame.
@@ -69,7 +70,7 @@ pub use laika_viewer_doc as doc;
 ### Step 2 · `crates/doc/src/lib.rs`
 
 - **What you're building:** Crate root exporting `Document`, `EntityRecord`, `Layer`, `SelectionMode`, `SelectionState`, `DisplaySettings`, and `MAX_UNDO_STEPS`.
-- **Key invariant:** Separating `document` (state & undo mutations) from `sync` (`ScenePacket` & `AABB` assembly) keeps both modules concise and independent.
+- **Key invariant:** Splitting `document` (entity/layer mutations), `undo` (`pb_dumps` snapshots & `load_session`), and `sync` (`ScenePacket` & `AABB` assembly) keeps every module under `275` lines.
 - **Watch out for:** Re-export `SelectionMode` so `L5` engine commands and `L6` UI toolbars share the exact same `Object | Edge | Face` enum.
 
 ```rust
@@ -108,15 +109,25 @@ pub use laika_viewer_doc as doc;
 
 ### Step 6 · `crates/doc/src/document.rs`
 
-- **What you're building:** Authoritative `Document` struct with `add_brep`, `add_nurbs_surface`, `add_nurbs_curve`, `add_element`, `transform_entities`, `delete_entities`, layer-hierarchy queries, and `64`-step protobuf `undo`/`redo`.
+- **What you're building:** Authoritative `Document` struct with `add_brep`, `add_nurbs_surface`, `add_nurbs_curve`, `add_element`, `transform_entities`, `delete_entities`, and bounded layer-hierarchy queries.
 - **Key invariant:** `transform_entities` pre-multiplies `delta * &current` so world-space Gumball translations and pivot-conjugated rotations move already-transformed objects along true world/CPlane axes.
-- **Watch out for:** Both `is_layer_visible` and `is_layer_locked` cap parent traversal at `depth < 32` so cyclic `.laika` layer graphs can never loop infinitely.
+- **Watch out for:** `any_layer_ancestor` caps parent traversal at `32` hops so cyclic `.laika` layer graphs can never loop infinitely.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/document.rs"
 ```
 
-### Step 7 · `crates/doc/src/sync.rs`
+### Step 7 · `crates/doc/src/undo.rs`
+
+- **What you're building:** `MAX_UNDO_STEPS`, `UndoEntry`, `snapshot_for_undo`, `undo`, `redo`, `load_session`, and lossless BRep undo/redo unit test.
+- **Key invariant:** `load_session` re-indexes imported `laika_rs::Session` objects in `session.order()`, preserving authored names while replacing generic `"my_*"` placeholders with `"<Kind>_<id>"`.
+- **Watch out for:** Always prune deleted `EntityId`s from `self.selection.selected` inside `restore_entry`.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs"
+```
+
+### Step 8 · `crates/doc/src/sync.rs`
 
 - **What you're building:** `Document::build_scene_packet` and `selection_or_scene_bounds` plus a headless multi-layer section-plane snapshot test (`target/tutorial-06-section.png`).
 - **Key invariant:** Hidden layers set `FLAG_HIDDEN` on `InstanceRow.flags` and skip `scene_bounds` / `OSnap` aggregation so `view.fit` frames only visible geometry.
@@ -147,11 +158,11 @@ Predict what `doc.transform_entities(&[id], &Xform::translation(100.0, 0.0, 0.0)
 cargo xtest -p laika-viewer-doc -- undo_and_redo --nocapture
 ```
 
-Because `is_layer_locked` walks up `layer.parent` (`depth < 32`), locking a parent layer locks every child layer beneath it—`transform_entities` returns `0` moved objects and leaves `doc.revision` untouched. Try setting `doc.display.section_plane = Some([1.0, 0.0, 0.0, 0.0])` (vertical `X >= 0` cut!) in `sync.rs` and re-running `cargo xtest -p laika-viewer-doc` to see a vertical architectural cross-section in `target/tutorial-06-section.png`!
+Because `is_layer_locked` walks up `layer.parent` (`32`-hop cap), locking a parent layer locks every child layer beneath it—`transform_entities` returns `0` moved objects and leaves `doc.revision` untouched. Try setting `doc.display.section_plane = Some([1.0, 0.0, 0.0, 0.0])` (vertical `X >= 0` cut!) in `sync.rs` and re-running `cargo xtest -p laika-viewer-doc` to see a vertical architectural cross-section in `target/tutorial-06-section.png`!
 
 ## Question and answer
 
-**Why does `is_layer_visible` cap parent traversal at `depth < 32` instead of looping `while let Some(parent) = layer.parent` unconditionally?**
+**Why does `any_layer_ancestor` cap parent traversal at `32` hops instead of looping `while let Some(parent) = layer.parent` unconditionally?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
     **How to work it out:** Consider loading a hand-edited or corrupted `.laika` JSON file where `LayerId(1)` sets `parent: Some(LayerId(2))` and `LayerId(2)` sets `parent: Some(LayerId(1))`.

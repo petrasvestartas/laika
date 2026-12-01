@@ -34,11 +34,18 @@ impl DisplayStyle {
     }
 
     pub const fn draws_edges(self) -> bool {
-        matches!(self, Self::ShadedEdges | Self::Wireframe | Self::XRay)
+        matches!(
+            self,
+            Self::ShadedEdges | Self::Wireframe | Self::Arctic | Self::XRay
+        )
     }
 }
 
-/// 144-byte per-frame uniform buffer (`16 B` aligned on every field for WebGPU WGSL).
+/// Number of `6`-vertex instanced line quads in the finite Rhino3D `CPlane` grid (`±30` cells + 3 axes).
+pub const GRID_HALF_CELLS: u32 = 30;
+pub const GRID_INSTANCE_COUNT: u32 = GRID_HALF_CELLS * 4 + 3;
+
+/// 176-byte per-frame uniform buffer (`16 B` aligned on every field for WebGPU WGSL).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct FrameUniform {
@@ -48,9 +55,11 @@ pub struct FrameUniform {
     pub viewport_px: [f32; 4],   // 16 B: [width_px, height_px, grid_step_mm, major_every]
     pub section_plane: [f32; 4], // 16 B: [nx, ny, nz, d_anchored]
     pub cplane_origin: [f32; 4], // 16 B: [ox_rel, oy_rel, oz_rel, section_enabled]
+    pub cplane_x: [f32; 4],      // 16 B: [xx, xy, xz, grid_half_cells]
+    pub cplane_y: [f32; 4],      // 16 B: [yx, yy, yz, z_axis_len_mm]
 }
 
-const _: () = assert!(core::mem::size_of::<FrameUniform>() == 144);
+const _: () = assert!(core::mem::size_of::<FrameUniform>() == 176);
 
 impl FrameUniform {
     pub fn from_camera(
@@ -74,12 +83,9 @@ impl FrameUniform {
         ];
         // Architectural studio key light from azimuth 38 deg, altitude 52 deg (normalized).
         let light_dir = [0.485_1, -0.379_0, 0.788_0, opacity.clamp(0.05, 1.0)];
-        let viewport_px = [
-            vw as f32,
-            vh as f32,
-            cplane.grid_step_mm.max(1.0) as f32,
-            cplane.major_every.max(1) as f32,
-        ];
+        let step_mm = cplane.grid_step_mm.max(1.0) as f32;
+        let major_n = cplane.major_every.max(1) as f32;
+        let viewport_px = [vw as f32, vh as f32, step_mm, major_n];
         let (section_plane, sec_on) = match section_world {
             Some([nx, ny, nz, d_world]) => {
                 // Convert `n . x_world + d_world >= 0` to anchored `n . x_rel + d_rel >= 0`:
@@ -94,6 +100,18 @@ impl FrameUniform {
             (cplane.origin_mm[2] - anchor_mm[2]) as f32,
             sec_on,
         ];
+        let cplane_x = [
+            cplane.x_axis[0] as f32,
+            cplane.x_axis[1] as f32,
+            cplane.x_axis[2] as f32,
+            GRID_HALF_CELLS as f32,
+        ];
+        let cplane_y = [
+            cplane.y_axis[0] as f32,
+            cplane.y_axis[1] as f32,
+            cplane.y_axis[2] as f32,
+            step_mm * major_n,
+        ];
         Self {
             view_proj,
             eye_rel,
@@ -101,6 +119,8 @@ impl FrameUniform {
             viewport_px,
             section_plane,
             cplane_origin,
+            cplane_x,
+            cplane_y,
         }
     }
 }

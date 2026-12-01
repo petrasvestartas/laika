@@ -40,20 +40,36 @@ impl Document {
                 .cloned()
                 .unwrap_or_else(Xform::identity);
             let (model, world_trans) = split_world_xform(&xform);
-            let layer_rgba = layer_colors
-                .get(&rec.layer)
-                .copied()
-                .unwrap_or(default_tint);
+            let node_rgba = self
+                .session
+                .get_node(&rec.guid)
+                .and_then(|n| n.borrow().color.clone())
+                .map(|c| {
+                    [
+                        c.r.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.g.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.b.clamp(0.0, 1.0).powf(1.0 / 2.2),
+                        c.a.clamp(0.0, 1.0),
+                    ]
+                });
+            let layer_rgba = node_rgba.unwrap_or_else(|| {
+                layer_colors
+                    .get(&rec.layer)
+                    .copied()
+                    .unwrap_or(default_tint)
+            });
+            // an object past the extraction limits is drawn empty, its instance row kept, so the rest of the scene still draws
             let batch = extract_geometry(
                 geo,
                 row_idx as u32,
                 layer_rgba,
                 edge_rgba,
                 ExtractLimits::default(),
-            )?;
+            )
+            .unwrap_or_default();
 
             let mut flags = 0_u32;
-            if !self.is_layer_visible(rec.layer) || !geo.is_visible() {
+            if !self.is_layer_visible(rec.layer) || !geo.is_visible() || !rec.visible {
                 flags |= FLAG_HIDDEN;
             }
             if self.selection.contains(rec.id) {
