@@ -86,12 +86,29 @@ impl Document {
                 } else {
                     wb
                 };
-                if snaps.len() < 1_024 {
+                if snaps.len() < 2_048 {
+                    let c = wb.center();
+                    snaps.push(SnapCandidate {
+                        kind: SnapKind::Center,
+                        point_mm: [c[0], c[1], c[2]],
+                    });
                     for p in &batch.snap_endpoints {
                         let wp = Point::new(p[0], p[1], p[2]).transformed(&xform);
                         snaps.push(SnapCandidate {
                             kind: SnapKind::Endpoint,
                             point_mm: [wp[0], wp[1], wp[2]],
+                        });
+                    }
+                    for s in batch.strokes.iter().take(64) {
+                        let mid = Point::new(
+                            f64::from(0.5 * (s.p0[0] + s.p1[0])),
+                            f64::from(0.5 * (s.p0[1] + s.p1[1])),
+                            f64::from(0.5 * (s.p0[2] + s.p1[2])),
+                        )
+                        .transformed(&xform);
+                        snaps.push(SnapCandidate {
+                            kind: SnapKind::Midpoint,
+                            point_mm: [mid[0], mid[1], mid[2]],
                         });
                     }
                 }
@@ -116,6 +133,21 @@ impl Document {
             packet.world_translations_mm.push(world_trans);
         }
         Ok((packet, scene_bounds, snaps))
+    }
+
+    /// Refresh `FLAG_SELECTED` and `FLAG_HOVERED` on `pkt.instances` without re-tessellating BReps.
+    pub fn refresh_packet_flags(&self, pkt: &mut ScenePacket) {
+        for inst in &mut pkt.instances {
+            let Some(id) = laika_viewer_model::EntityId::from_pick_slot(inst.entity_slot) else {
+                continue;
+            };
+            inst.flags &= !(FLAG_SELECTED | FLAG_HOVERED);
+            if self.selection.contains(id) {
+                inst.flags |= FLAG_SELECTED;
+            } else if self.selection.hovered == Some(id) {
+                inst.flags |= FLAG_HOVERED;
+            }
+        }
     }
 
     /// World `AABB` of currently selected entities (falls back to whole-scene `AABB`).

@@ -4,10 +4,16 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod box_select;
+pub mod controls;
+pub mod hover;
+pub mod lasso;
+pub mod object_drag;
 pub mod panels;
 pub mod picking;
 pub mod state;
 pub mod theme;
+pub mod touch;
 pub mod viewport;
 pub mod workbench;
 

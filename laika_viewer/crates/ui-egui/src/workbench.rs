@@ -61,7 +61,7 @@ impl LaikaWorkbench {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let (fit, arctic, hide, show, del, undo, redo, sel_all) = ui.input(|i| {
+        let (fit, arctic, hide, show, del, undo, redo, sel_all, f10, esc) = ui.input(|i| {
             (
                 i.key_pressed(Key::F),
                 !i.modifiers.command && i.key_pressed(Key::G),
@@ -72,9 +72,24 @@ impl LaikaWorkbench {
                 (i.modifiers.command && i.key_pressed(Key::Y))
                     || (i.modifiers.command && i.modifiers.shift && i.key_pressed(Key::Z)),
                 i.modifiers.command && i.key_pressed(Key::A),
+                i.key_pressed(Key::F10),
+                i.key_pressed(Key::Escape),
             )
         });
-        if fit {
+        if esc {
+            if self.doc.selection.escape() {
+                self.doc.bump_revision();
+                self.ui_state
+                    .push_log("Esc -> Selection / tool cleared".to_owned());
+            }
+        } else if f10 {
+            let next = if self.doc.selection.mode == laika_viewer_doc::SelectionMode::Controls {
+                "object"
+            } else {
+                "controls"
+            };
+            self.invoke("select.mode", json!({ "mode": next }));
+        } else if fit {
             self.invoke("view.fit", json!({}));
         } else if arctic {
             self.invoke("view.arctic", json!({}));

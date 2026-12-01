@@ -123,11 +123,11 @@ pub fn ray_pick_packet(
     best.map(|(_, id)| id)
 }
 
-fn section_ok(sec: Option<[f64; 4]>, p: [f64; 3]) -> bool {
+pub(crate) fn section_ok(sec: Option<[f64; 4]>, p: [f64; 3]) -> bool {
     sec.is_none_or(|s| s[0] * p[0] + s[1] * p[1] + s[2] * p[2] + s[3] >= 0.0)
 }
 
-fn to_world(m: &[f32; 16], wt: [f64; 3], p: [f32; 3]) -> [f64; 3] {
+pub(crate) fn to_world(m: &[f32; 16], wt: [f64; 3], p: [f32; 3]) -> [f64; 3] {
     let (x, y, z) = (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
     [
         f64::from(m[0]) * x + f64::from(m[4]) * y + f64::from(m[8]) * z + wt[0],
@@ -167,7 +167,7 @@ fn ray_triangle_t(o: [f64; 3], d: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3
     (t > 1.0e-5).then_some(t)
 }
 
-fn ray_segment_hit(
+pub(crate) fn ray_segment_hit(
     o: [f64; 3],
     d: [f64; 3],
     a: [f64; 3],

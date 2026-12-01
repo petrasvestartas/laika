@@ -21,5 +21,5 @@ pub mod undo;
 pub use display::DisplaySettings;
 pub use document::{Document, EntityRecord};
 pub use layer::Layer;
-pub use selection::{SelectionMode, SelectionState};
+pub use selection::{ControlId, ControlNet, SelectionMode, SelectionState, SubTarget};
 pub use undo::MAX_UNDO_STEPS;

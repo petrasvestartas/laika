@@ -25,6 +25,10 @@ pub struct UiState {
     pub history: Vec<String>,
     pub active_gizmo_handle: Option<GizmoHandle>,
     pub stage_deck: Option<String>,
+    #[serde(default)]
+    pub active_osnap: Option<String>,
+    #[serde(default)]
+    pub active_box_mode: Option<String>,
     pub frames_rendered: u64,
 }
 
@@ -41,6 +45,8 @@ impl Default for UiState {
             history: Vec::new(),
             active_gizmo_handle: None,
             stage_deck: None,
+            active_osnap: None,
+            active_box_mode: None,
             frames_rendered: 0,
         }
     }

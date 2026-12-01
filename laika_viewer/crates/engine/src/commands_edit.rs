@@ -1,4 +1,4 @@
-//! Rigid/scale `transform.*`, `select.*`, and `layer.*` engine commands.
+//! Rigid/scale `transform.*`, `select.*` (including `select.lasso` & `Controls`), and `layer.*` commands.
 
 use crate::commands_solids::{opt_vec3, req_vec3};
 use crate::spec::{CommandOutput, ParamSpec};
@@ -13,18 +13,33 @@ pub const P_ROTATE: &[ParamSpec] = &[
     ParamSpec::opt("axis", "vec3", "Rotation axis [x,y,z]"),
     ParamSpec::req("angle_deg", "f64", "Angle in degrees"),
 ];
-pub const P_SCALE: &[ParamSpec] = &[ParamSpec::req(
-    "factor",
-    "f64",
-    "Uniform scale factor (> 0)",
-)];
+pub const P_SCALE: &[ParamSpec] = &[ParamSpec::req("factor", "f64", "Uniform scale factor")];
 pub const P_BY_ID: &[ParamSpec] = &[ParamSpec::req("id", "u64", "1-based EntityId")];
-pub const P_SELECT_MODE: &[ParamSpec] = &[ParamSpec::req("mode", "string", "object | edge | face")];
+const S_MODES: &str = "object|edge|face|controls";
+pub const P_SELECT_MODE: &[ParamSpec] = &[ParamSpec::req("mode", "string", S_MODES)];
 pub const P_LAYER_CREATE: &[ParamSpec] = &[ParamSpec::req("name", "string", "New layer name")];
 pub const P_LAYER_VIS: &[ParamSpec] = &[
     ParamSpec::req("layer_id", "u64", "LayerId integer"),
     ParamSpec::req("visible", "bool", "Layer visibility"),
 ];
+
+fn ok_edit(id: &str, message: String, data: Value) -> Result<CommandOutput> {
+    Ok(CommandOutput {
+        command_id: id.to_owned(),
+        message,
+        created: Vec::new(),
+        data,
+    })
+}
+
+fn selection_pivot(doc: &Document) -> Point {
+    let b = doc.selection_or_scene_bounds();
+    if b.is_valid() {
+        b.center()
+    } else {
+        Point::new(0.0, 0.0, 0.0)
+    }
+}
 
 pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let d = req_vec3(args, "delta")?;
@@ -33,15 +48,8 @@ pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOut
         return Err(Error::invalid("nothing selected to move"));
     }
     let count = doc.transform_entities(&targets, &Xform::translation(d[0], d[1], d[2]));
-    Ok(CommandOutput {
-        command_id: "transform.move".to_owned(),
-        message: format!(
-            "Moved {count} object(s) by [{}, {}, {}] mm",
-            d[0], d[1], d[2]
-        ),
-        created: Vec::new(),
-        data: json!({ "moved": count }),
-    })
+    let msg = format!("Moved {count} object(s) by {d:?} mm");
+    ok_edit("transform.move", msg, json!({ "moved": count }))
 }
 
 pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -59,24 +67,15 @@ pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandO
     if targets.is_empty() {
         return Err(Error::invalid("nothing selected to rotate"));
     }
-    let bounds = doc.selection_or_scene_bounds();
-    let pivot = if bounds.is_valid() {
-        bounds.center()
-    } else {
-        Point::new(0.0, 0.0, 0.0)
-    };
-    let rot = Xform::rotation(
-        &Vector::new(axis[0] / axis_len, axis[1] / axis_len, axis[2] / axis_len),
-        deg.to_radians(),
-        false,
-    );
-    let count = doc.transform_entities(&targets, &Gizmo::centred_about(&rot, &pivot));
-    Ok(CommandOutput {
-        command_id: "transform.rotate".to_owned(),
-        message: format!("Rotated {count} object(s) by {deg} deg"),
-        created: Vec::new(),
-        data: json!({ "rotated": count }),
-    })
+    let unit = Vector::new(axis[0] / axis_len, axis[1] / axis_len, axis[2] / axis_len);
+    let rot = Xform::rotation(&unit, deg.to_radians(), false);
+    let count =
+        doc.transform_entities(&targets, &Gizmo::centred_about(&rot, &selection_pivot(doc)));
+    ok_edit(
+        "transform.rotate",
+        format!("Rotated {count} object(s) by {deg} deg"),
+        json!({ "rotated": count }),
+    )
 }
 
 pub fn cmd_transform_scale(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -94,31 +93,22 @@ pub fn cmd_transform_scale(doc: &mut Document, args: &Value) -> Result<CommandOu
     if targets.is_empty() {
         return Err(Error::invalid("nothing selected to scale"));
     }
-    let bounds = doc.selection_or_scene_bounds();
-    let pivot = if bounds.is_valid() {
-        bounds.center()
-    } else {
-        Point::new(0.0, 0.0, 0.0)
-    };
-    let count = doc.transform_entities(
-        &targets,
-        &Gizmo::centred_about(&Xform::scale_xyz(s, s, s), &pivot),
-    );
-    Ok(CommandOutput {
-        command_id: "transform.scale".to_owned(),
-        message: format!("Scaled {count} object(s) by {s}x"),
-        created: Vec::new(),
-        data: json!({ "scaled": count }),
-    })
+    let xf = Gizmo::centred_about(&Xform::scale_xyz(s, s, s), &selection_pivot(doc));
+    let count = doc.transform_entities(&targets, &xf);
+    ok_edit(
+        "transform.scale",
+        format!("Scaled {count} object(s) by {s}x"),
+        json!({ "scaled": count }),
+    )
 }
+
 pub fn cmd_transform_delete(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let count = doc.delete_entities(&target_ids(doc, args));
-    Ok(CommandOutput {
-        command_id: "transform.delete".to_owned(),
-        message: format!("Deleted {count} object(s)"),
-        created: Vec::new(),
-        data: json!({ "deleted": count }),
-    })
+    ok_edit(
+        "transform.delete",
+        format!("Deleted {count} object(s)"),
+        json!({ "deleted": count }),
+    )
 }
 
 pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
@@ -128,13 +118,14 @@ pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput
         .filter(|r| r.visible && doc.is_layer_visible(r.layer) && !doc.is_layer_locked(r.layer))
         .map(|r| r.id)
         .collect();
+    doc.selection.sub_target = None;
     let n = doc.selection.selected.len();
-    Ok(CommandOutput {
-        command_id: "select.all".to_owned(),
-        message: format!("Selected {n} object(s)"),
-        created: Vec::new(),
-        data: json!({ "count": n }),
-    })
+    doc.bump_revision();
+    ok_edit(
+        "select.all",
+        format!("Selected {n} object(s)"),
+        json!({ "count": n }),
+    )
 }
 
 pub fn cmd_select_hide(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -150,12 +141,11 @@ pub fn cmd_select_hide(doc: &mut Document, args: &Value) -> Result<CommandOutput
     if hidden > 0 {
         doc.bump_revision();
     }
-    Ok(CommandOutput {
-        command_id: "select.hide".to_owned(),
-        message: format!("Hid {hidden} object(s)"),
-        created: Vec::new(),
-        data: json!({ "hidden": hidden }),
-    })
+    ok_edit(
+        "select.hide",
+        format!("Hid {hidden} object(s)"),
+        json!({ "hidden": hidden }),
+    )
 }
 
 pub fn cmd_select_show(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
@@ -169,12 +159,11 @@ pub fn cmd_select_show(doc: &mut Document, _args: &Value) -> Result<CommandOutpu
     if shown > 0 {
         doc.bump_revision();
     }
-    Ok(CommandOutput {
-        command_id: "select.show".to_owned(),
-        message: format!("Shown {shown} hidden object(s)"),
-        created: Vec::new(),
-        data: json!({ "shown": shown }),
-    })
+    ok_edit(
+        "select.show",
+        format!("Shown {shown} hidden object(s)"),
+        json!({ "shown": shown }),
+    )
 }
 
 pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -183,67 +172,73 @@ pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutpu
         .and_then(Value::as_u64)
         .ok_or_else(|| Error::invalid("missing `id`"))?;
     let id = EntityId(raw);
-    if doc.record(id).is_none() {
-        return Err(Error::not_found(format!("EntityId({raw}) not found")));
-    }
+    doc.record(id)
+        .ok_or_else(|| Error::not_found(format!("EntityId({raw}) not found")))?;
     doc.selection.select_single(id, None);
-    Ok(CommandOutput {
-        command_id: "select.by_id".to_owned(),
-        message: format!("Selected #{}", id.0),
-        created: Vec::new(),
-        data: json!({ "id": id.0 }),
-    })
+    doc.bump_revision();
+    ok_edit(
+        "select.by_id",
+        format!("Selected #{}", id.0),
+        json!({ "id": id.0 }),
+    )
 }
 
 pub fn cmd_select_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
     doc.selection.clear();
-    Ok(CommandOutput {
-        command_id: "select.clear".to_owned(),
-        message: "Selection cleared".to_owned(),
-        created: Vec::new(),
-        data: json!({}),
-    })
+    doc.selection.lasso_armed = false;
+    doc.bump_revision();
+    ok_edit("select.clear", "Selection cleared".into(), json!({}))
 }
 
 pub fn cmd_select_mode(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let mode_str = args.get("mode").and_then(Value::as_str).unwrap_or("object");
-    doc.selection.mode = match mode_str {
+    let s = args.get("mode").and_then(Value::as_str).unwrap_or("object");
+    doc.selection.mode = match s.to_ascii_lowercase().as_str() {
         "object" => SelectionMode::Object,
         "edge" => SelectionMode::Edge,
         "face" => SelectionMode::Face,
+        "controls" | "points" => SelectionMode::Controls,
         other => return Err(Error::invalid(format!("unknown selection mode `{other}`"))),
     };
-    Ok(CommandOutput {
-        command_id: "select.mode".to_owned(),
-        message: format!("Selection mode: {:?}", doc.selection.mode),
-        created: Vec::new(),
-        data: json!({ "mode": mode_str }),
-    })
+    if doc.selection.mode == SelectionMode::Object {
+        doc.selection.sub_target = None;
+    }
+    doc.bump_revision();
+    let lbl = format!("{:?}", doc.selection.mode);
+    ok_edit(
+        "select.mode",
+        format!("Selection mode: {lbl}"),
+        json!({ "mode": lbl.to_ascii_lowercase() }),
+    )
+}
+
+pub fn cmd_select_lasso(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
+    doc.selection.lasso_armed = true;
+    ok_edit(
+        "select.lasso",
+        "Select Lasso — drag a loop around objects".into(),
+        json!({ "lasso_armed": true }),
+    )
 }
 
 pub fn cmd_layer_create(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let name = args
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::invalid("missing layer `name`"))?;
-    if name.trim().is_empty() {
+    let raw = args.get("name").and_then(Value::as_str).unwrap_or("");
+    let name = raw.trim();
+    if name.is_empty() {
         return Err(Error::invalid("layer `name` cannot be empty"));
     }
-    let palette = [
+    let pal = [
         Rgba8::rgb(0, 124, 85),
         Rgba8::rgb(184, 123, 66),
         Rgba8::rgb(52, 118, 176),
         Rgba8::rgb(164, 72, 68),
     ];
-    let col = palette[doc.layers.len() % palette.len()];
-    let id = doc.create_layer(name.trim(), col, None);
+    let id = doc.create_layer(name, pal[doc.layers.len() % pal.len()], None);
     doc.active_layer = id;
-    Ok(CommandOutput {
-        command_id: "layer.create".to_owned(),
-        message: format!("Created layer `{}` (id={})", name.trim(), id.0),
-        created: Vec::new(),
-        data: json!({ "layer_id": id.0 }),
-    })
+    ok_edit(
+        "layer.create",
+        format!("Created layer `{name}` (id={})", id.0),
+        json!({ "layer_id": id.0 }),
+    )
 }
 
 pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -261,12 +256,11 @@ pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<Command
         .ok_or_else(|| Error::not_found(format!("LayerId({}) not found", id.0)))?;
     layer.visible = vis;
     doc.bump_revision();
-    Ok(CommandOutput {
-        command_id: "layer.set_visible".to_owned(),
-        message: format!("Layer #{} visible={vis}", id.0),
-        created: Vec::new(),
-        data: json!({ "layer_id": id.0, "visible": vis }),
-    })
+    ok_edit(
+        "layer.set_visible",
+        format!("Layer #{} visible={vis}", id.0),
+        json!({ "layer_id": id.0, "visible": vis }),
+    )
 }
 
 pub(crate) fn target_ids(doc: &Document, args: &Value) -> Vec<EntityId> {

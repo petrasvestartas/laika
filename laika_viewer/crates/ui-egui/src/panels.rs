@@ -157,9 +157,16 @@ impl LaikaWorkbench {
         ui.separator();
         ui.label(RichText::new("Selection & Transform").strong());
         ui.label(format!(
-            "Selected: {} object(s)",
-            self.doc.selection.selected.len()
+            "Selected: {} object(s) · Mode: {:?}",
+            self.doc.selection.selected.len(),
+            self.doc.selection.mode,
         ));
+        if let Some(sub) = self.doc.selection.sub_target {
+            ui.label(format!("Sub-target: {sub:?}"));
+        }
+        if self.doc.selection.lasso_armed {
+            ui.label("Tool: Lasso armed (drag loop)");
+        }
         if let Some(primary) = self.doc.selection.primary()
             && let Some(rec) = self.doc.record(primary)
         {

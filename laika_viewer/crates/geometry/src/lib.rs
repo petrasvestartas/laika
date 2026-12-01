@@ -25,4 +25,4 @@ pub use coords::{CoordInput, parse_coord, resolve_coord};
 pub use cplane::CPlane;
 pub use gizmo::{Gizmo, GizmoAxis, GizmoHandle, line_line_parameters};
 pub use laika_rs;
-pub use snap::{SnapCandidate, SnapConfig, SnapKind, snap_point};
+pub use snap::{SnapCandidate, SnapConfig, SnapKind, project_anchored_pixels, snap_point};

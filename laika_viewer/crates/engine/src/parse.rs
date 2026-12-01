@@ -20,7 +20,7 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
         None => (trimmed, ""),
     };
     let lower_head = raw_head.to_ascii_lowercase();
-    let (id, prefix_arg) = resolve_alias(&lower_head);
+    let (id, prefix_arg) = resolve_alias(&lower_head, raw_tail);
     let combined_rest = match (prefix_arg.is_empty(), raw_tail.is_empty()) {
         (true, _) => raw_tail.to_owned(),
         (false, true) => prefix_arg.to_owned(),
@@ -84,7 +84,16 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     run_by_id(doc, id, &Value::Object(map))
 }
 
-fn resolve_alias(verb: &str) -> (&str, &'static str) {
+fn resolve_alias<'a>(verb: &'a str, tail: &str) -> (&'a str, &'static str) {
+    if verb == "select" {
+        return match tail.to_ascii_lowercase().as_str() {
+            "lasso" => ("select.lasso", ""),
+            "all" => ("select.all", ""),
+            "clear" | "none" => ("select.clear", ""),
+            "object" | "edge" | "face" | "controls" | "points" => ("select.mode", ""),
+            _ => (verb, ""),
+        };
+    }
     match verb {
         "arctic" => ("view.arctic", ""),
         "shadows" | "shadow" => ("view.shadows", ""),
@@ -128,6 +137,9 @@ fn resolve_alias(verb: &str) -> (&str, &'static str) {
         "show" => ("select.show", ""),
         "selall" => ("select.all", ""),
         "selnone" => ("select.clear", ""),
+        "lasso" | "selectlasso" | "sellasso" => ("select.lasso", ""),
+        "controls" | "points" | "pointson" => ("select.mode", "controls"),
+        "pointsoff" => ("select.mode", "object"),
         "distance" | "dist" => ("measure.distance", ""),
         "volume" | "vol" => ("measure.volume", ""),
         "boundingbox" | "bbox" => ("measure.bounding_box", ""),
