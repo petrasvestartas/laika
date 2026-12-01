@@ -6,7 +6,8 @@ use crate::display::GizmoSettings;
 use crate::document::{Document, EntityRecord};
 use crate::layer::Layer;
 use laika_rs::Session;
-use laika_viewer_model::{EntityId, Error, LayerId, Result};
+use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8};
+use std::collections::HashMap;
 
 /// Maximum undo/redo snapshots retained in memory (`AGENTS.md`: bounded collections).
 pub const MAX_UNDO_STEPS: usize = 64;
@@ -95,26 +96,49 @@ impl Document {
         Ok(())
     }
 
-    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects.
+    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects. Every group of the session's
+    /// tree becomes a layer under `layer`, nested as the groups are and named by its path (`tiling/layer_1_ribs`), so a
+    /// group switches on and off in the Layers panel; an object goes on the layer of the group it sits in.
     pub fn load_session(&mut self, session: Session, layer: LayerId) {
         self.session = session;
         self.records.clear();
         self.selection.clear();
         self.next_entity = 1;
-
-        let mut guid_layers = std::collections::BTreeMap::new();
-        if layer == LayerId::DEFAULT {
-            self.layers = vec![Layer::default_root(&self.theme)];
-            self.next_layer = 1;
-            self.active_layer = LayerId::DEFAULT;
-            if let Some(root) = self.session.tree.root() {
-                for child in root.borrow().children() {
-                    self.import_tree_group(&child, None, LayerId::DEFAULT, 0, &mut guid_layers);
+        let colour = self
+            .layer(layer)
+            .map(|l| l.color)
+            .unwrap_or(Rgba8::rgb(212, 212, 208));
+        let mut group_layers: HashMap<String, LayerId> = HashMap::new();
+        for guid in self.session.order() {
+            // the group path of the object, from the root's child down to its parent
+            let mut path: Vec<String> = Vec::new();
+            if let Some(node) = self.session.get_node(&guid) {
+                let ancestors = node.borrow().ancestors();
+                for group in ancestors.iter().rev().skip(1) {
+                    path.push(group.borrow().name.clone());
                 }
             }
-        }
-
-        for guid in self.session.order() {
+            let mut object_layer = layer;
+            for depth in 1..=path.len() {
+                let key = path[..depth].join("/");
+                // a layer of that path already there (a reload of the scene) is kept, with its visibility
+                let parent = object_layer;
+                object_layer = match group_layers.get(&key) {
+                    Some(id) => *id,
+                    None => {
+                        let existing = self
+                            .layers
+                            .iter()
+                            .find(|l| l.name == key && l.parent == Some(parent))
+                            .map(|l| l.id);
+                        let id = existing.unwrap_or_else(|| {
+                            self.create_layer(key.clone(), colour, Some(parent))
+                        });
+                        group_layers.insert(key, id);
+                        id
+                    }
+                };
+            }
             if let Some(geo) = self.session.get_object(&guid) {
                 let id = EntityId(self.next_entity);
                 self.next_entity += 1;
@@ -125,13 +149,12 @@ impl Document {
                 } else {
                     raw_name.to_owned()
                 };
-                let assigned = guid_layers.get(&guid).copied().unwrap_or(layer);
                 self.records.push(EntityRecord {
                     id,
                     guid,
                     name,
                     kind,
-                    layer: assigned,
+                    layer: object_layer,
                     visible: geo.is_visible(),
                     locked: false,
                     face_color: None,
@@ -144,44 +167,6 @@ impl Document {
         }
         self.sync_clipping_planes();
         self.bump_revision();
-    }
-
-    fn import_tree_group(
-        &mut self,
-        node: &std::rc::Rc<std::cell::RefCell<laika_rs::TreeNode>>,
-        parent_layer: Option<LayerId>,
-        enclosing: LayerId,
-        depth: usize,
-        guid_layers: &mut std::collections::BTreeMap<String, LayerId>,
-    ) {
-        if depth > 16 || self.layers.len() >= 128 {
-            return;
-        }
-        let (name, node_color, children) = {
-            let b = node.borrow();
-            (b.name.clone(), b.color.clone(), b.children())
-        };
-        if self.session.get_object(&name).is_some() {
-            guid_layers.insert(name, enclosing);
-            for child in children {
-                self.import_tree_group(&child, parent_layer, enclosing, depth + 1, guid_layers);
-            }
-            return;
-        }
-        if name.trim().is_empty() {
-            return;
-        }
-        let tint = node_color.map_or(self.theme.surface_clay, |c| {
-            laika_viewer_model::Rgba8::rgb(
-                (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
-                (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
-                (c.b.clamp(0.0, 1.0) * 255.0).round() as u8,
-            )
-        });
-        let lid = self.create_layer(name, tint, parent_layer);
-        for child in children {
-            self.import_tree_group(&child, Some(lid), lid, depth + 1, guid_layers);
-        }
     }
 }
 

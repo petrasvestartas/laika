@@ -11,7 +11,7 @@ Usage: /publish <what> — e.g. "the new lion cloud", "out/scan.pb as the live s
 
 R2 is the viewer's ONLY storage. The `laika_viewer_data` git branch that used to hold this data
 was **deleted on 2026-09-03** — do not look for it, do not recreate it, and do not add geometry to
-git. Public base: `https://pub-dfd304db921140a09a9ad44c30e0aceb.r2.dev`
+git. Public base: `https://pub-61c744ead6ac43928c9a1b0edf594a0f.r2.dev`
 
 ## Naming: everything starts with `view_`
 

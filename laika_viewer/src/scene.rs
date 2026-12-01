@@ -4,8 +4,8 @@
 pub use laika_viewer_io::LoadedScene as Scene;
 use laika_viewer_io::decode_hash_session;
 
-/// The public R2 bucket scenes come from (`laika-viewer` / Session Viewer parity).
-pub const DATA_BASE: &str = "https://pub-dfd304db921140a09a9ad44c30e0aceb.r2.dev/";
+/// The public bucket scenes come from.
+pub const DATA_BASE: &str = "https://pub-61c744ead6ac43928c9a1b0edf594a0f.r2.dev/";
 
 /// The bucket's live scene, opened with `?live=1`.
 pub const LIVE_SCENE: &str = "scenes/view_live.yaml";
