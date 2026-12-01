@@ -184,6 +184,13 @@ mod tests {
     use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8};
     use std::path::{Path, PathBuf};
 
+    /// An object drawn empty because it is past the extraction limits (a Delorme board whose trimming exceeds the vertex budget)
+    /// keeps no bounds: a zero box at the origin made `Fit` frame the origin and a vault 50 m away together.
+    #[test]
+    fn object_drawn_empty_adds_no_bounds() {
+        assert!(!laika_viewer_mesh::DisplayBatch::default().local_bounds.is_valid());
+    }
+
     #[test]
     fn section_plane_clips_multi_layer_brep_and_nurbs_document_to_png() {
         let mut doc = Document::new();

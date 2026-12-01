@@ -34,7 +34,7 @@ impl Default for ExtractLimits {
 }
 
 /// GPU-ready primitives extracted for a single `laika_rs::Geometry` object at `object_row`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct DisplayBatch {
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u32>,
@@ -42,6 +42,20 @@ pub struct DisplayBatch {
     pub markers: Vec<MarkerDot>,
     pub snap_endpoints: Vec<[f64; 3]>,
     pub local_bounds: AABB,
+}
+
+/// Nothing drawn and no bounds: an object drawn empty (past the extraction limits) must not pull the scene's bounds to the origin.
+impl Default for DisplayBatch {
+    fn default() -> Self {
+        Self {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            strokes: Vec::new(),
+            markers: Vec::new(),
+            snap_endpoints: Vec::new(),
+            local_bounds: AABB::empty(),
+        }
+    }
 }
 
 /// Extract triangles, topological/crease strokes, and point markers from `geometry`.
@@ -52,10 +66,7 @@ pub fn extract_geometry(
     edge_rgba: [f32; 4],
     limits: ExtractLimits,
 ) -> Result<DisplayBatch> {
-    let mut out = DisplayBatch {
-        local_bounds: AABB::empty(),
-        ..DisplayBatch::default()
-    };
+    let mut out = DisplayBatch::default();
     match geometry {
         Geometry::Point(pt) => push_point(&mut out, pt, object_row, layer_rgba, 0)?,
         Geometry::Line(line) => {
