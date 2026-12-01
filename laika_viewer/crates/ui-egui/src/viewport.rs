@@ -87,6 +87,7 @@ impl ViewportTarget {
         if doc.revision != self.cached_revision
             && let Ok((pkt, _, _)) = doc.build_scene_packet()
         {
+            self.ssao.ambient = pkt.ambient();
             self.cached_packet = pkt;
             self.cached_revision = doc.revision;
         }
@@ -96,6 +97,7 @@ impl ViewportTarget {
         if doc.revision != self.cached_revision
             && let Ok((pkt, _, _)) = doc.build_scene_packet()
         {
+            self.ssao.ambient = pkt.ambient();
             self.cached_packet = pkt;
             self.cached_revision = doc.revision;
             active_gizmo = compute_selection_gizmo(doc, state.show_gizmo);
@@ -143,12 +145,10 @@ impl ViewportTarget {
             );
         }
         if doc.display.uses_ao() {
-            self.ssao.outline_px = if doc.display.style == DisplayStyle::Arctic {
-                doc.display.outline_px * ppp
-            } else {
-                0.0
-            };
+            let arctic = doc.display.style == DisplayStyle::Arctic;
+            self.ssao.outline_px = if arctic { doc.display.outline_px * ppp } else { 0.0 };
             self.ssao.ground = doc.display.ground_shadow;
+            self.ssao.ppp = ppp;
             self.ssao.encode(
                 &self.rd,
                 &mut enc,
@@ -158,7 +158,6 @@ impl ViewportTarget {
                 &doc.cplane,
                 self.scene_gpu.rebase.anchor_mm,
                 [pw, ph],
-                doc.display.style,
             );
         }
         {

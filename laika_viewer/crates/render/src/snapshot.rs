@@ -100,18 +100,9 @@ pub fn render_scene_rgba8_ao(
         gpu.draw_base_pass(&mut pass, style, opacity, show_grid);
     }
     if let Some(ao) = &mut ssao {
+        ao.ambient = pkt.ambient();
         let anc = gpu.rebase.anchor_mm;
-        ao.encode(
-            rd,
-            &mut enc,
-            &depth_v,
-            &color_v,
-            cam,
-            cp,
-            anc,
-            [w, h],
-            style,
-        );
+        ao.encode(rd, &mut enc, &depth_v, &color_v, cam, cp, anc, [w, h]);
     }
     {
         let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, None);
@@ -245,14 +236,14 @@ mod tests {
             &rd, &pkt, &cam, &cp, 640, 360, bg, st, 1.0, None, None, false,
         )
         .unwrap();
-        // Floor pixel directly beneath the box must be darkened by Arctic contact shadow!
-        assert!(rgba[(295 * 640 + 320) * 4] + 10 < rgba[(12 * 640 + 12) * 4]);
         let out = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
         std::fs::create_dir_all(&out).unwrap();
         let png = encode_rgba_png(640, 360, &rgba).unwrap();
         std::fs::write(out.join("tutorial-05-pick.png"), png).unwrap();
+        // the floor at the foot of the box, in the Session Viewer's contact shadow, darker than the open floor
+        assert!(rgba[(280 * 640 + 320) * 4] + 10 < rgba[(12 * 640 + 12) * 4]);
 
         let mut gpu = SceneGpu::new(&rd, wgpu::TextureFormat::Rgba8Unorm);
         gpu.upload(&rd, &pkt, cam.target_mm());

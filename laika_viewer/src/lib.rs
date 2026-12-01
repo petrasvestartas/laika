@@ -175,10 +175,6 @@ mod web_app {
                 chrome &= run_session_viewer_command(doc, line);
             }
         }
-        // the canvas alone, as the docs' screenshots take it: no shadow on the plane under the objects either
-        if !chrome {
-            doc.display.ground_shadow = false;
-        }
         chrome
     }
 

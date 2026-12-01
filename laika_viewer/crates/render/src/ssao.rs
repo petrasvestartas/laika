@@ -1,7 +1,7 @@
 //! `SsaoPass`: screen-space Jimenez GTAO horizon occlusion + 3D `CPlane` ground-plane
 //! contact shadows + 2-pass separable cross-bilateral filter for Arctic & Studio modes.
 
-use crate::device::{DisplayStyle, RenderDevice};
+use crate::device::RenderDevice;
 use crate::pipelines::bgl_entry;
 use crate::shaders::SSAO_WGSL;
 use bytemuck::{Pod, Zeroable};
@@ -21,7 +21,7 @@ pub struct SsaoUniform {
     pub cplane_n: [f32; 4],
     pub params: [f32; 4],
     pub light_dir: [f32; 4],
-    pub outline: [f32; 4], // x = outline width px (0 = none), the Arctic silhouettes
+    pub ambient: [f32; 4], // [outline px (0 = none), sample reach cap px, ground height mm (rebased), 0]
 }
 
 const _: () = assert!(core::mem::size_of::<SsaoUniform>() == 144);
@@ -32,7 +32,7 @@ impl SsaoUniform {
         cp: &CPlane,
         anc: [f64; 3],
         [w, h]: [u32; 2],
-        style: DisplayStyle,
+        [r_ao, r_gnd, floor]: [f64; 3],
     ) -> Self {
         let (vw, vh) = (f64::from(w.max(1)), f64::from(h.max(1)));
         let aspect = (vw / vh).max(1.0e-3);
@@ -46,11 +46,6 @@ impl SsaoUniform {
             let th = (0.5 * cam.fov_y_rad).tan();
             (th * aspect, th, (dist_mm * 2.0e-2).max(0.05), dist_mm)
         };
-        // Arctic: the Session Viewer's faint occlusion in creases only, a small radius at under half strength
-        let arctic = style == DisplayStyle::Arctic;
-        let ao_r = if arctic { (dist_mm * 0.04).clamp(10.0, 200.0) } else { (dist_mm * 0.16).clamp(35.0, 900.0) } as f32;
-        let gnd_r = (dist_mm * 0.42).clamp(90.0, 2_400.0) as f32;
-        let strength = if arctic { 0.45 } else { 0.78 };
         let v4 = |v: [f64; 3], w_f: f64| [v[0] as f32, v[1] as f32, v[2] as f32, w_f as f32];
         let rel = |p: [f64; 3]| [p[0] - anc[0], p[1] - anc[1], p[2] - anc[2]];
         Self {
@@ -59,10 +54,10 @@ impl SsaoUniform {
             cam_up: v4(u, sy),
             cam_fwd: v4(f, z0),
             cplane_o: v4(rel(cp.origin_mm), z1),
-            cplane_n: v4(cp.z_axis, f64::from(ao_r)),
-            params: [vw as f32, vh as f32, gnd_r, strength],
+            cplane_n: v4(cp.z_axis, r_ao),
+            params: [vw as f32, vh as f32, r_gnd as f32, 1.0],
             light_dir: [0.485_1, -0.379_0, 0.788_0, 1.0],
-            outline: [0.0; 4],
+            ambient: [0.0, 256.0, (floor - anc[2]) as f32, 0.0],
         }
     }
 }
@@ -78,7 +73,9 @@ pub struct SsaoPass {
     pong_tex: wgpu::Texture,
     size_px: [u32; 2],
     pub outline_px: f32, // width of the black silhouette outline around every solid, px; 0 draws none
-    pub ground: bool,    // contact shadows on the construction plane under the solids
+    pub ground: bool,    // contact shadows on the ground under the solids
+    pub ambient: [f64; 3], // `ScenePacket::ambient`: crease radius, ground radius, ground height, mm
+    pub ppp: f32,          // device pixels per point; the Session Viewer sampled at 1/ppp resolution, 1/4 to 1/2
 }
 
 fn tex_bgl_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
@@ -133,6 +130,8 @@ impl SsaoPass {
             size_px: [16, 16],
             outline_px: 0.0,
             ground: true,
+            ambient: [0.0; 3],
+            ppp: 1.0,
         }
     }
 
@@ -147,7 +146,6 @@ impl SsaoPass {
         cp: &CPlane,
         anc: [f64; 3],
         [w, h]: [u32; 2],
-        style: DisplayStyle,
     ) {
         let (pw, ph) = (w.max(1), h.max(1));
         if self.size_px != [pw, ph] {
@@ -155,8 +153,9 @@ impl SsaoPass {
             self.pong_tex = alloc_r8(&rd.device, pw, ph);
             self.size_px = [pw, ph];
         }
-        let outline = [self.outline_px.max(0.0), 0.0, 0.0, 0.0];
-        let mut ubo = SsaoUniform { outline, ..SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style) };
+        let mut ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], self.ambient);
+        ubo.ambient[0] = self.outline_px.max(0.0);
+        ubo.ambient[1] = 128.0 / (1.0 / self.ppp.max(1.0)).clamp(0.25, 0.5);
         ubo.light_dir[3] = if self.ground { 1.0 } else { 0.0 };
         rd.queue.write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 

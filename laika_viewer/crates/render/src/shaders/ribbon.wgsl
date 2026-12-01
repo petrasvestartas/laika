@@ -177,7 +177,8 @@ fn vs_main(s: SegIn) -> VsOut {
     } else if ((inst.flags & 2u) != 0u) {
         col = vec4<f32>(0.08, 0.54, 0.72, 1.0);
     } else if (abs(style - 3.0) < 0.25 && s.facing_oct != NO_FACING) {
-        col = vec4<f32>(col.rgb, col.a * 0.46);
+        // Arctic: a solid's edges in solid black, as the Session Viewer's outlines
+        col = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     out.clip_pos = clip;
     out.world_rel = world_p;

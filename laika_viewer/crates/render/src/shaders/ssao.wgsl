@@ -1,5 +1,5 @@
 // Arctic & studio contact shadows (`ssao.wgsl`):
-// 1. `fs_ao`: Jimenez GTAO horizon search on `Depth32Float` solids + 3D CPlane floor shadows.
+// 1. `fs_ao`: Jimenez GTAO horizon search on `Depth32Float` solids + contact shadows on the ground under the scene.
 // 2. `fs_blur_x` & `fs_composite_y`: separable 9-tap cross-bilateral filter preventing bleed.
 
 struct SsaoUniform {
@@ -11,7 +11,7 @@ struct SsaoUniform {
     cplane_n: vec4<f32>,  // xyz = cplane_normal, w = ao_radius_mm
     params: vec4<f32>,    // [width_px, height_px, ground_radius_mm, strength]
     light_dir: vec4<f32>, // xyz = studio key light dir, w = ground_shadow_enabled
-    outline: vec4<f32>,   // x = silhouette outline half width px (0 = none)
+    ambient: vec4<f32>,   // [outline px (0 = none), sample reach cap px, ground height mm (rebased), 0]
 };
 
 @group(0) @binding(0) var depth_tex: texture_depth_2d;
@@ -88,6 +88,8 @@ fn gtao_arc(h: f32, n: f32) -> f32 {
     return (cos(n) + 2.0 * h * sin(n) - cos(2.0 * h - n)) * 0.25;
 }
 
+// The Session Viewer's ambient (laika 1fed35c9^ `ssao.wgsl`), at full resolution: GTAO over 4 slices reaching 8 radii, and
+// on the ground under the scene a horizon search reaching 6 ground radii; each clamped at 0.65.
 @fragment
 fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     let c = vec2<i32>(pos.xy);
@@ -96,7 +98,8 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     let ign = fract(52.9829189 * fract(dot(floor(pos.xy), vec2<f32>(0.06711056, 0.00583715))));
 
     if (z <= 0.0) {
-        if (ubo.light_dir.w < 0.5) {
+        let r_gnd = ubo.params.z;
+        if (ubo.light_dir.w < 0.5 || r_gnd <= 0.0) {
             return 0.0;
         }
         let ndc = vec2<f32>((px.x / ubo.params.x) * 2.0 - 1.0, 1.0 - (px.y / ubo.params.y) * 2.0);
@@ -105,68 +108,52 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             r_orig += (ndc.x * ubo.cam_right.w) * ubo.cam_right.xyz + (ndc.y * ubo.cam_up.w) * ubo.cam_up.xyz;
         }
         let r_dir = ray_dir_at(px);
-        let cam_h = dot(r_orig - ubo.cplane_o.xyz, ubo.cplane_n.xyz);
-        if (abs(cam_h) < 1.0e-2) {
+        if (r_dir.z >= -1.0e-7 || r_orig.z < ubo.ambient.z) {
             return 0.0;
         }
-        let n_up = ubo.cplane_n.xyz * sign(cam_h);
-        let denom = dot(r_dir, n_up);
-        if (denom >= -1.0e-4) {
-            return 0.0;
-        }
-        let t_hit = dot(ubo.cplane_o.xyz - r_orig, n_up) / denom;
-        let r_gnd = ubo.params.z;
-        if (t_hit <= 0.0 || t_hit > r_gnd * 22.0) {
-            return 0.0;
-        }
-        let p_flr = r_orig + t_hit * r_dir;
+        let p_flr = r_orig + r_dir * ((ubo.ambient.z - r_orig.z) / r_dir.z);
         let along_f = dot(p_flr - ubo.eye_rel.xyz, ubo.cam_fwd.xyz);
-        let r_px = clamp(r_gnd / max(pixel_mm_at(along_f), 1.0e-4), 6.0, 96.0);
-        let key_d = normalize(ubo.light_dir.xyz);
+        let r_px = min(r_gnd * 6.0 / max(pixel_mm_at(along_f), 1.0e-4), ubo.ambient.y * 0.5);
+        let reach = r_gnd * 6.0;
         var sum = 0.0;
-        for (var d = 0u; d < 16u; d++) {
-            let ang = (f32(d) + ign) * 0.392699082;
-            let axis = vec2<f32>(cos(ang), sin(ang));
+        for (var d = 0u; d < 24u; d++) {
+            let axis = vec2<f32>(cos((f32(d) + ign) * 0.261799388), sin((f32(d) + ign) * 0.261799388));
             var hor = 0.0;
             for (var s = 0u; s < 6u; s++) {
-                let jit = fract(ign + f32(d) * 0.618034);
-                let frac = (f32(s) + 0.4 + jit * 0.5) / 6.0;
-                let span_px = max(1.5, r_px * frac * frac);
-                let q = vec2<i32>(floor(px + axis * span_px));
+                let frac = (f32(s) + 0.5 + fract(ign + f32(d) * 0.618034) * 0.5) / 6.0;
+                let q = vec2<i32>(floor(px + axis * max(1.5, r_px * frac * frac)));
                 let zq = load_z(q);
                 if (zq <= 0.0) { continue; }
                 let delta = solid_pos(vec2<f32>(q) + 0.5, zq) - p_flr;
-                let h = dot(delta, n_up);
-                let d_xy = length(delta - h * n_up);
-                if (h <= 0.8 || h > r_gnd * 1.5 || d_xy > r_gnd) { continue; }
-                let dir3 = delta / max(length(delta), 1.0e-3);
-                let key_w = 0.82 + 0.55 * max(dot(dir3, key_d), 0.0);
-                let elev = max(dir3.z * 0.0 + h / max(length(delta), 1.0e-3) - 0.03, 0.0);
-                let rad = 1.0 - smoothstep(r_gnd * 0.05, r_gnd, d_xy);
-                let vert = 1.0 - smoothstep(0.0, r_gnd * 1.45, h);
-                hor = max(hor, elev * rad * vert * key_w);
+                if (delta.z <= 0.0 || delta.z >= reach) { continue; }
+                let elev = max(delta.z / max(length(delta), 1.0e-6) - 0.04, 0.0);
+                let radial = 1.0 - smoothstep(reach * 0.1, reach, length(delta.xy));
+                let vert = 1.0 - smoothstep(0.0, reach, delta.z);
+                hor = max(hor, elev * radial * vert * vert);
             }
             sum += hor;
         }
-        return clamp((sum / 16.0) * 2.85 * ubo.params.w, 0.0, 0.62);
+        return clamp(sum * (2.6 / 24.0) * ubo.params.w, 0.0, 0.65);
     }
 
+    let r_ao = ubo.cplane_n.w;
+    if (r_ao <= 0.0) {
+        return 0.0;
+    }
     let p = solid_pos(px, z);
     let n = solid_normal(c, p, z);
     let view_v = -ray_dir_at(px);
-    let r_ao = ubo.cplane_n.w;
-    let r_px = clamp((r_ao * 1.35) / max(pixel_mm_at(along_from_z(z)), 1.0e-4), 4.0, 84.0);
+    let r_px = min(r_ao * 8.0 / max(pixel_mm_at(along_from_z(z)), 1.0e-4), ubo.ambient.y);
     let step_x = solid_pos(px + vec2<f32>(1.0, 0.0), z) - p;
     let step_y = solid_pos(px + vec2<f32>(0.0, 1.0), z) - p;
     var occ = 0.0;
-    for (var sl = 0u; sl < 6u; sl++) {
-        let ang = (f32(sl) + ign) * 0.523598776;
+    for (var sl = 0u; sl < 4u; sl++) {
+        let ang = (f32(sl) + ign) * 0.785398163;
         let axis = vec2<f32>(cos(ang), sin(ang));
         let tang = step_x * axis.x + step_y * axis.y;
         let side_v = normalize(tang - view_v * dot(tang, view_v));
         let pl_n = cross(side_v, view_v);
         let proj_n = n - pl_n * dot(n, pl_n);
-        let n_len = length(proj_n);
         let n_ang = atan2(dot(proj_n, side_v), dot(proj_n, view_v));
         var sl_occ = 0.0;
         for (var sgn = -1; sgn <= 1; sgn += 2) {
@@ -174,24 +161,22 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             let low = cos(sn + 1.570796327);
             var hor = low;
             for (var s = 0u; s < 6u; s++) {
-                let jit = fract(ign + f32(sl) * 0.618034 + f32(sgn) * 0.25);
-                let frac = (f32(s) + 0.35 + jit * 0.65) / 6.0;
-                let span_px = max(1.5, r_px * frac * frac);
-                let q = vec2<i32>(floor(px + axis * (f32(sgn) * span_px)));
+                let frac = (f32(s) + 0.5) / 6.0;
+                let q = vec2<i32>(floor(px + axis * (f32(sgn) * max(1.5, r_px * frac * frac))));
                 let zq = load_z(q);
                 if (zq <= 0.0) { continue; }
                 let delta = solid_pos(vec2<f32>(q) + 0.5, zq) - p;
-                let dist = length(delta);
-                if (dist <= 1.0e-3 || dist > r_ao * 2.2) { continue; }
-                if (dot(delta, n) <= dist * 0.07 + r_ao * 0.015) { continue; }
-                let w = 1.0 - smoothstep(r_ao * 0.35, r_ao * 2.1, dist);
+                let dist = max(length(delta), 1.0e-6);
+                if (dot(delta, n) <= dist * 0.07 + r_ao * 0.025) { continue; }
+                let near_w = 1.0 - smoothstep(r_ao * 0.5, r_ao * 2.0, dist);
+                let w = max(near_w, 0.75 * (1.0 - smoothstep(r_ao * 4.0, r_ao * 16.0, dist)));
                 hor = max(hor, mix(low, dot(delta / dist, view_v), w));
             }
             sl_occ += gtao_arc(sn + 1.570796327, sn) - gtao_arc(acos(clamp(hor, -1.0, 1.0)), sn);
         }
-        occ += n_len * sl_occ;
+        occ += length(proj_n) * sl_occ;
     }
-    return clamp((occ / 6.0) * 1.22 * ubo.params.w, 0.0, 0.68);
+    return clamp((occ / 4.0) * 1.08 * ubo.params.w, 0.0, 0.65);
 }
 
 fn bilateral_blur(pos: vec2<f32>, axis: vec2<i32>) -> f32 {
@@ -224,7 +209,7 @@ fn fs_blur_x(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
     return bilateral_blur(pos.xy, vec2<i32>(1, 0));
 }
 
-// Arctic silhouettes, as the Session Viewer drew them: a pixel goes black within `outline.x` px of a solid in front of where
+// Arctic silhouettes, as the Session Viewer drew them: a pixel goes black within `ambient.x` px of a solid in front of where
 // its own surface would be there (its depth carried along its slope), or of any solid when it is background; one side of each
 // edge only, so crowded edges stay lines and surfaces seen edge-on stay grey.
 fn along_or(c: vec2<i32>, fallback: f32) -> f32 {
@@ -233,7 +218,7 @@ fn along_or(c: vec2<i32>, fallback: f32) -> f32 {
 }
 
 fn silhouette(c: vec2<i32>) -> f32 {
-    let r = ubo.outline.x;
+    let r = ubo.ambient.x;
     if (r <= 0.0) { return 0.0; }
     let zc = load_z(c);
     let solid_c = zc > 0.0;
@@ -259,5 +244,5 @@ fn silhouette(c: vec2<i32>) -> f32 {
 fn fs_composite_y(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let ao = bilateral_blur(pos.xy, vec2<i32>(0, 1));
     let ink = silhouette(vec2<i32>(pos.xy));
-    return vec4<f32>(0.05, 0.06, 0.08, max(ao, 0.92 * ink));
+    return vec4<f32>(0.0, 0.0, 0.0, max(ao, ink));
 }
