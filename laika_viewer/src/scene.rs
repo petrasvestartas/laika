@@ -10,7 +10,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 /// The public bucket scenes come from.
-pub const DATA_BASE: &str = "https://pub-dfd304db921140a09a9ad44c30e0aceb.r2.dev/";
+pub const DATA_BASE: &str = "https://pub-61c744ead6ac43928c9a1b0edf594a0f.r2.dev/";
 
 /// The bucket's live scene, opened with `?live=1`.
 pub const LIVE_SCENE: &str = "scenes/view_live.yaml";
