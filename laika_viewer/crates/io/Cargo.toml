@@ -9,6 +9,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+flate2.workspace = true
 laika-viewer-model.workspace = true
 laika-viewer-geometry.workspace = true
 laika-viewer-render.workspace = true

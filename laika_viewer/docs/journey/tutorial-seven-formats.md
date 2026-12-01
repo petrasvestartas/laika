@@ -2,7 +2,7 @@
 
 ## Goal
 
-Create the `L4` `laika-viewer-io` crate (`limits`, `laika_pb`, `mesh_cloud`, and `archive`) encoding and decoding cross-language `laika_proto` `.pb`/`.json` sessions, Wavefront `.obj` meshes, `.xyz` point clouds, YAML manifests, and `.laika` project archives behind hostile-input guards.
+Create the `L4` `laika-viewer-io` crate (`limits`, `laika_pb`, `mesh_cloud`, `archive`, and `manifest`) encoding and decoding cross-language `laika_proto` `.pb`/`.pb.gz`/`.json` sessions, `#session=<base64>` Python bridge URLs, Wavefront `.obj` meshes, `.xyz` point clouds, YAML scene manifests (`view_floor.yaml`), and `.laika` project archives behind hostile-input guards.
 
 ![Lit spherical survey PointCloud scan dome suspended over a perforated BRep plinth and analytical BRep cone](../screenshots/tutorials/t07.png)
 
@@ -14,7 +14,7 @@ Every external byte buffer passes through `validate_bytes_len` (`<= 128 MiB`) an
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/` (every file `<= 181` lines):
+Requires [Tutorial 6](tutorial-six-document.md). Owns **7 files** in `crates/io/` (every file `<= 272` lines):
 
 1. `crates/io/Cargo.toml`
 2. `crates/io/src/lib.rs`
@@ -22,6 +22,7 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **6 files** in `crates/io/
 4. `crates/io/src/laika_pb.rs`
 5. `crates/io/src/mesh_cloud.rs`
 6. `crates/io/src/archive.rs`
+7. `crates/io/src/manifest.rs`
 
 ### Append-only checkpoint slice (`Stage 07`)
 
@@ -89,9 +90,9 @@ pub use laika_viewer_io as io;
 
 ### Step 4 · `crates/io/src/laika_pb.rs`
 
-- **What you're building:** Lossless `laika_proto` binary (`.pb`) and canonical JSON (`.json`) `Session` wrappers (`encode_session_pb`, `decode_session_pb`, `encode_session_json`, `decode_session_json`).
-- **Key invariant:** `Session::pb_loads` and `Session::json_loads` share the exact cross-language `laika_proto` schema used by `laika_cpp` and `laika_py`.
-- **Watch out for:** Run `validate_session(&session)` immediately after both `pb_loads` and `json_loads`.
+- **What you're building:** Lossless `laika_proto` binary (`.pb` & bounded `flate2` `.pb.gz` decompression), canonical JSON (`.json`), and pure-Rust `#session=<base64>` URL-fragment codecs (`encode_session_pb`, `decode_session_pb`, `decode_hash_session`).
+- **Key invariant:** `unpack_gzip_if_needed` caps inflated streams at `MAX_FILE_BYTES + 1` via `Read::take` before `Session::pb_loads`, defeating zip-bomb payloads while unpacking stored-gzip `.pb` / `.pb.gz` assets transparently on both native and `wasm32`.
+- **Watch out for:** Run `validate_session(&session)` immediately after both `pb_loads` and `jsonload`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/laika_pb.rs"
@@ -115,6 +116,16 @@ pub use laika_viewer_io as io;
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/archive.rs"
+```
+
+### Step 7 · `crates/io/src/manifest.rs`
+
+- **What you're building:** YAML/JSON scene manifest assembly (`LoadedScene`, `ManifestItem`, `load_manifest_with`, `load_scene_manifest_path`) plus multi-format `open_document_bytes`, `import_into_document_bytes`, and `open_document_path`.
+- **Key invariant:** `load_manifest_with` resolves item `xform` (`16` affine `f64`s) or `at` (`[dx, dy, dz]`) placements onto each item's root children and grafts every `.pb`/`.pb.gz`/`.json` item into one unified `Session`, while `load_scene_manifest_path` rejects `..` and root-escaping item paths.
+- **Watch out for:** `import_into_document_bytes` appends into `doc.active_layer` via `Document::append_session` without clearing existing scene geometry!
+
+```rust
+--8<-- "laika_viewer/crates/io/src/manifest.rs"
 ```
 
 ## Run and observe

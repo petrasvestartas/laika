@@ -28,7 +28,7 @@ pub struct ViewportTarget {
     color_tex: wgpu::Texture,
     depth_tex: wgpu::Texture,
     texture_id: egui::TextureId,
-    size_px: [u32; 2],
+    pub(crate) size_px: [u32; 2],
     pub(crate) cached_packet: ScenePacket,
     cached_revision: u64,
     pub(crate) last_click_pos: Option<egui::Pos2>,

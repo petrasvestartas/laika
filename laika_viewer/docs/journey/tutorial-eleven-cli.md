@@ -41,13 +41,13 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ## Core code walkthrough
 
-### `< 15 ms` retypeability and `--8<--` single-owner gate (`apps/laika-viewer-cli/src/audit.rs:27:108`)
+### `< 15 ms` retypeability and `--8<--` single-owner gate (`apps/laika-viewer-cli/src/audit.rs:27:107`)
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:27:108"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:27:107"
 ```
 
-`audit_retypeability_and_snippets` walks every `.rs`, `.wgsl`, `.toml`, and `.html` file in the workspace, rejects any file over `280` lines, verifies every `--8<-- "laika_viewer/...:start:end"` range against the live file's line count, enforces `1 ### Step = 1 full-file snippet`, and confirms `100%` single-owner closure across Tutorials `1..=12`.
+`audit_retypeability_and_snippets` walks every `.rs`, `.wgsl`, `.toml`, and `.html` file across `src/`, `crates/`, and `apps/`, rejects any file over `280` lines, verifies every `--8<-- "laika_viewer/...:start:end"` range against the live file's line count, enforces `1 ### Step = 1 full-file snippet`, and confirms `100%` single-owner closure across Tutorials `1..=12`.
 
 ## Build
 
@@ -63,7 +63,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 2 · `apps/laika-viewer-cli/src/main.rs`
 
-- **What you're building:** Subcommand router (`exec`, `render-pb`, `mcp`, `schema`, `render-tutorials`, `verify-stages`) with multi-format `--open` (`.laika`, `.pb`, `.json`, `.obj`, `.xyz`) and automatic output parent-directory creation.
+- **What you're building:** Subcommand router (`exec`, `render-pb`, `mcp`, `schema`, `render-tutorials`, `verify-stages`) with multi-format `--open` (`.yaml` scene manifests such as `assets/scenes/view_floor.yaml`, `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.xyz`) and automatic output parent-directory creation.
 - **Key invariant:** `render-tutorials` defaults `out_dir` to `"docs/screenshots/tutorials"` when omitted so `laika-viewer-cli render-tutorials` works zero-config from `laika_viewer/`.
 - **Watch out for:** Flush `stdout` after every MCP JSON-RPC response line so stdio agent clients never deadlock on buffered pipes!
 

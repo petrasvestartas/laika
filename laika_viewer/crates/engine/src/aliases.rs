@@ -209,6 +209,13 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Redo", "doc.redo", ""),
     ("Clear", "doc.clear", ""),
     ("Demo", "doc.demo_scene", ""),
+    ("Save", "file.save", ""),
+    ("Open", "file.open", ""),
+    ("Import", "file.import", ""),
+    ("Export Obj", "file.export_obj", ""),
+    ("Export", "file.export_obj", ""),
+    ("Screenshot", "view.screenshot", ""),
+    ("Snap Png", "view.screenshot", ""),
 ];
 
 fn compact(s: &str) -> String {

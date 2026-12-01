@@ -24,6 +24,8 @@ pub mod theme;
 pub mod touch;
 pub mod viewport;
 pub mod viewport_input;
+pub mod web_capture;
+pub mod web_io;
 pub mod workbench;
 
 pub use fonts::install_fonts;

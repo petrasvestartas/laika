@@ -1386,6 +1386,7 @@ version = "0.1.0"
 dependencies = [
  "laika-viewer-doc",
  "laika-viewer-geometry",
+ "laika-viewer-io",
  "laika-viewer-model",
  "laika-viewer-render",
  "laika_rs",
@@ -1406,6 +1407,7 @@ dependencies = [
 name = "laika-viewer-io"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "laika-viewer-doc",
  "laika-viewer-geometry",
  "laika-viewer-model",
@@ -1482,14 +1484,19 @@ dependencies = [
  "eframe",
  "egui",
  "egui-wgpu",
+ "js-sys",
  "laika-viewer-doc",
  "laika-viewer-engine",
  "laika-viewer-geometry",
+ "laika-viewer-io",
  "laika-viewer-mesh",
  "laika-viewer-model",
  "laika-viewer-render",
  "serde",
  "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
  "wgpu",
 ]
 

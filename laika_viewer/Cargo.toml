@@ -64,7 +64,31 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 flate2 = "1"
-web-sys = { version = "0.3", features = ["Document", "Window", "Element", "HtmlCanvasElement", "Location", "Response", "UrlSearchParams", "console"] }
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "Headers",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "Location",
+    "MessageEvent",
+    "Node",
+    "Request",
+    "RequestCache",
+    "RequestInit",
+    "Response",
+    "Url",
+    "UrlSearchParams",
+    "Window",
+    "console",
+] }
 getrandom = { version = "0.2", features = ["js"] }
 
 [package]

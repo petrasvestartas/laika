@@ -1,10 +1,10 @@
 //! Bounded `64`-step lossless `UndoStack` (`pb_dumps` / `pb_loads`) and `Session`
 //! re-indexing (`load_session`) for `Document`.
 
+use crate::bounds::geometry_kind_label;
 use crate::display::GizmoSettings;
 use crate::document::{Document, EntityRecord};
 use crate::layer::Layer;
-use crate::bounds::geometry_kind_label;
 use laika_rs::Session;
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
 

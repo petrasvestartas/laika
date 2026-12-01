@@ -1,9 +1,10 @@
-//! Authoritative table of all `96` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `101` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_curves_ext as ccx;
 use crate::commands_edit as ce;
 use crate::commands_edit_ext as cex;
 use crate::commands_explode_ext as cexp;
+use crate::commands_file as cf;
 use crate::commands_gumball as cg;
 use crate::commands_layers as cl;
 use crate::commands_measure_ext as cmx;
@@ -114,12 +115,17 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
     "view.section_plane" | "Section Plane" | "Enable or disable horizontal Z section clipping" | cv::P_SECTION => false, cv::cmd_view_section_plane;
     "view.cplane" | "Construction Plane" | "Set active construction plane (xy, xz, yz)" | cv::P_CPLANE => false, cv::cmd_view_cplane;
+    "view.screenshot" | "Screenshot" | "Capture the current 3D viewport to PNG" | cf::P_SCREENSHOT => false, cf::cmd_view_screenshot;
     "measure.distance" | "Measure Distance" | "Compute Euclidean distance in mm and SI metres" | cv::P_DIST => false, cv::cmd_measure_distance;
     "measure.length" | "Length" | "Compute total arc-length of selected lines, polylines, and NURBS curves" | &[] => false, cmx::cmd_measure_length;
     "measure.area" | "Area" | "Compute exact surface area of selected meshes, BReps, NURBS surfaces, and Elements" | &[] => false, cmx::cmd_measure_area;
     "measure.volume" | "Measure Volume" | "Compute exact solid volume in SI m^3 and mm^3" | &[] => false, cv::cmd_measure_volume;
     "measure.bounding_box" | "Bounding Box" | "Compute world-space AABB dimensions [dx, dy, dz] in mm and SI m" | &[] => false, cv::cmd_measure_bounding_box;
     "measure.length_bbox" | "Length BoundingBox" | "Format X, Y, Z world extents of selection in mm" | &[] => false, cmx::cmd_measure_length_bbox;
+    "file.save" | "Save Project" | "Save or download .laika CAD project archive" | cf::P_FILE_SAVE => false, cf::cmd_file_save;
+    "file.open" | "Open File" | "Open .laika, .pb, .pb.gz, .json, .obj, .xyz, or .yaml scene" | cf::P_FILE_IO => false, cf::cmd_file_open;
+    "file.import" | "Import Geometry" | "Import .laika, .pb, .pb.gz, .json, .obj, or .xyz into active layer" | cf::P_FILE_IO => false, cf::cmd_file_import;
+    "file.export_obj" | "Export OBJ" | "Export or download Wavefront .obj mesh" | cf::P_EXPORT_OBJ => false, cf::cmd_file_export_obj;
     "doc.undo" | "Undo" | "Restore the previous document snapshot" | &[] => false, sc::cmd_doc_undo;
     "doc.redo" | "Redo" | "Reapply an undone document snapshot" | &[] => false, sc::cmd_doc_redo;
     "doc.clear" | "Clear Document" | "Remove all objects from the active document" | &[] => true, sc::cmd_doc_clear;
@@ -174,7 +180,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 96);
+        assert_eq!(COMMANDS.len(), 101);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),
