@@ -119,13 +119,13 @@ pub use laika_viewer_ui_egui as ui;
 
 Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OSnap` or hover GPU readbacks. Only while `ObjectDragState` is actively translating selected objects or `F10` control points across `slide_plane` does `resolve_target` combine static unselected `Endpoint`/`Vertex`/`Midpoint`/`Center`/`Perpendicular`/`Grid` candidates with AABB-culled dynamic `Nearest` stroke hits (`collect_ray_nearest`), evaluate `snap_point` across all `7` `SnapKind` tiers inside the `12 px` aperture, and project the amber square marker + dark pill badge (`End`, `Vtx`, `Mid`, `Cen`, `Perp`, `Near`, `Grid`) via camera-anchored coordinates.
 
-### Compact `56`-line native `eframe::run_native` launcher (`apps/laika-viewer/src/main.rs:19:56`)
+### Native `eframe::run_native` launcher with CLI flags & Potree folder support (`apps/laika-viewer/src/main.rs:20:141`)
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer/src/main.rs:19:56"
+--8<-- "laika_viewer/apps/laika-viewer/src/main.rs:20:141"
 ```
 
-`desktop::run()` constructs a fresh `Document::new()` (flat unlit CAD shading by default, `show_layers_panel = false`), routes any CLI path—`.laika` archives, `.yaml` multi-file manifests (`view_floor.yaml`), `.pb`/`.pb.gz`/`.json` sessions, `.obj` meshes, `.xyz`/`.ply` point clouds, or Potree 2.0 `metadata.json` directories—through `open_document_path` (falling back to `doc.demo_scene` when launched with no arguments), and hands the `Document` directly to `LaikaWorkbench::new` inside a `1360 × 840` `wgpu` window.
+`desktop::run()` parses startup paths and parity flags (`--lit`, `--arctic`, `--edl`, `--point-size`, repeatable `--cmd`, and `--capture`), constructs a fresh `Document::new()` (flat unlit CAD shading by default, `show_layers_panel = false`), routes any CLI path—`.laika` archives, `.yaml` multi-file manifests (`view_floor.yaml`), `.pb`/`.pb.gz`/`.json` sessions, `.obj` meshes, `.xyz`/`.ply` point clouds, or Potree 2.0 `metadata.json` directories—through `open_document_path` / `import_into_document_path` (auto-fitting `doc.camera` to `1360 × 840`), and hands the `Document` to `LaikaWorkbench::new` inside a native `wgpu` window.
 
 ## Build
 
@@ -376,9 +376,9 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 24 · `crates/ui-egui/src/web_io.rs`
 
-- **What you're building:** Browser & desktop file I/O bridge (`poll_file_io`, drag-and-drop `DroppedFile` import, hidden `<input type="file">` picker, and Blob download triggers for `.laika` and `.obj`).
-- **Key invariant:** Routes dropped or selected `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.xyz`, and `.yaml` buffers through `laika_viewer_io` validation gates (`128 MiB` cap) while recording a single undo snapshot per drop batch.
-- **Watch out for:** Revoke the previous `Blob` object URL (`Url::revoke_object_url`) after each browser download so repeated exports never leak browser memory.
+- **What you're building:** Browser & desktop file I/O bridge (`poll_file_io`, drag-and-drop `DroppedFile` import, multi-file `<input type="file" multiple>` picker, Potree 2.0 `metadata.json` + `hierarchy.bin` + `octree.bin` batch pairing, and Blob download triggers for `.laika` and `.obj`).
+- **Key invariant:** Routes dropped or selected `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.ply`, `.xyz`, Potree 2.0 octree batches, and `.yaml` buffers through `laika_viewer_io` validation gates (`128 MiB` cap) while recording a single undo snapshot per batch and auto-fitting empty scenes.
+- **Watch out for:** Prefer `df.path` on native desktop so dropped Potree folders and `.yaml` manifests resolve sibling files on disk, and revoke the previous `Blob` object URL (`Url::revoke_object_url`) on WebAssembly so repeated exports never leak browser memory.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/web_io.rs"
@@ -439,7 +439,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 30 · `apps/laika-viewer/src/main.rs`
 
-- **What you're building:** `56`-line native desktop entry point opening `.laika`, `.yaml`, `.pb`/`.pb.gz`, `.json`, `.obj`, `.xyz`, `.ply`, or Potree `metadata.json` directory paths via `open_document_path` into `LaikaWorkbench` (in crisp flat unlit CAD color by default!).
+- **What you're building:** Native standalone desktop entry point opening `.laika`, `.yaml`, `.pb`/`.pb.gz`, `.json`, `.obj`, `.xyz`, `.ply`, or Potree 2.0 `metadata.json` directories via `open_document_path` into `LaikaWorkbench` (in crisp flat unlit CAD color by default, with `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and `--capture` flags).
 - **Key invariant:** Includes a `#[cfg(target_arch = "wasm32")] fn main() {}` stub so `cargo check --workspace --target wasm32-unknown-unknown` succeeds across the entire workspace.
 - **Watch out for:** Return `std::process::ExitCode::FAILURE` with a clean `stderr` diagnostic on unreadable CLI paths instead of panicking.
 
@@ -449,15 +449,18 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ## Run and observe
 
-Lint, run all `13` `laika-viewer-ui-egui` unit tests, verify `wasm32` compilation, and **launch your live minimal 3D desktop CAD window**:
+Lint, run all `14` `laika-viewer-ui-egui` unit tests plus the `laika-viewer` desktop flag test, verify `wasm32` compilation, and **launch your live standalone 3D desktop CAD window**:
 
 ```sh
 cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
-cargo xtest -p laika-viewer-ui-egui
+cargo xtest -p laika-viewer-ui-egui -p laika-viewer
 cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown
 
-# Open the interactive 3D CAD window in crisp flat unlit color (connected 654-object Wood C++ floor):
+# Open the standalone desktop 3D window in crisp flat unlit color (connected 654-object Wood C++ floor):
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
+
+# Or open any Potree 2.0 directory / metadata.json, .ply, .xyz, or .pb point cloud with splat + EDL:
+# cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- path/to/potree_dir --edl 0.35
 ```
 
 Notice how the viewer opens with only the full-window 3D canvas and the `32 px` bottom `Command:` bar (`Layers` hidden at startup!). Press `A` to toggle Arctic contact shadows, `F` to fit, or type `layer` (watching the inline `"s"` ghost suffix and popup appear) + `Enter` directly on the canvas to open the right-side `Layers` panel, click `quarter_0`, and drag an entire connected bay with live `7-tier` `OSnap`!

@@ -6,7 +6,7 @@ use crate::workbench::LaikaWorkbench;
 use eframe::egui;
 use laika_viewer_doc::Document;
 use laika_viewer_engine::CommandOutput;
-use laika_viewer_io::{import_into_document_bytes, open_document_bytes};
+use laika_viewer_io::import_byte_batch;
 use serde_json::Value;
 
 impl LaikaWorkbench {
@@ -27,37 +27,37 @@ impl LaikaWorkbench {
         };
         match action {
             "download_text" => {
-                let name = str_or(&out.data, "filename", "scene.laika");
-                let text = str_or(&out.data, "content", "");
+                let (n, t) = (
+                    str_or(&out.data, "filename", "scene.laika"),
+                    str_or(&out.data, "content", ""),
+                );
                 #[cfg(target_arch = "wasm32")]
-                wasm::download_bytes(name, text.as_bytes());
+                wasm::download_bytes(n, t.as_bytes());
                 #[cfg(not(target_arch = "wasm32"))]
-                if let Err(e) = std::fs::write(name, text.as_bytes()) {
-                    self.ui_state.push_log(format!("Save `{name}` failed: {e}"));
+                if let Err(e) = std::fs::write(n, t.as_bytes()) {
+                    self.ui_state.push_log(format!("Save `{n}` failed: {e}"));
                 }
             }
-            "pick_open" => {
+            "pick_open" | "pick_import" => {
                 #[cfg(target_arch = "wasm32")]
-                wasm::pick_file(wasm::ACCEPT_OPEN, true, self.ctx.clone());
-            }
-            "pick_import" => {
-                #[cfg(target_arch = "wasm32")]
-                wasm::pick_file(wasm::ACCEPT_IMPORT, false, self.ctx.clone());
+                wasm::pick_file(action == "pick_open", self.ctx.clone());
+                #[cfg(not(target_arch = "wasm32"))]
+                self.ui_state
+                    .push_log("Use `open <path>` or drag onto window".into());
             }
             "open_url" => {
                 #[cfg(target_arch = "wasm32")]
                 wasm::fetch_into_pending(str_or(&out.data, "url", ""), self.ctx.clone());
             }
             "screenshot" => {
-                let name = str_or(&out.data, "filename", "laika-viewport.png").to_owned();
-                self.capture_viewport_png(&name);
+                self.capture_viewport_png(str_or(&out.data, "filename", "laika-viewport.png"))
             }
             _ => {}
         }
     }
 }
 
-/// Import dropped `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.xyz`, or `.yaml` files with 1 undo step.
+/// Import dropped `.laika`, `.pb`, `.json`, `.obj`, `.ply`, `.xyz`, Potree 2.0, or `.yaml` with 1 undo step.
 pub fn import_dropped_files(
     doc: &mut Document,
     state: &mut UiState,
@@ -66,80 +66,69 @@ pub fn import_dropped_files(
     if files.is_empty() {
         return false;
     }
-    let (mut snapshotted, mut count, mut names) = (false, 0_usize, Vec::new());
+    let was_empty = doc.records.is_empty();
+    let (mut snap, mut count, mut names, mut mem) = (false, 0_usize, Vec::new(), Vec::new());
     for df in files {
-        let name = dropped_name(df);
-        match apply_one_dropped(doc, df, &name, &mut snapshotted) {
-            Ok(n) => {
-                count += n;
-                names.push(name);
+        let name = if !df.name.is_empty() {
+            df.name.clone()
+        } else {
+            df.path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map_or_else(|| "drop".into(), |s| s.to_string_lossy().into_owned())
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = &df.path {
+            match apply_native_drop(doc, path, &name, &mut snap) {
+                Ok(n) => {
+                    count += n;
+                    names.push(name);
+                }
+                Err(e) => state.push_log(format!("Drop `{name}` failed: {e}")),
             }
-            Err(err) => state.push_log(format!("Drop `{name}` failed: {err}")),
+            continue;
         }
+        match df.bytes.as_deref() {
+            Some(b) => mem.push((name, b)),
+            None => state.push_log(format!("Drop `{name}` failed: no bytes")),
+        }
+    }
+    if !mem.is_empty() {
+        let (n, nms, errs) = import_byte_batch(doc, &mem, false, &mut snap);
+        count += n;
+        names.extend(nms);
+        errs.into_iter().for_each(|e| state.push_log(e));
+    }
+    if was_empty && !doc.records.is_empty() {
+        let _ = doc
+            .camera
+            .fit_bounds(&doc.selection_or_scene_bounds(), 16.0 / 9.0);
     }
     if !names.is_empty() {
         state.push_log(format!("Imported {} ({count} object(s))", names.join(", ")));
     }
-    snapshotted
+    snap
 }
 
-fn dropped_name(df: &egui::DroppedFile) -> String {
-    if !df.name.is_empty() {
-        return df.name.clone();
-    }
-    df.path
-        .as_ref()
-        .and_then(|p| p.file_name())
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "drop".to_owned())
-}
-
-fn apply_one_dropped(
+#[cfg(not(target_arch = "wasm32"))]
+fn apply_native_drop(
     doc: &mut Document,
-    df: &egui::DroppedFile,
+    path: &std::path::Path,
     name: &str,
-    snap: &mut bool,
-) -> laika_viewer_model::Result<usize> {
-    #[cfg(not(target_arch = "wasm32"))]
-    if df.bytes.is_none()
-        && let Some(path) = &df.path
-    {
-        if !*snap {
-            doc.snapshot_for_undo();
-            *snap = true;
-        }
-        let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".yaml") || lower.ends_with(".yml") || lower.ends_with(".laika") {
-            laika_viewer_io::open_document_path(doc, path)?;
-            return Ok(doc.records.len());
-        }
-        return Ok(laika_viewer_io::import_into_document_path(doc, path)?
-            .1
-            .len());
-    }
-    let bytes = df
-        .bytes
-        .as_deref()
-        .ok_or_else(|| laika_viewer_model::Error::io("dropped file has no bytes"))?;
-    apply_dropped_bytes(doc, name, bytes, snap)
-}
-
-fn apply_dropped_bytes(
-    doc: &mut Document,
-    name: &str,
-    bytes: &[u8],
     snap: &mut bool,
 ) -> laika_viewer_model::Result<usize> {
     if !*snap {
         doc.snapshot_for_undo();
         *snap = true;
     }
-    if name.to_ascii_lowercase().ends_with(".laika") {
-        open_document_bytes(doc, name, bytes)?;
-        Ok(doc.records.len())
-    } else {
-        Ok(import_into_document_bytes(doc, name, bytes)?.1.len())
+    let l = name.to_ascii_lowercase();
+    if l.ends_with(".yaml") || l.ends_with(".yml") || l.ends_with(".laika") {
+        laika_viewer_io::open_document_path(doc, path)?;
+        return Ok(doc.records.len());
     }
+    Ok(laika_viewer_io::import_into_document_path(doc, path)?
+        .1
+        .len())
 }
 
 fn str_or<'a>(v: &'a Value, key: &str, fallback: &'a str) -> &'a str {
@@ -149,16 +138,16 @@ fn str_or<'a>(v: &'a Value, key: &str, fallback: &'a str) -> &'a str {
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod wasm {
     use super::*;
-    use laika_viewer_io::MAX_FILE_BYTES;
+    use laika_viewer_io::{MAX_FILE_BYTES, potree2_sibling_paths};
     use std::cell::RefCell;
     use wasm_bindgen::{JsCast, closure::Closure};
     use wasm_bindgen_futures::JsFuture;
 
-    pub(crate) const ACCEPT_OPEN: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply,.yaml,.yml";
-    pub(crate) const ACCEPT_IMPORT: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply";
+    const ACCEPT_OPEN: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply,.bin,.yaml,.yml";
+    const ACCEPT_IMPORT: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply,.bin";
 
     enum Pending {
-        File(String, Vec<u8>, bool),
+        Batch(Vec<(String, Vec<u8>)>, bool),
         Status(String),
     }
 
@@ -175,15 +164,18 @@ pub(crate) mod wasm {
         let mut changed = false;
         for item in items {
             match item {
-                Pending::File(name, bytes, is_open) => {
-                    doc.snapshot_for_undo();
-                    let res = if is_open {
-                        open_document_bytes(doc, &name, &bytes)
-                    } else {
-                        import_into_document_bytes(doc, &name, &bytes).map(|(m, _)| m)
-                    };
-                    state.push_log(res.unwrap_or_else(|e| format!("File `{name}` failed: {e}")));
-                    changed = true;
+                Pending::Batch(files, is_open) => {
+                    let refs: Vec<_> = files
+                        .iter()
+                        .map(|(n, b)| (n.clone(), b.as_slice()))
+                        .collect();
+                    let mut snap = false;
+                    let (cnt, nms, errs) = import_byte_batch(doc, &refs, is_open, &mut snap);
+                    errs.into_iter().for_each(|e| state.push_log(e));
+                    if !nms.is_empty() {
+                        state.push_log(format!("Loaded {} ({cnt} object(s))", nms.join(", ")));
+                        changed = true;
+                    }
                 }
                 Pending::Status(msg) => state.push_log(msg),
             }
@@ -200,18 +192,10 @@ pub(crate) mod wasm {
         let arr = js_sys::Uint8Array::from(bytes);
         let blob = web_sys::Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&arr)).ok()?;
         let url = web_sys::Url::create_object_url_with_blob(&blob).ok()?;
-        let a = dom
-            .create_element("a")
-            .ok()?
-            .dyn_into::<web_sys::HtmlAnchorElement>()
-            .ok()?;
+        let a: web_sys::HtmlAnchorElement = dom.create_element("a").ok()?.dyn_into().ok()?;
         a.set_href(&url);
         a.set_download(filename);
-        if let Some(body) = dom.body() {
-            let _ = body.append_child(&a);
-        }
         a.click();
-        a.remove();
         LAST_URL.with(|prev| {
             if let Some(old) = prev.borrow_mut().replace(url) {
                 let _ = web_sys::Url::revoke_object_url(&old);
@@ -220,58 +204,70 @@ pub(crate) mod wasm {
         Some(())
     }
 
-    pub(crate) fn pick_file(accept: &str, is_open: bool, ctx: Option<egui::Context>) {
-        let Some(input) = web_sys::window()
+    pub(crate) fn pick_file(is_open: bool, ctx: Option<egui::Context>) {
+        let Some(inp) = web_sys::window()
             .and_then(|w| w.document())
             .and_then(|d| d.create_element("input").ok())
             .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
         else {
             return;
         };
-        input.set_type("file");
-        input.set_accept(accept);
-        let input_cb = input.clone();
+        inp.set_type("file");
+        inp.set_multiple(true);
+        inp.set_accept(if is_open { ACCEPT_OPEN } else { ACCEPT_IMPORT });
+        let inp2 = inp.clone();
         let cb = Closure::<dyn FnMut()>::new(move || {
-            let Some(file) = input_cb.files().and_then(|fl| fl.get(0)) else {
-                return;
-            };
-            let (name, size, ctx2) = (file.name(), file.size(), ctx.clone());
-            if size > MAX_FILE_BYTES as f64 {
-                push_pending(Pending::Status(format!("`{name}` exceeds 128 MiB")), &ctx2);
-                return;
-            }
-            let promise = file.array_buffer();
-            wasm_bindgen_futures::spawn_local(async move {
-                match JsFuture::from(promise).await {
-                    Ok(buf) => {
-                        let b = js_sys::Uint8Array::new(&buf).to_vec();
-                        push_pending(Pending::File(name, b, is_open), &ctx2);
+            let Some(fl) = inp2.files() else { return };
+            let (mut list, ctx2) = (Vec::new(), ctx.clone());
+            for i in 0..fl.length() {
+                if let Some(f) = fl.get(i) {
+                    if f.size() > MAX_FILE_BYTES as f64 {
+                        push_q(Pending::Status(format!("`{}` > 128 MiB", f.name())), &ctx2);
+                        return;
                     }
-                    Err(e) => push_pending(Pending::Status(format!("Read error: {e:?}")), &ctx2),
+                    list.push(f);
+                }
+            }
+            wasm_bindgen_futures::spawn_local(async move {
+                let mut out = Vec::with_capacity(list.len());
+                for f in list {
+                    if let Ok(buf) = JsFuture::from(f.array_buffer()).await {
+                        out.push((f.name(), js_sys::Uint8Array::new(&buf).to_vec()));
+                    }
+                }
+                if !out.is_empty() {
+                    push_q(Pending::Batch(out, is_open), &ctx2);
                 }
             });
         });
-        input.set_onchange(Some(cb.as_ref().unchecked_ref()));
-        input.click();
-        PICKER.with(|slot| *slot.borrow_mut() = Some((input, cb)));
+        inp.set_onchange(Some(cb.as_ref().unchecked_ref()));
+        inp.click();
+        PICKER.with(|slot| *slot.borrow_mut() = Some((inp, cb)));
     }
 
     pub(crate) fn fetch_into_pending(url: &str, ctx: Option<egui::Context>) {
-        let url = url.to_owned();
+        let u = url.to_owned();
         wasm_bindgen_futures::spawn_local(async move {
-            let Some(win) = web_sys::window() else { return };
-            if let Ok(r) = JsFuture::from(win.fetch_with_str(&url)).await
-                && let Ok(resp) = r.dyn_into::<web_sys::Response>()
-                && let Ok(p) = resp.array_buffer()
-                && let Ok(buf) = JsFuture::from(p).await
-            {
-                let b = js_sys::Uint8Array::new(&buf).to_vec();
-                push_pending(Pending::File(url, b, true), &ctx);
+            if let Some(b) = fetch_one(&u).await {
+                let mut batch = vec![(u.clone(), b)];
+                if let Some((hu, ou)) = potree2_sibling_paths(&u) {
+                    batch.extend(fetch_one(&hu).await.map(|hb| (hu, hb)));
+                    batch.extend(fetch_one(&ou).await.map(|ob| (ou, ob)));
+                }
+                push_q(Pending::Batch(batch, true), &ctx);
             }
         });
     }
 
-    fn push_pending(item: Pending, ctx: &Option<egui::Context>) {
+    async fn fetch_one(url: &str) -> Option<Vec<u8>> {
+        let p = web_sys::window()?.fetch_with_str(url);
+        let resp: web_sys::Response = JsFuture::from(p).await.ok()?.dyn_into().ok()?;
+        resp.ok().then_some(())?;
+        let buf = JsFuture::from(resp.array_buffer().ok()?).await.ok()?;
+        Some(js_sys::Uint8Array::new(&buf).to_vec())
+    }
+
+    fn push_q(item: Pending, ctx: &Option<egui::Context>) {
         QUEUE.with(|q| q.borrow_mut().push(item));
         if let Some(c) = ctx {
             c.request_repaint();

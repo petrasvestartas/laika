@@ -231,24 +231,37 @@ mod tests {
     fn dropped_files_import_into_active_layer_with_single_undo_step() {
         let mut doc = Document::new();
         let mut state = UiState::default();
-        let obj = b"v 0 0 0\nv 100 0 0\nv 0 100 0\nf 1 2 3\n".as_slice();
-        let xyz = b"0 0 0\n50 50 50\n".as_slice();
-        let files = vec![
-            egui::DroppedFile {
-                name: "tri.obj".into(),
-                bytes: Some(Arc::from(obj)),
-                ..Default::default()
-            },
-            egui::DroppedFile {
-                name: "pts.xyz".into(),
-                bytes: Some(Arc::from(xyz)),
-                ..Default::default()
-            },
+        let drop = |n: &str, b: &[u8]| egui::DroppedFile {
+            name: n.into(),
+            bytes: Some(Arc::from(b)),
+            ..Default::default()
+        };
+        let files = [
+            drop("tri.obj", b"v 0 0 0\nv 100 0 0\nv 0 100 0\nf 1 2 3\n"),
+            drop("pts.xyz", b"0 0 0\n50 50 50\n"),
         ];
-        assert!(import_dropped_files(&mut doc, &mut state, &files));
-        assert_eq!(doc.records.len(), 2);
+        assert!(import_dropped_files(&mut doc, &mut state, &files) && doc.records.len() == 2);
         assert!(state.status_line.contains("2 object(s)"));
-        assert!(doc.undo().unwrap());
-        assert!(doc.records.is_empty());
+        assert!(doc.undo().unwrap() && doc.records.is_empty());
+    }
+
+    #[test]
+    fn dropped_potree2_trio_decodes_octree_and_fits_camera() {
+        let (mut doc, mut state, mut hier, mut oct) =
+            (Document::new(), UiState::default(), [0_u8; 22], [0_u8; 12]);
+        let meta = br#"{"version":"2.0","name":"dome","points":1,"hierarchy":{"firstChunkSize":22},"offset":[0,0,0],"scale":[0.001,0.001,0.001],"spacing":0.5,"boundingBox":{"min":[0,0,0],"max":[1,1,1]},"attributes":[{"name":"position","size":12,"numElements":3,"elementSize":4,"type":"int32"}]}"#;
+        (hier[0], hier[2], hier[14], oct[0], oct[4], oct[8]) = (1, 1, 12, 100, 200, 250);
+        let d = |n: &str, b: &[u8]| egui::DroppedFile {
+            name: n.into(),
+            bytes: Some(Arc::from(b)),
+            ..Default::default()
+        };
+        let files = [
+            d("metadata.json", meta),
+            d("hierarchy.bin", &hier),
+            d("octree.bin", &oct),
+        ];
+        assert!(import_dropped_files(&mut doc, &mut state, &files) && doc.records.len() == 1);
+        assert!(doc.undo().unwrap() && doc.records.is_empty());
     }
 }

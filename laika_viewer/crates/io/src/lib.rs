@@ -37,3 +37,88 @@ pub use potree::{
     build_default_lod, decode_potree2, is_potree2_metadata_path, load_potree2_with,
     potree2_sibling_paths,
 };
+
+use laika_viewer_doc::Document;
+use laika_viewer_model::{Error, LayerId, Result};
+
+/// Open or import an in-memory batch of `(name, bytes)` files, automatically pairing
+/// Potree 2.0 `metadata.json` with sibling `hierarchy.bin` and `octree.bin` buffers.
+pub fn import_byte_batch(
+    doc: &mut Document,
+    pairs: &[(String, &[u8])],
+    is_open: bool,
+    snap: &mut bool,
+) -> (usize, Vec<String>, Vec<String>) {
+    let has_potree = pairs.iter().any(|(n, _)| is_potree2_metadata_path(n));
+    let (mut count, mut names, mut errs) = (0_usize, Vec::new(), Vec::new());
+    for &(ref name, bytes) in pairs {
+        if has_potree && name.to_ascii_lowercase().ends_with(".bin") {
+            continue;
+        }
+        let res = if is_potree2_metadata_path(name) {
+            load_potree_pair(doc, name, bytes, pairs, is_open, snap)
+        } else {
+            if !*snap {
+                doc.snapshot_for_undo();
+                *snap = true;
+            }
+            if is_open || name.to_ascii_lowercase().ends_with(".laika") {
+                open_document_bytes(doc, name, bytes).map(|_| doc.records.len())
+            } else {
+                import_into_document_bytes(doc, name, bytes).map(|(_, ids)| ids.len())
+            }
+        };
+        match res {
+            Ok(n) => {
+                count += n;
+                names.push(name.clone());
+            }
+            Err(e) => errs.push(format!("File `{name}` failed: {e}")),
+        }
+    }
+    (count, names, errs)
+}
+
+fn load_potree_pair(
+    doc: &mut Document,
+    name: &str,
+    mb: &[u8],
+    pairs: &[(String, &[u8])],
+    is_open: bool,
+    snap: &mut bool,
+) -> Result<usize> {
+    fn base_of(s: &str) -> &str {
+        s.rsplit(['/', '\\']).next().unwrap_or(s)
+    }
+    let cloud = load_potree2_with(name, mb, PotreeOptions::default(), |sib| {
+        let want = base_of(sib);
+        pairs
+            .iter()
+            .find(|(n, _)| base_of(n).eq_ignore_ascii_case(want))
+            .map(|(_, b)| b.to_vec())
+            .ok_or_else(|| {
+                Error::io(format!(
+                    "missing `{want}` (include hierarchy.bin & octree.bin)"
+                ))
+            })
+    })?;
+    if !*snap {
+        doc.snapshot_for_undo();
+        *snap = true;
+    }
+    if is_open {
+        doc.load_session(Document::new().session, LayerId::DEFAULT);
+        doc.active_layer = LayerId::DEFAULT;
+    }
+    let lbl = if cloud.name.trim().is_empty() {
+        "potree".to_owned()
+    } else {
+        cloud.name.clone()
+    };
+    doc.add_point_cloud(cloud, &lbl)?;
+    if is_open {
+        let b = doc.selection_or_scene_bounds();
+        let _ = doc.camera.fit_bounds(&b, 16.0 / 9.0);
+    }
+    Ok(1)
+}
