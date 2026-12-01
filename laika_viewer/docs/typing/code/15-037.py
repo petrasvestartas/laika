@@ -11,7 +11,7 @@ import os, pathlib, shutil, sys
 args = sys.argv[1:]
 root = pathlib.Path(os.environ["MOCK_ROOT"])
 url = args[-1]
-key = url.split("/session-viewer-data/")[-1] if "/session-viewer-data/" in url else url.split("https://mock/")[-1]
+key = url.split("/laika-viewer/")[-1] if "/laika-viewer/" in url else url.split("https://mock/")[-1]
 path = root / "objects" / key
 if "-T" in args:
     config = pathlib.Path(args[args.index("-K")+1])
@@ -26,7 +26,7 @@ if "-T" in args:
         print("200", end="")
 elif "-X" in args and "PUT" in args:
     header = next(value for value in args if value.startswith("x-amz-copy-source: "))
-    source = root / "objects" / header.split("/session-viewer-data/")[-1]
+    source = root / "objects" / header.split("/laika-viewer/")[-1]
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, path)
     with (root / "events").open("a") as events:

@@ -178,19 +178,3 @@ PCURVE → surface_ref + DEFINITIONAL_REPRESENTATION → B_SPLINE_CURVE (in UV s
 | `m_nurbsknot[1]` (flat) | expand from `(v_knot_multiplicities, v_knots)` |
 | `m_cv[u*stride[0] + v*stride[1] .. +dim]` | `control_points[u][v]` |
 | weight grid (if rational) | `RATIONAL_B_SPLINE_SURFACE.weights_data[u][v]` |
-
----
-
-## Sample .step Files Available
-
-```
-laika_data/elements/schoring_foot_0.step    # 1329 entities, 38 ADVANCED_FACE, 3 MANIFOLD_SOLID_BREP
-laika_data/elements/schoring_foot_1.step
-laika_data/elements/schoring_head_0.step
-laika_data/elements/schoring_head_1.step
-laika_data/elements/schoring_body_start_0.step
-laika_data/elements/schoring_body_start_1.step
-laika_data/elements/schoring_body_start_2.step
-laika_data/elements/schoring_body_start_3.step
-laika_data/elements/schoring_body_end_1.step
-```

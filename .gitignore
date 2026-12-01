@@ -133,7 +133,6 @@ laika_tests/laika_*/*_test.json
 # Test roundtrip scratch files written by minitest runs (CWD = repo root). Nothing reads the
 # top-level copies - the viewer consolidates from session_{cpp,py,rust}/serialization/ instead -
 # and instance_ref embeds a fresh random GUID every run, so a tracked copy is pure churn.
-# Scoped to test_* so the committed schoring_*.pb data files stay tracked.
 serialization/test_*
 
 # Viewer .pb assets over GitHub's 50 MB recommendation (125 MB tops, over the 100 MB hard
