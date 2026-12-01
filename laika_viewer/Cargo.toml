@@ -10,6 +10,7 @@ members = [
     "crates/io",
     "crates/engine",
     "crates/ui-egui",
+    "crates/stage",
     "apps/laika-viewer",
     "crates/mcp",
     "apps/laika-viewer-cli",
@@ -43,7 +44,10 @@ laika-viewer-doc = { path = "crates/doc" }
 laika-viewer-io = { path = "crates/io" }
 laika-viewer-engine = { path = "crates/engine" }
 laika-viewer-ui-egui = { path = "crates/ui-egui" }
+laika-viewer-stage = { path = "crates/stage" }
 laika-viewer-mcp = { path = "crates/mcp" }
+ttf-parser = { version = "0.25", default-features = false, features = ["opentype-layout"] }
+swash = "=0.2.10"
 bytemuck = { version = "1.20", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
@@ -85,6 +89,7 @@ laika-viewer-doc.workspace = true
 laika-viewer-io.workspace = true
 laika-viewer-engine.workspace = true
 laika-viewer-ui-egui.workspace = true
+laika-viewer-stage.workspace = true
 laika-viewer-mcp.workspace = true
 getrandom.workspace = true
 

@@ -5,5 +5,5 @@ Every third-party font and graphic asset bundled with `laika_viewer` is permissi
 | Path | Upstream Source | License | License File |
 | --- | --- | --- | --- |
 | `assets/text/NotoSans-*.ttf` | Google Noto Fonts (`NotoSans`, `NotoSansSymbols`, `NotoSansSymbols2`) | SIL Open Font License 1.1 | `assets/text/OFL.txt` |
-| `assets/stage/NewCM*.otf` | Antonis Tsolomitis, New Computer Modern (`NewCM10`, `NewCMMath`, `NewCMMono10`) | GUST Font License 1.0 | `assets/stage/FONTS.md` |
-| `assets/stage/logo-brg.png`, `assets/stage/logo-eth.png` | Block Research Group / ETH Zurich presentation deck headers | Institutional slide assets (`examples/stage/`) | `assets/stage/FONTS.md` |
+| `assets/stage/NewCM*.otf` | Antonis Tsolomitis, New Computer Modern 8.1.1 (`NewCM10-Book`, `NewCM10-Bold`, `NewCMMath-Book`, `NewCMMono10-Book` from CTAN) | GUST Font License 1.0 | `assets/stage/FONTS.md` |
+| `assets/stage/logo-brg.png`, `assets/stage/logo-eth.png` | Block Research Group / ETH Zurich presentation deck marks | Institutional slide assets (`examples/stage/`) | `assets/stage/FONTS.md` |
