@@ -5,7 +5,8 @@ use crate::document::{Document, EntityRecord};
 use crate::layer::Layer;
 use crate::sync::geometry_kind_label;
 use laika_rs::Session;
-use laika_viewer_model::{EntityId, Error, LayerId, Result};
+use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8};
+use std::collections::HashMap;
 
 /// Maximum undo/redo snapshots retained in memory (`AGENTS.md`: bounded collections).
 pub const MAX_UNDO_STEPS: usize = 64;
@@ -83,13 +84,40 @@ impl Document {
         Ok(())
     }
 
-    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects.
+    /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects. Every group of the session's
+    /// tree becomes a layer under `layer`, nested as the groups are and named by its path (`tiling/layer_1_ribs`), so a
+    /// group switches on and off in the Layers panel; an object goes on the layer of the group it sits in.
     pub fn load_session(&mut self, session: Session, layer: LayerId) {
         self.session = session;
         self.records.clear();
         self.selection.clear();
         self.next_entity = 1;
+        let colour = self.layer(layer).map(|l| l.color).unwrap_or(Rgba8::rgb(212, 212, 208));
+        let mut group_layers: HashMap<String, LayerId> = HashMap::new();
         for guid in self.session.order() {
+            // the group path of the object, from the root's child down to its parent
+            let mut path: Vec<String> = Vec::new();
+            if let Some(node) = self.session.get_node(&guid) {
+                let ancestors = node.borrow().ancestors();
+                for group in ancestors.iter().rev().skip(1) {
+                    path.push(group.borrow().name.clone());
+                }
+            }
+            let mut object_layer = layer;
+            for depth in 1..=path.len() {
+                let key = path[..depth].join("/");
+                // a layer of that path already there (a reload of the scene) is kept, with its visibility
+                let parent = object_layer;
+                object_layer = match group_layers.get(&key) {
+                    Some(id) => *id,
+                    None => {
+                        let existing = self.layers.iter().find(|l| l.name == key && l.parent == Some(parent)).map(|l| l.id);
+                        let id = existing.unwrap_or_else(|| self.create_layer(key.clone(), colour, Some(parent)));
+                        group_layers.insert(key, id);
+                        id
+                    }
+                };
+            }
             if let Some(geo) = self.session.get_object(&guid) {
                 let id = EntityId(self.next_entity);
                 self.next_entity += 1;
@@ -105,7 +133,7 @@ impl Document {
                     guid,
                     name,
                     kind,
-                    layer,
+                    layer: object_layer,
                     visible: geo.is_visible(),
                 });
             }

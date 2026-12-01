@@ -7,7 +7,7 @@
 R2_BUCKET="${R2_BUCKET:-laika-viewer}"
 R2_ACCOUNT="${R2_ACCOUNT:-0520459c6817bd96c1e25fcb49461c4e}"
 R2_ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT}.r2.cloudflarestorage.com}"
-R2_PUBLIC="${R2_PUBLIC:-https://pub-dfd304db921140a09a9ad44c30e0aceb.r2.dev}"
+R2_PUBLIC="${R2_PUBLIC:-https://pub-61c744ead6ac43928c9a1b0edf594a0f.r2.dev}"
 R2_PROFILE="r2"
 
 # The relay an open viewer listens on. Posting here turns "within one poll" into "within a
