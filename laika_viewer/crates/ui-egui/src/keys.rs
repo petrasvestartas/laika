@@ -1,11 +1,12 @@
 //! Session Viewer & Rhino3D keyboard ergonomics (`F` Fit, `A` Arctic, `H` Hide,
-//! `S` Show, `Delete`/`Backspace` Delete, `Esc` clear, `Enter` repeat `last_command`,
-//! `Ctrl/Cmd+Z` Undo, `Ctrl+Y`/`Ctrl+Shift+Z` Redo, `Ctrl/Cmd+A` Select All, and
-//! Rhino-style type-anywhere handoff to `Command:` on both native desktop and WASM).
+//! `S` Show, `F10` Controls, `Delete`/`Backspace` Delete, `Esc` step-down/clear,
+//! `Enter` repeat `last_command`, `Ctrl/Cmd+Z` Undo, `Ctrl+Y`/`Ctrl+Shift+Z` Redo,
+//! `Ctrl/Cmd+A` Select All, and Rhino-style type-anywhere handoff to `Command:`).
 
 use crate::command_dock::command_input_egui_id;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Event, Key, Popup};
+use laika_viewer_doc::SelectionMode;
 use serde_json::json;
 
 /// Single-key canvas shortcuts executed instead of opening the command line when `command_input` is empty.
@@ -81,26 +82,32 @@ impl LaikaWorkbench {
             return;
         }
 
-        let (undo, redo, sel_all, has_shortcut_mod) = ui.input(|i| {
+        let (undo, redo, sel_all, f10, has_shortcut_mod) = ui.input(|i| {
             let sc = i.modifiers.command || i.modifiers.ctrl;
             (
                 sc && !i.modifiers.shift && i.key_pressed(Key::Z),
                 (sc && i.key_pressed(Key::Y)) || (sc && i.modifiers.shift && i.key_pressed(Key::Z)),
                 sc && i.key_pressed(Key::A),
+                i.key_pressed(Key::F10),
                 sc || i.modifiers.alt,
             )
         });
         if undo {
-            self.invoke("doc.undo", json!({}));
-            return;
+            return self.invoke("doc.undo", json!({}));
         }
         if redo {
-            self.invoke("doc.redo", json!({}));
-            return;
+            return self.invoke("doc.redo", json!({}));
         }
         if sel_all {
-            self.invoke("select.all", json!({}));
-            return;
+            return self.invoke("select.all", json!({}));
+        }
+        if f10 {
+            let next = if self.doc.selection.mode == SelectionMode::Controls {
+                "object"
+            } else {
+                "controls"
+            };
+            return self.invoke("select.mode", json!({ "mode": next }));
         }
         if text_busy || has_shortcut_mod {
             return;
@@ -172,7 +179,12 @@ impl LaikaWorkbench {
         } else if esc {
             self.ui_state.command_input.clear();
             self.ui_state.completion_visible = false;
-            self.invoke("select.clear", json!({}));
+            if self.doc.selection.escape() {
+                self.doc.bump_revision();
+                self.ui_state.push_log("Selection cleared".to_owned());
+            } else {
+                self.invoke("select.clear", json!({}));
+            }
         } else if enter {
             let prev = self.ui_state.last_command.clone();
             if !prev.is_empty() {
@@ -209,7 +221,6 @@ mod tests {
         assert_eq!(app.doc.display.style, DisplayStyle::Arctic);
         assert!(app.ui_state.command_input.is_empty());
 
-        // Test WASM-style `Event::Key` without `Event::Text` on unfocused canvas:
         let mut in_l = egui::RawInput::default();
         in_l.events.push(Event::Key {
             key: Key::L,

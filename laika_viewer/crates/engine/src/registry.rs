@@ -1,4 +1,4 @@
-//! Authoritative table of all `56` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `57` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_edit as ce;
 use crate::commands_layers as cl;
@@ -44,7 +44,8 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "select.all" | "Select All" | "Select all visible unlocked objects" | &[] => false, ce::cmd_select_all;
     "select.by_id" | "Select By ID" | "Select a single object by its 1-based EntityId" | ce::P_BY_ID => false, ce::cmd_select_by_id;
     "select.clear" | "Clear Selection" | "Deselect all objects" | &[] => false, ce::cmd_select_clear;
-    "select.mode" | "Selection Mode" | "Set selection granularity (object | edge | face)" | ce::P_SELECT_MODE => false, ce::cmd_select_mode;
+    "select.mode" | "Selection Mode" | "Set selection granularity (object | edge | face | controls)" | ce::P_SELECT_MODE => false, ce::cmd_select_mode;
+    "select.lasso" | "Select Lasso" | "Arm freehand polygon lasso selection on the viewport" | &[] => false, ce::cmd_select_lasso;
     "select.hide" | "Hide Selection" | "Hide selected objects (H shortcut)" | &[] => true, ce::cmd_select_hide;
     "select.show" | "Show Hidden" | "Restore all hidden objects (S shortcut)" | &[] => true, ce::cmd_select_show;
     "layer.panel" | "Layers Panel" | "Toggle, open, close, or expand the hierarchical Layers panel" | cl::P_LAYER_PANEL => false, cl::cmd_layer_panel;
@@ -122,7 +123,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 56);
+        assert_eq!(COMMANDS.len(), 57);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

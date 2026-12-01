@@ -47,6 +47,9 @@ pub struct UiState {
     #[serde(default)]
     pub stage_deck: Option<String>,
     #[serde(default)]
+    pub active_osnap: Option<String>,
+    #[serde(default)]
+    pub active_box_mode: Option<String>,
     pub frames_rendered: u64,
 }
 
@@ -69,6 +72,8 @@ impl Default for UiState {
             hovered_gizmo_handle: None,
             gizmo_number_box: None,
             stage_deck: None,
+            active_osnap: None,
+            active_box_mode: None,
             frames_rendered: 0,
         }
     }

@@ -71,28 +71,12 @@ impl SceneGpu {
         };
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         let ubo_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let frame_buf = init(
-            "frame-ubo",
-            bytemuck::bytes_of(&FrameUniform::zeroed()),
-            ubo_usage,
-        );
-        let instance_buf = init(
-            "instances-ssbo",
-            bytemuck::cast_slice(&[InstanceRow::default()]),
-            ssbo,
-        );
-        let translation_buf = init(
-            "translations-ssbo",
-            bytemuck::cast_slice(&[[0.0_f32; 4]]),
-            ssbo,
-        );
-        let bind_group = make_bind_group(
-            dev,
-            &bind_layout,
-            &frame_buf,
-            &instance_buf,
-            &translation_buf,
-        );
+        let frame_buf = init("frame-ubo", bytemuck::bytes_of(&FrameUniform::zeroed()), ubo_usage);
+        let def_row = [InstanceRow::default()];
+        let instance_buf = init("instances-ssbo", bytemuck::cast_slice(&def_row), ssbo);
+        let translation_buf = init("trans-ssbo", bytemuck::cast_slice(&[[0.0_f32; 4]]), ssbo);
+        let bgl = &bind_layout;
+        let bind_group = make_bind_group(dev, bgl, &frame_buf, &instance_buf, &translation_buf);
         let gizmo = GizmoOverlayGpu::new(dev, &bind_layout, fmt);
         let (vbo, mv, sv, pv) = (
             wgpu::BufferUsages::VERTEX,
@@ -160,13 +144,8 @@ impl SceneGpu {
             };
             let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
             self.translation_buf = upload_or_dummy(dev, "translations-ssbo", &reb, ssbo, 16);
-            self.bind_group = make_bind_group(
-                dev,
-                &self.bind_layout,
-                &self.frame_buf,
-                &self.instance_buf,
-                &self.translation_buf,
-            );
+            let (fb, ib, tb) = (&self.frame_buf, &self.instance_buf, &self.translation_buf);
+            self.bind_group = make_bind_group(dev, &self.bind_layout, fb, ib, tb);
         }
     }
 
@@ -218,12 +197,10 @@ impl SceneGpu {
             pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
         }
         if style.draws_solids() && self.index_count > 0 {
-            let pipe = if style == DisplayStyle::XRay {
-                &self.xray_pipe
-            } else if opacity < 0.999 {
-                &self.translucent_pipe
-            } else {
-                &self.mesh_pipe
+            let pipe = match (style == DisplayStyle::XRay, opacity < 0.999) {
+                (true, _) => &self.xray_pipe,
+                (false, true) => &self.translucent_pipe,
+                (false, false) => &self.mesh_pipe,
             };
             pass.set_pipeline(pipe);
             pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
@@ -251,12 +228,22 @@ impl SceneGpu {
         self.gizmo.draw(enc, &self.bind_group, color_view);
     }
 
-    pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 3], [u32; 2]) {
-        (
-            &self.bind_group,
-            [&self.vertex_buf, &self.index_buf, &self.stroke_buf],
-            [self.index_count, self.stroke_count],
-        )
+    pub fn write_instances(&self, rd: &RenderDevice, rows: &[InstanceRow]) {
+        if !rows.is_empty() {
+            rd.queue
+                .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(rows));
+        }
+    }
+
+    pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 4], [u32; 3]) {
+        let (vb, ib, sb, mb) = (
+            &self.vertex_buf,
+            &self.index_buf,
+            &self.stroke_buf,
+            &self.marker_buf,
+        );
+        let cnts = [self.index_count, self.stroke_count, self.marker_count];
+        (&self.bind_group, [vb, ib, sb, mb], cnts)
     }
 
     pub fn bind_group_layout(&self) -> &wgpu::BindGroupLayout {

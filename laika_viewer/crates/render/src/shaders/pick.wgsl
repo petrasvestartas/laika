@@ -108,7 +108,49 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
     out.clip_pos = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, z_biased, clip.w);
     out.world_rel = mix(w0, w1, along);
     out.slot = inst.entity_slot;
-    out.sub_id = s.sub_id;
+    out.sub_id = s.sub_id | 0x80000000u;
+    return out;
+}
+
+struct DotPickIn {
+    @builtin(vertex_index) corner: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) radius_px: f32,
+    @location(2) color_rgba: u32,
+    @location(3) normal_oct: u32,
+    @location(4) object_row: u32,
+    @location(5) sub_id: u32,
+};
+
+@vertex
+fn vs_point(d: DotPickIn) -> PickOut {
+    let inst = instances[d.object_row];
+    var out: PickOut;
+    if ((inst.flags & 4u) != 0u || d.corner >= 6u) {
+        out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world_rel = vec3<f32>(0.0);
+        out.slot = 0u;
+        out.sub_id = 0u;
+        return out;
+    }
+    let world_rel = (inst.model * vec4<f32>(d.pos, 1.0)).xyz + translations[d.object_row].xyz;
+    let c = frame.view_proj * vec4<f32>(world_rel, 1.0);
+    var quad = vec2<f32>(-1.0, -1.0);
+    switch (d.corner) {
+        case 0u: { quad = vec2<f32>(-1.0, -1.0); }
+        case 1u: { quad = vec2<f32>( 1.0, -1.0); }
+        case 2u: { quad = vec2<f32>( 1.0,  1.0); }
+        case 3u: { quad = vec2<f32>(-1.0, -1.0); }
+        case 4u: { quad = vec2<f32>( 1.0,  1.0); }
+        default: { quad = vec2<f32>(-1.0,  1.0); }
+    }
+    let vp = max(frame.viewport_px.xy, vec2<f32>(1.0, 1.0));
+    let rad = max(d.radius_px, 5.0);
+    let z_biased = select(min(c.z * 1.0008, c.w), min(c.z + 6.0e-5, 1.0), abs(c.w - 1.0) < 1.0e-4);
+    out.clip_pos = vec4<f32>(c.xy + (quad * rad / (0.5 * vp)) * c.w, z_biased, c.w);
+    out.world_rel = world_rel;
+    out.slot = inst.entity_slot;
+    out.sub_id = d.sub_id;
     return out;
 }
 

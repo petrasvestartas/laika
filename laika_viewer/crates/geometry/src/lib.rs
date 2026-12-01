@@ -31,4 +31,4 @@ pub use gizmo::{
 };
 pub use gizmo_drag::{GizmoDrag, MIN_SCALE, typed_value};
 pub use laika_rs;
-pub use snap::{SnapCandidate, SnapConfig, SnapKind, snap_point};
+pub use snap::{SnapCandidate, SnapConfig, SnapKind, project_anchored_pixels, snap_point};

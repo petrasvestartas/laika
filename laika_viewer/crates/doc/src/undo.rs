@@ -4,7 +4,7 @@
 use crate::display::GizmoSettings;
 use crate::document::{Document, EntityRecord};
 use crate::layer::Layer;
-use crate::sync::geometry_kind_label;
+use crate::bounds::geometry_kind_label;
 use laika_rs::Session;
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
 

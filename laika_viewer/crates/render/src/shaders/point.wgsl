@@ -78,6 +78,8 @@ fn vs_main(d: DotIn) -> VsOut {
     var col = unpack_rgba8(d.color_rgba);
     if ((inst.flags & 1u) != 0u) {
         col = vec4<f32>(0.90, 0.56, 0.12, 1.0);
+    } else if ((inst.flags & 2u) != 0u) {
+        col = vec4<f32>(0.12, 0.60, 0.78, 1.0);
     }
     out.color = col;
     out.normal_oct = d.normal_oct;

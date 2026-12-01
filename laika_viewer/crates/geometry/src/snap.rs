@@ -9,11 +9,27 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SnapKind {
     Endpoint = 0,
-    Midpoint = 1,
-    Center = 2,
-    Perpendicular = 3,
-    Nearest = 4,
-    Grid = 5,
+    Vertex = 1,
+    Midpoint = 2,
+    Center = 3,
+    Perpendicular = 4,
+    Nearest = 5,
+    Grid = 6,
+}
+
+impl SnapKind {
+    /// Short drafting badge label rendered beside the live `OSnap` cursor marker.
+    pub fn badge_label(self) -> &'static str {
+        match self {
+            Self::Endpoint => "End",
+            Self::Vertex => "Vtx",
+            Self::Midpoint => "Mid",
+            Self::Center => "Cen",
+            Self::Perpendicular => "Perp",
+            Self::Nearest => "Near",
+            Self::Grid => "Grid",
+        }
+    }
 }
 
 /// World-space snap point (`mm`) emitted by scene curves/edges/centres.
@@ -54,12 +70,13 @@ pub fn snap_point(
     let vw = viewport_px[0].max(1.0);
     let vh = viewport_px[1].max(1.0);
     let aspect = vw / vh;
-    let mvp = camera.view_proj_anchored(aspect, [0.0; 3]);
+    let anchor = camera.target_mm();
+    let mvp = camera.view_proj_anchored(aspect, anchor);
 
     if config.enabled {
         let mut best: Option<(SnapKind, f64, [f64; 3])> = None;
         for cand in candidates {
-            let Some(screen) = project_to_pixels(cand.point_mm, &mvp, vw, vh) else {
+            let Some(screen) = project_anchored_pixels(cand.point_mm, anchor, &mvp, vw, vh) else {
                 continue;
             };
             let dx = screen[0] - cursor_px[0];
@@ -104,8 +121,17 @@ pub fn snap_point(
     }
 }
 
-fn project_to_pixels(world_mm: [f64; 3], mvp: &[f32; 16], vw: f64, vh: f64) -> Option<[f64; 2]> {
-    let [x, y, z] = world_mm.map(|v| v as f32);
+/// Project a world `mm` point to viewport pixel coordinates using camera-anchored clip matrix `mvp`.
+pub fn project_anchored_pixels(
+    world_mm: [f64; 3],
+    anchor_mm: [f64; 3],
+    mvp: &[f32; 16],
+    vw: f64,
+    vh: f64,
+) -> Option<[f64; 2]> {
+    let x = (world_mm[0] - anchor_mm[0]) as f32;
+    let y = (world_mm[1] - anchor_mm[1]) as f32;
+    let z = (world_mm[2] - anchor_mm[2]) as f32;
     let cx = f64::from(mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]);
     let cy = f64::from(mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]);
     let cw = f64::from(mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15]);

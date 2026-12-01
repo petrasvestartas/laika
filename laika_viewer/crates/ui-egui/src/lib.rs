@@ -4,19 +4,26 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod box_select;
 pub mod command_dock;
 pub mod completion;
+pub mod controls;
 pub mod dock_popup;
 pub mod fonts;
+pub mod hover;
 pub mod keys;
+pub mod lasso;
 pub mod layer_actions;
 pub mod layer_widgets;
 pub mod layers_panel;
 pub mod number_box;
+pub mod object_drag;
 pub mod picking;
 pub mod state;
 pub mod theme;
+pub mod touch;
 pub mod viewport;
+pub mod viewport_input;
 pub mod workbench;
 
 pub use fonts::install_fonts;

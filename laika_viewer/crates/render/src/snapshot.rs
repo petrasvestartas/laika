@@ -7,8 +7,9 @@ use crate::device::{DisplayStyle, RenderDevice};
 use crate::packet::{GizmoDrawState, ScenePacket};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pick::map_buffer_sync;
+use crate::pipelines::DEPTH_FORMAT;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::pipelines::{DEPTH_FORMAT, begin_cad_pass};
+use crate::pipelines::begin_cad_pass;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::scene_gpu::SceneGpu;
 #[cfg(not(target_arch = "wasm32"))]
@@ -166,13 +167,11 @@ pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> 
     Ok(out)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn create_depth_texture(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
     let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
     create_tex_2d(dev, "depth32f", w, h, DEPTH_FORMAT, u)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn create_tex_2d(
     dev: &wgpu::Device,
     label: &str,

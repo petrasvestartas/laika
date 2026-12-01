@@ -11,6 +11,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod bounds;
 pub mod display;
 pub mod document;
 pub mod layer;
@@ -21,5 +22,5 @@ pub mod undo;
 pub use display::{DisplaySettings, GizmoSettings};
 pub use document::{Document, EntityRecord};
 pub use layer::Layer;
-pub use selection::{SelectionMode, SelectionState};
+pub use selection::{ControlId, ControlNet, SelectionMode, SelectionState, SubTarget};
 pub use undo::MAX_UNDO_STEPS;
