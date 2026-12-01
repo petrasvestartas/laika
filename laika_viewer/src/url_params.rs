@@ -144,7 +144,6 @@ mod wasm {
                 let _ = run_by_id(doc, "view.fit", &json!({}));
             }
             "layers off" => return false,
-            "view names" => {}
             _ => {
                 let _ = run_command_line(doc, line);
             }

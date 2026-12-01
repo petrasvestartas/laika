@@ -1,8 +1,8 @@
-# Tutorial 11 · Headless CLI, diagram generator and 12-stage compiler verifier
+# Tutorial 11 · Headless CLI, diagram generator and 13-stage compiler verifier
 
 ## Goal
 
-Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `verify`, and `render_pb`) providing headless CAD automation (`exec`, `render-pb`), stdio MCP serving (`mcp`), JSON Schema export (`schema`), graceful-font tutorial figure generation (`render-tutorials`), `<= 280`-line & `L0..L6` architecture audits, and the isolated 12-stage Student-Simulator (`verify-stages`).
+Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `verify`, and `render_pb`) providing headless CAD automation (`exec`, `render-pb`), stdio MCP serving (`mcp`), JSON Schema export (`schema`), graceful-font tutorial figure generation (`render-tutorials`), `<= 280`-line & `L0..L6` architecture audits, and the isolated 13-stage Student-Simulator (`verify-stages`).
 
 ![Analytical BRep::cut_by_plane bevelled column and truncated pyramid alongside an extruded rational NURBS arc wall rendered headlessly at 1280x720](../screenshots/tutorials/t11.png)
 

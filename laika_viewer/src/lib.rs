@@ -11,10 +11,14 @@ pub use laika_viewer_mcp as mcp;
 pub use laika_viewer_mesh as mesh;
 pub use laika_viewer_model as model;
 pub use laika_viewer_render as render;
+pub use laika_viewer_stage as stage;
 pub use laika_viewer_ui_egui as ui;
 
 pub mod live;
 pub mod scene;
+pub mod stage_fetch;
+pub mod stage_host;
+pub mod text_overlay;
 pub mod url_params;
 
 #[cfg(target_arch = "wasm32")]
@@ -22,6 +26,7 @@ pub use web_app::{execute_command_json, reload_scene, run_web, ui_state_json};
 
 #[cfg(target_arch = "wasm32")]
 mod web_app {
+    use crate::stage_host::StageHost;
     use crate::url_params::{apply_url_params, install_message_listener, window_aspect};
     use laika_viewer_doc::Document;
     use laika_viewer_engine::run_by_id;
@@ -71,46 +76,57 @@ mod web_app {
             loc.hash().unwrap_or_default(),
         );
         let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
-        let param = |key: &str| params.as_ref().and_then(|p| p.get(key));
+        let param = |k: &str| params.as_ref().and_then(|p| p.get(k));
+        let stage_q = param("stage").filter(|s| !s.trim().is_empty());
+        let stage_ch = param("chapter").and_then(|v| v.parse::<usize>().ok());
+        let stage_st = param("step").and_then(|v| v.parse::<usize>().ok());
+        let stage_th = param("theme").filter(|s| !s.trim().is_empty());
+        let stage_base = crate::scene::data_base(param("data").as_deref());
         let live_cfg = crate::live::LiveConfig::parse(
             param("live").as_deref(),
             param("poll").as_deref(),
             param("data").as_deref(),
         );
 
-        let initial = match crate::scene::decode_hash(&hash) {
-            Ok(Some(s)) => Ok(s),
-            Ok(None) => {
-                let (manifest, base) = match &live_cfg {
-                    Some(cfg) if param("scene").is_none() => {
-                        (cfg.manifest_url.clone(), cfg.base.clone())
-                    }
-                    _ => crate::scene::route_with_path(
-                        param("scene"),
-                        &pathname,
-                        param("data").as_deref(),
-                        live_cfg.is_some(),
-                    ),
-                };
-                crate::scene::load(&manifest, &base).await
-            }
-            Err(e) => Err(e),
-        };
-        let opened = match initial {
-            Ok(sc) => {
-                if let Some(grid) = sc.grid {
-                    doc.display.show_grid = grid;
+        let opened = if stage_q.is_some() && param("scene").is_none() && hash.is_empty() {
+            false
+        } else {
+            let initial = match crate::scene::decode_hash(&hash) {
+                Ok(Some(s)) => Ok(s),
+                Ok(None) => {
+                    let (m, b) = match &live_cfg {
+                        Some(c) if param("scene").is_none() => {
+                            (c.manifest_url.clone(), c.base.clone())
+                        }
+                        _ => crate::scene::route_with_path(
+                            param("scene"),
+                            &pathname,
+                            param("data").as_deref(),
+                            live_cfg.is_some(),
+                        ),
+                    };
+                    crate::scene::load(&m, &b).await
                 }
-                doc.load_session(sc.session, LayerId::DEFAULT);
-                web_sys::console::log_1(&format!("scene '{}': {} items", sc.name, sc.items).into());
-                true
-            }
-            Err(err) => {
-                web_sys::console::warn_1(&format!("no scene opened: {err}").into());
-                false
+                Err(e) => Err(e),
+            };
+            match initial {
+                Ok(sc) => {
+                    if let Some(grid) = sc.grid {
+                        doc.display.show_grid = grid;
+                    }
+                    doc.load_session(sc.session, LayerId::DEFAULT);
+                    web_sys::console::log_1(
+                        &format!("scene '{}': {} items", sc.name, sc.items).into(),
+                    );
+                    true
+                }
+                Err(err) => {
+                    web_sys::console::warn_1(&format!("no scene opened: {err}").into());
+                    false
+                }
             }
         };
-        if !opened {
+        if !opened && stage_q.is_none() {
             let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
         }
         let _ = run_by_id(&mut doc, "view.arctic", &json!({ "enabled": true }));
@@ -120,6 +136,7 @@ mod web_app {
             let _ = doc.camera.fit_bounds(&bounds, window_aspect(&window));
         }
         let initial_objects = doc.records.len();
+        let hide_docs = !chrome || stage_q.is_some();
 
         let runner = eframe::WebRunner::new();
         runner
@@ -128,20 +145,22 @@ mod web_app {
                 eframe::WebOptions::default(),
                 Box::new(move |cc| {
                     EGUI_CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
-                    let mut app = LaikaWorkbench::new(cc, doc);
+                    let mut app = LaikaWorkbench::new(cc, doc)
+                        .with_stage(Box::new(StageHost::new(stage_base)));
+                    (app.ui_state.stage_deck, app.ui_state.stage_theme) = (stage_q, stage_th);
+                    (app.ui_state.stage_chapter, app.ui_state.stage_step) = (stage_ch, stage_st);
                     if !chrome {
-                        app.ui_state.show_toolbar = false;
-                        app.ui_state.show_layers_panel = false;
-                        app.ui_state.show_inspector_panel = false;
-                        app.ui_state.show_command_dock = false;
-                        app.ui_state.show_gizmo = false;
+                        let s = &mut app.ui_state;
+                        (s.show_toolbar, s.show_layers_panel, s.show_inspector_panel) =
+                            (false, false, false);
+                        (s.show_command_dock, s.show_gizmo) = (false, false);
                     }
                     Ok(Box::new(app))
                 }),
             )
             .await?;
 
-        if !chrome && let Some(link) = dom.get_element_by_id("viewer-docs") {
+        if hide_docs && let Some(link) = dom.get_element_by_id("viewer-docs") {
             let _ = link.set_attribute("hidden", "");
             let _ = link.set_attribute("style", "display:none");
         }
@@ -167,9 +186,7 @@ mod web_app {
                     app.doc.active_layer,
                 );
                 app.doc.load_session(scene.session, layer);
-                app.doc.camera = cam;
-                app.doc.display = disp;
-                app.doc.cplane = cp;
+                (app.doc.camera, app.doc.display, app.doc.cplane) = (cam, disp, cp);
                 app.ui_state
                     .push_log(format!("Reloaded '{}' ({} items)", scene.name, scene.items));
                 if let Some(el) = web_sys::window()
@@ -188,7 +205,6 @@ mod web_app {
         });
     }
 
-    /// Reload a named/manifest scene (or the current page route) while preserving camera pose!
     #[wasm_bindgen]
     pub fn reload_scene(url: Option<String>) {
         let my_gen = RELOAD_GEN.with(|g| {
@@ -204,8 +220,7 @@ mod web_app {
             let data = params.as_ref().and_then(|p| p.get("data"));
             let loaded = match url.filter(|s| !s.trim().is_empty()) {
                 Some(u) if u.starts_with("https://") || crate::scene::is_local_url(&u) => {
-                    let b = crate::scene::dir_of(&u);
-                    crate::scene::load(&u, &b).await
+                    crate::scene::load(&u, &crate::scene::dir_of(&u)).await
                 }
                 Some(name) => {
                     let (m, b) =
@@ -215,10 +230,10 @@ mod web_app {
                 None => match crate::scene::decode_hash(&loc.hash().unwrap_or_default()) {
                     Ok(Some(s)) => Ok(s),
                     _ => {
-                        let scene_q = params.as_ref().and_then(|p| p.get("scene"));
+                        let sq = params.as_ref().and_then(|p| p.get("scene"));
                         let path = loc.pathname().unwrap_or_default();
                         let (m, b) =
-                            crate::scene::route_with_path(scene_q, &path, data.as_deref(), false);
+                            crate::scene::route_with_path(sq, &path, data.as_deref(), false);
                         crate::scene::load(&m, &b).await
                     }
                 },

@@ -1,0 +1,217 @@
+//! Collapsible `Graph · N edges` table and deferred `LayerAction` dispatcher for the
+//! Session Viewer right-side `Layers` panel.
+
+use crate::layer_actions::LayerAction;
+use crate::theme::to_color32;
+use crate::workbench::LaikaWorkbench;
+use eframe::egui::{self, Align2, ScrollArea, Sense, Shape, TextStyle};
+use serde_json::json;
+
+impl LaikaWorkbench {
+    pub(crate) fn draw_graph_section(
+        &mut self,
+        ui: &mut egui::Ui,
+        row_h: f32,
+        edge_total: usize,
+        actions: &mut Vec<LayerAction>,
+    ) {
+        let tokens = &self.doc.theme;
+        let (ink, muted) = (to_color32(tokens.ink_primary), to_color32(tokens.ink_muted));
+        let (hdr_r, hdr) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), row_h + 4.0),
+            Sense::click(),
+        );
+        let c = hdr_r.left_center() + egui::vec2(8.0, 0.0);
+        let pts = if self.layers_ui.graph_open {
+            vec![
+                c + egui::vec2(-4.0, -2.0),
+                c + egui::vec2(4.0, -2.0),
+                c + egui::vec2(0.0, 3.0),
+            ]
+        } else {
+            vec![
+                c + egui::vec2(-2.0, -4.0),
+                c + egui::vec2(-2.0, 4.0),
+                c + egui::vec2(3.0, 0.0),
+            ]
+        };
+        ui.painter()
+            .add(Shape::convex_polygon(pts, ink, egui::Stroke::NONE));
+        let font = TextStyle::Body.resolve(ui.style());
+        ui.painter().text(
+            hdr_r.left_center() + egui::vec2(18.0, 0.0),
+            Align2::LEFT_CENTER,
+            format!("Graph · {edge_total} edges"),
+            font.clone(),
+            ink,
+        );
+        if hdr.clicked() {
+            self.layers_ui.graph_open = !self.layers_ui.graph_open;
+        }
+        if !self.layers_ui.graph_open {
+            return;
+        }
+        let half = ui.available_width() * 0.5;
+        let (cr, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::hover());
+        for (lbl, lx) in [("From", cr.left()), ("To", cr.left() + half)] {
+            ui.painter().text(
+                egui::pos2(lx + 2.0, cr.center().y),
+                Align2::LEFT_CENTER,
+                lbl,
+                font.clone(),
+                muted,
+            );
+        }
+        let edges = self.doc.session.graph.get_edges();
+        ScrollArea::vertical()
+            .id_salt("graph-edges")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (u, v) in edges {
+                    let (ra, rb) = (
+                        self.doc.records.iter().find(|r| r.guid == u),
+                        self.doc.records.iter().find(|r| r.guid == v),
+                    );
+                    let na = ra.map_or(u.as_str(), |r| &r.name);
+                    let nb = rb.map_or(v.as_str(), |r| &r.name);
+                    let (rr, resp) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), row_h),
+                        Sense::click(),
+                    );
+                    for (txt, lx) in [(na, rr.left()), (nb, rr.left() + half)] {
+                        ui.painter().text(
+                            egui::pos2(lx + 2.0, rr.center().y),
+                            Align2::LEFT_CENTER,
+                            txt,
+                            font.clone(),
+                            ink,
+                        );
+                    }
+                    if resp.clicked()
+                        && let (Some(a), Some(b)) = (ra, rb)
+                    {
+                        actions.push(LayerAction::SelectPair(a.id, b.id));
+                    }
+                }
+            });
+    }
+
+    pub(crate) fn apply_layer_action(&mut self, act: LayerAction) {
+        match act {
+            LayerAction::Cmd(id, params) => self.invoke(id, params),
+            LayerAction::SelectLayer(lid, add) => {
+                let sub = self.doc.descendant_layers(lid);
+                let ids: Vec<_> = self
+                    .doc
+                    .records
+                    .iter()
+                    .filter(|r| {
+                        sub.contains(&r.layer) && r.visible && !self.doc.is_entity_locked(r.id)
+                    })
+                    .map(|r| r.id)
+                    .collect();
+                if !add {
+                    self.doc.selection.clear();
+                }
+                for id in ids {
+                    if !self.doc.selection.contains(id) {
+                        self.doc.selection.selected.push(id);
+                    }
+                }
+                self.doc.bump_revision();
+            }
+            LayerAction::ToggleObjectVis(eid) => {
+                if let Some(rec) = self.doc.record_mut(eid) {
+                    rec.visible = !rec.visible;
+                    self.doc.bump_revision();
+                }
+            }
+            LayerAction::ToggleObjectLock(eid) => {
+                if let Some(rec) = self.doc.record_mut(eid) {
+                    rec.locked = !rec.locked;
+                    if rec.locked {
+                        self.doc.selection.selected.retain(|&s| s != eid);
+                    }
+                    self.doc.bump_revision();
+                }
+            }
+            LayerAction::SetLayerColor { lid, edge, rgb } => {
+                let hex = rgb.map_or_else(
+                    || "original".into(),
+                    |c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+                );
+                if edge {
+                    let sub = self.doc.descendant_layers(lid);
+                    let val = rgb.map(|[r, g, b]| [r, g, b, 255]);
+                    for rec in &mut self.doc.records {
+                        if sub.contains(&rec.layer) {
+                            rec.edge_color = val;
+                        }
+                    }
+                    self.doc.bump_revision();
+                } else {
+                    self.invoke(
+                        "layer.set_color",
+                        json!({ "layer_id": lid.0, "color": hex }),
+                    );
+                }
+            }
+            LayerAction::SetObjectColor { eid, edge, rgb } => {
+                if let Some(rec) = self.doc.record_mut(eid) {
+                    let val = rgb.map(|[r, g, b]| [r, g, b, 255]);
+                    if edge {
+                        rec.edge_color = val;
+                    } else {
+                        rec.face_color = val;
+                    }
+                    self.doc.bump_revision();
+                }
+            }
+            LayerAction::ChangeObjectLayer(lid) => {
+                let sel = self.doc.selection.selected.clone();
+                for id in sel {
+                    if let Some(rec) = self.doc.record_mut(id) {
+                        rec.layer = lid;
+                    }
+                }
+                self.doc.bump_revision();
+            }
+            LayerAction::CopyObjectLayer(lid) => {
+                let sel = self.doc.selection.selected.clone();
+                let _ = self.doc.run_atomic(|d| {
+                    for id in sel {
+                        if let Some(rec) = d.record(id).cloned()
+                            && let Some(geo) = d.session.get_object(&rec.guid).cloned()
+                        {
+                            let xf = d.world_xform(&rec.guid);
+                            let nid = d.add_geometry(geo, &format!("{} Copy", rec.name), lid)?;
+                            if let Some(nr) = d.record(nid).cloned() {
+                                d.session.set_xform(&nr.guid, xf);
+                            }
+                        }
+                    }
+                    Ok(())
+                });
+            }
+            LayerAction::AssignObjectToActive(eid) => {
+                let active = self.doc.active_layer;
+                if let Some(rec) = self.doc.record_mut(eid) {
+                    rec.layer = active;
+                    self.doc.bump_revision();
+                }
+            }
+            LayerAction::DeleteObject(eid) => {
+                self.invoke("transform.delete", json!({ "ids": [eid.0] }));
+            }
+            LayerAction::SelectPair(a, b) => {
+                self.doc.selection.clear();
+                self.doc.selection.selected.extend([a, b]);
+                self.doc.bump_revision();
+            }
+            LayerAction::StartRename(lid, cur) => {
+                self.layers_ui.renaming = Some((lid, cur, false));
+            }
+        }
+    }
+}

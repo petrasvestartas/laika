@@ -34,7 +34,7 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
         written.push(file.display().to_string());
     }
 
-    for stage in 1..=12_u8 {
+    for stage in 1..=13_u8 {
         let (doc, gizmo) = build_stage_scene(stage)?;
         let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
         let opts = doc.display.to_render_options();
@@ -216,7 +216,33 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }
-        _ => build_two_bay_colonnade_scene(&mut doc)?,
+        12 => build_two_bay_colonnade_scene(&mut doc)?,
+        _ => {
+            let net = doc.create_layer("FunicularNet", Rgba8::rgb(0, 123, 196), None);
+            let forces = doc.create_layer("ThrustVectors", Rgba8::rgb(255, 45, 122), None);
+            doc.active_layer = net;
+            for sy in [-240.0, 240.0] {
+                exec(
+                    &mut doc,
+                    &format!("curve.parabola -480,{sy},0 0,{sy},380 480,{sy},0"),
+                )?;
+                for sx in [-480.0, 480.0] {
+                    exec(&mut doc, &format!("solid.sphere {sx},{sy},0 24"))?;
+                }
+            }
+            for (sx, z) in [(-240.0, 285.0), (0.0, 380.0), (240.0, 285.0)] {
+                exec(&mut doc, &format!("curve.line {sx},-240,{z} {sx},240,{z}"))?;
+                doc.active_layer = forces;
+                exec(
+                    &mut doc,
+                    &format!("curve.arrow {sx},0,{} {sx},0,{z}", z + 150.0),
+                )?;
+                doc.active_layer = net;
+            }
+            doc.selection.clear();
+            exec(&mut doc, "arctic")?;
+            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
+        }
     }
     Ok((doc, gizmo))
 }

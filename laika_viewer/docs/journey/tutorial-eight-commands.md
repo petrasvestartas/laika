@@ -2,7 +2,7 @@
 
 ## Goal
 
-Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_layers`, `commands_view`, `registry`, `aliases`, and `parse`) registering **`53` dotted lowercase `<area>.<thing>` commands** plus Session Viewer / Rhino3D command aliases (`Arctic`, `Layers`, `Layers On`, `Layers Off`, `Layers All`, `Shadows`, `Opacity`, `BBox`, `Hide`, `Show`, `Box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
+Build the `L5` `laika-viewer-engine` crate registering **`113` dotted lowercase `<area>.<thing>` commands** plus multi-word Session Viewer & Rhino3D command aliases (`Arctic`, `Layers`, `Layers On`, `Layers Off`, `Layers All`, `Nurbs Surface Loft`, `Sweep1`, `Sweep2`, `Clipping Plane`, `Orient 3 Points`, `Select Lasso`, `Text`, `View Names`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -21,7 +21,7 @@ Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **12 files** in `crates/engine/` (every file `<= 280` lines):
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **29 files** in `crates/engine/` (every file `<= 280` lines):
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -35,6 +35,23 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 10. `crates/engine/src/registry.rs`
 11. `crates/engine/src/aliases.rs`
 12. `crates/engine/src/parse.rs`
+13. `crates/engine/src/commands_solids_ext.rs`
+14. `crates/engine/src/commands_curves_ext.rs`
+15. `crates/engine/src/surfacing_ext.rs`
+16. `crates/engine/src/commands_surfaces_ext.rs`
+17. `crates/engine/src/commands_edit_ext.rs`
+18. `crates/engine/src/commands_explode_ext.rs`
+19. `crates/engine/src/commands_split_ext.rs`
+20. `crates/engine/src/commands_project_ext.rs`
+21. `crates/engine/src/commands_measure_ext.rs`
+22. `crates/engine/src/commands_query_ext.rs`
+23. `crates/engine/src/commands_gumball.rs`
+24. `crates/engine/src/commands_clip.rs`
+25. `crates/engine/src/commands_render.rs`
+26. `crates/engine/src/commands_file.rs`
+27. `crates/engine/src/commands_text.rs`
+28. `crates/engine/src/tests_modeling.rs`
+29. `crates/engine/src/tests_edit_query.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -188,12 +205,164 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ### Step 12 · `crates/engine/src/parse.rs`
 
-- **What you're building:** `run_command_line` parser plus unit & headless PNG tests (`target/tutorial-08-commands.png`).
-- **Key invariant:** Optional `vec3` origin parameters are skipped automatically when a token lacks `,`, so both `solid.box 120 240 600` and `solid.box 0,0,0 120 240 600` work identically.
-- **Watch out for:** Support `key=value` overrides (`layer.panel mode=all`) alongside positional shorthand.
+- **What you're building:** `run_command_line` parser handling JSON payloads, multi-word Session Viewer phrases, `Clipping Plane` / `Gumball` shorthand, `key=value` overrides, and trailing `rest` strings (`Text 0,0,500 $F_{ji} = q_{ij}\ell_{ij}$`).
+- **Key invariant:** Optional `vec3` and `f64` parameters are skipped automatically when tokens do not match their kind, so both `solid.box 120 240 600` and `solid.box 0,0,0 120 240 600` work identically.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/parse.rs"
+```
+
+### Step 13 · `crates/engine/src/commands_solids_ext.rs`
+
+- **What you're building:** `solid.{pyramid,tetrahedron,octahedron,dodecahedron,icosahedron,quad_sphere,capsule}` supporting both analytical `BRep` and welded `Mesh` output (`mesh=true|false`).
+- **Key invariant:** Every Platonic and quad-sphere generator validates positive finite radii and rests cleanly on or around the requested `CPlane` origin.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_solids_ext.rs"
+```
+
+### Step 14 · `crates/engine/src/commands_curves_ext.rs`
+
+- **What you're building:** `curve.{arrow,nurbs,close,ellipse,parabola}` and `edit.arrowhead` (`none | start | end | both`).
+- **Key invariant:** `curve.nurbs` constructs clamped or periodic `NurbsCurve` splines from `>= 2` 3D control points.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_curves_ext.rs"
+```
+
+### Step 15 · `crates/engine/src/surfacing_ext.rs`
+
+- **What you're building:** Pure surfacing kernels (`loft_curves`, `sweep1_rail`, `sweep2_rails`, `network_surface`, `four_point_surface`) wrapping `laika_rs::Primitives` and Coons/Gordon bilinear blending.
+- **Key invariant:** Normalizes input curve domains to `[0, 1]` in world space before lofting or sweeping so mixed `Line`, `Polyline`, and `NurbsCurve` profiles combine seamlessly.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs"
+```
+
+### Step 16 · `crates/engine/src/commands_surfaces_ext.rs`
+
+- **What you're building:** `surface.{revolve,loft,sweep1,sweep2,network,four_points}` CAD commands driving `surfacing_ext`.
+- **Key invariant:** `surface.revolve` revolves either the currently selected profile curve(s) around a 2-point axis or falls back to a parametric 3-point arc when nothing is selected.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_surfaces_ext.rs"
+```
+
+### Step 17 · `crates/engine/src/commands_edit_ext.rs`
+
+- **What you're building:** `transform.{copy,orient3}` (3-point rigid orthonormal frame alignment) and `edit.{trim,extend}` on curves and lines.
+- **Key invariant:** `transform.orient3` builds source and target Gram–Schmidt frames so assembly parts snap rigidly between 3 reference landmarks without shear.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_edit_ext.rs"
+```
+
+### Step 18 · `crates/engine/src/commands_explode_ext.rs`
+
+- **What you're building:** `edit.explode` decomposing polylines into lines, `BRep`s and `Mesh`es into individual faces, `Element`s into constituent geometry, and `PointCloud`s into points.
+- **Key invariant:** Preserves world transforms and layer assignments on every exploded child entity while removing the parent atomically.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_explode_ext.rs"
+```
+
+### Step 19 · `crates/engine/src/commands_split_ext.rs`
+
+- **What you're building:** `edit.split` splitting curves, surfaces, and `BRep` solids by cutting planes, curve intersections, or normalized parameters.
+- **Key invariant:** Rejects locked entities and rolls back cleanly via `Document::run_atomic` when a cutter misses the target.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_split_ext.rs"
+```
+
+### Step 20 · `crates/engine/src/commands_project_ext.rs`
+
+- **What you're building:** `edit.project` (`XY | YZ | ZX | CPlane | 3Point`), `group.add` (`Session.tree` hierarchy), and `graph.add_edge` (`Session.graph` topological connectivity).
+- **Key invariant:** `graph.add_edge` connects two distinct unlocked entities in `Session.graph`, immediately populating the collapsible `Graph · N edges` table in the `Layers` panel!
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_project_ext.rs"
+```
+
+### Step 21 · `crates/engine/src/commands_measure_ext.rs`
+
+- **What you're building:** Exact SI/mm `measure.{distance,length,area,bounding_box,length_bbox}` using `8×8` Gauss–Legendre tensor-product quadrature on `NurbsSurface` spans and signed triangle-fan integration on `Mesh`/`BRep` faces.
+- **Key invariant:** Reports both CAD millimetres (`mm`, `mm^2`) and SI metres (`m`, `m^2`).
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_measure_ext.rs"
+```
+
+### Step 22 · `crates/engine/src/commands_query_ext.rs`
+
+- **What you're building:** `select.{by_name,small,lock,unlock}`, `snap.mode` (`End | Mid | Center | Vertex | Near | Perp`), and `snap.grid`.
+- **Key invariant:** `select.lock` removes locked objects from `SelectionState` immediately so subsequent transforms skip them.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_query_ext.rs"
+```
+
+### Step 23 · `crates/engine/src/commands_gumball.rs`
+
+- **What you're building:** `gumball.{align,pivot,reset}` (`World | Object | CPlane` alignment and custom `[x, y, z]` mm pivot relocation) plus `Gumball` shorthand parsing.
+- **Key invariant:** Persists `GizmoSettings` on `Document` so `.laika` project archives round-trip custom Gumball pivots.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_gumball.rs"
+```
+
+### Step 24 · `crates/engine/src/commands_clip.rs`
+
+- **What you're building:** `clip.{add,flip,toggle,clear}` and `Clipping Plane [XY|YZ|ZX|Normal|3Point|Flip|On|Off|Fill]` phrase rewriting (`<= 6` simultaneous active planes).
+- **Key invariant:** Creates selectable `ClippingPlane` `Plane` objects synchronized automatically with `SectionPass` solid section caps.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_clip.rs"
+```
+
+### Step 25 · `crates/engine/src/commands_render.rs`
+
+- **What you're building:** `view.{outline,lighting,backfaces,edges,point_size}` and per-object `edit.{color,alpha}` (`face_color`, `edge_color`, and `[0.0, 1.0]` translucency overrides).
+- **Key invariant:** Passing `reset` / `original` clears per-object overrides so layer swatch colors shine through again.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_render.rs"
+```
+
+### Step 26 · `crates/engine/src/commands_file.rs`
+
+- **What you're building:** Headless-safe `file.{save,open,import,export_obj}` and `view.screenshot` commands emitting structured `ui_action` intents when paths are omitted in interactive UI shells.
+- **Key invariant:** Zero file dialogs inside `L5`—headless CLI/MCP callers pass explicit paths while `ui-egui` handles browser downloads and file pickers asynchronously in `L6`.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_file.rs"
+```
+
+### Step 27 · `crates/engine/src/commands_text.rs`
+
+- **What you're building:** `text.add` (`Text [x,y,z] [size] <prose or $TeX$>`) and `view.names` (`View Names On|Off`) 3D viewport annotation commands.
+- **Key invariant:** Stores 3D text on `EntityRecord` backed by a `laika_rs::Point` in `Session` so equations participate in layers, selection, Gumball moves, undo/redo, and `.laika` archives!
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_text.rs"
+```
+
+### Step 28 · `crates/engine/src/tests_modeling.rs`
+
+- **What you're building:** Modeling & surfacing regression suite covering Platonic solids, NURBS curves, `Loft`, `Sweep1`, `Sweep2`, `Network`, `4 Points`, `Revolve`, and `Measure` quadrature.
+- **Key invariant:** Verifies both dotted IDs and multi-word Session Viewer command phrases (`Nurbs Surface Loft`, `Nurbs Nurbs Network`).
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/tests_modeling.rs"
+```
+
+### Step 29 · `crates/engine/src/tests_edit_query.rs`
+
+- **What you're building:** Editing, clipping, query, group/graph, and undo rollback test suite (`Orient 3 Points`, `Explode`, `Split`, `Project`, `Clipping Plane`, `Select Small`, `Snap`).
+- **Key invariant:** Confirms failed commands leave zero orphan entries on `UndoStack`.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/tests_edit_query.rs"
 ```
 
 ## Run and observe

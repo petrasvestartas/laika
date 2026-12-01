@@ -1,10 +1,14 @@
-//! Context-menu builder, expandable child object rows, and deferred `LayerAction`
-//! execution for the right-side hierarchical `Layers` panel.
+//! Session Viewer layer context menu (`Set Current`, `New Layer`, `New Sublayer`,
+//! `Rename Layer`, `Delete Layer`, `Duplicate Layer`, `Change Object Layer`,
+//! `Copy Object Layer`), inline full-selection rename editor, and child object rows.
 
-use crate::layer_widgets::{draw_lamp_icon, draw_left_label};
+use crate::command_dock::select_text_range;
+use crate::layer_widgets::{
+    draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
+};
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, RichText, Shape};
+use eframe::egui::{self, Id, Key, Shape, TextEdit};
 use laika_viewer_doc::EntityRecord;
 use laika_viewer_model::{EntityId, LayerId};
 use serde_json::json;
@@ -14,29 +18,88 @@ pub(crate) enum LayerAction {
     Cmd(&'static str, serde_json::Value),
     SelectLayer(LayerId, bool),
     ToggleObjectVis(EntityId),
+    ToggleObjectLock(EntityId),
+    SetLayerColor {
+        lid: LayerId,
+        edge: bool,
+        rgb: Option<[u8; 3]>,
+    },
+    SetObjectColor {
+        eid: EntityId,
+        edge: bool,
+        rgb: Option<[u8; 3]>,
+    },
+    ChangeObjectLayer(LayerId),
+    CopyObjectLayer(LayerId),
     AssignObjectToActive(EntityId),
     DeleteObject(EntityId),
+    SelectPair(EntityId, EntityId),
     StartRename(LayerId, String),
 }
 
+pub(crate) fn draw_inline_rename(
+    ui: &mut egui::Ui,
+    lid: LayerId,
+    orig_name: &str,
+    name_w: f32,
+    row_h: f32,
+    renaming: &mut Option<(LayerId, String, bool)>,
+    actions: &mut Vec<LayerAction>,
+) {
+    let Some((_, ref mut buf, ref mut focused)) = *renaming else {
+        return;
+    };
+    let edit_id = Id::new("layer-rename");
+    let edit = ui.add_sized(
+        [name_w, row_h],
+        TextEdit::singleline(buf)
+            .id(edit_id)
+            .margin(egui::vec2(2.0, 0.0)),
+    );
+    if !*focused {
+        edit.request_focus();
+        select_text_range(ui.ctx(), edit_id, 0, buf.chars().count());
+        *focused = true;
+    }
+    let (esc, ent) = ui.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter)));
+    if esc {
+        *renaming = None;
+    } else if ent || edit.lost_focus() {
+        let new_name = buf.trim().to_owned();
+        *renaming = None;
+        if !new_name.is_empty() && new_name != orig_name {
+            actions.push(LayerAction::Cmd(
+                "layer.rename",
+                json!({ "layer_id": lid.0, "name": new_name }),
+            ));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn layer_context_menu(
     ui: &mut egui::Ui,
     lid: LayerId,
     name: &str,
-    can_del_count: bool,
+    is_root: bool,
+    is_current: bool,
+    obj_count: usize,
     expanded: &mut BTreeSet<LayerId>,
     actions: &mut Vec<LayerAction>,
 ) {
-    if ui.button("Set Current").clicked() {
-        actions.push(LayerAction::Cmd(
+    let root_msg = "The top layer of a document stays";
+    for (lbl, cmd, arg) in [
+        (
+            "Set Current",
             "layer.set_current",
             json!({ "layer_id": lid.0 }),
-        ));
-        ui.close();
-    }
-    if ui.button("New Layer").clicked() {
-        actions.push(LayerAction::Cmd("layer.create", json!({})));
-        ui.close();
+        ),
+        ("New Layer", "layer.create", json!({})),
+    ] {
+        if ui.button(lbl).clicked() {
+            actions.push(LayerAction::Cmd(cmd, arg));
+            ui.close();
+        }
     }
     if ui.button("New Sublayer").clicked() {
         expanded.insert(lid);
@@ -46,26 +109,62 @@ pub(crate) fn layer_context_menu(
         ));
         ui.close();
     }
-    if ui.button("Rename").clicked() {
+    if ui
+        .add_enabled(!is_root, egui::Button::new("Rename Layer"))
+        .on_disabled_hover_text(root_msg)
+        .clicked()
+    {
         actions.push(LayerAction::StartRename(lid, name.to_owned()));
         ui.close();
     }
-    if ui.button("Duplicate Layer").clicked() {
+    let del_refusal = if is_current {
+        Some("The current layer cannot be deleted")
+    } else if is_root {
+        Some(root_msg)
+    } else {
+        None
+    };
+    if del_refusal.is_some() || obj_count == 0 {
+        if ui
+            .add_enabled(del_refusal.is_none(), egui::Button::new("Delete Layer"))
+            .on_disabled_hover_text(del_refusal.unwrap_or_default())
+            .clicked()
+        {
+            actions.push(LayerAction::Cmd(
+                "layer.delete",
+                json!({ "layer_id": lid.0 }),
+            ));
+            ui.close();
+        }
+    } else {
+        ui.menu_button("Delete Layer", |ui| {
+            ui.label(format!("Also deletes its {obj_count} objects"));
+            if ui.button("Delete Layer and Objects").clicked() {
+                actions.push(LayerAction::Cmd(
+                    "layer.delete",
+                    json!({ "layer_id": lid.0 }),
+                ));
+                ui.close();
+            }
+        });
+    }
+    if ui
+        .add_enabled(!is_root, egui::Button::new("Duplicate Layer"))
+        .on_disabled_hover_text(root_msg)
+        .clicked()
+    {
         actions.push(LayerAction::Cmd(
             "layer.duplicate",
             json!({ "layer_id": lid.0 }),
         ));
         ui.close();
     }
-    let deletable = lid != LayerId::DEFAULT && can_del_count;
-    if ui
-        .add_enabled(deletable, egui::Button::new("Delete Layer"))
-        .clicked()
-    {
-        actions.push(LayerAction::Cmd(
-            "layer.delete",
-            json!({ "layer_id": lid.0 }),
-        ));
+    if ui.button("Change Object Layer").clicked() {
+        actions.push(LayerAction::ChangeObjectLayer(lid));
+        ui.close();
+    }
+    if ui.button("Copy Object Layer").clicked() {
+        actions.push(LayerAction::CopyObjectLayer(lid));
         ui.close();
     }
 }
@@ -76,20 +175,26 @@ impl LaikaWorkbench {
         ui: &mut egui::Ui,
         lid: LayerId,
         depth: usize,
+        row_h: f32,
         child_objs: &[EntityRecord],
         actions: &mut Vec<LayerAction>,
     ) {
-        let layer_vis = self.doc.is_layer_visible(lid);
+        let (l_vis, l_lock) = (
+            self.doc.is_layer_visible(lid),
+            self.doc.is_layer_locked(lid),
+        );
         let tokens = &self.doc.theme;
+        let ink = to_color32(tokens.ink_primary);
         for rec in child_objs {
             let selected = self.doc.selection.contains(rec.id);
-            let obj_bg = ui.painter().add(Shape::Noop);
+            let strip = ui.painter().add(Shape::Noop);
             let oline = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                ui.add_space(((depth + 1).min(8) as f32) * 14.0 + 16.0);
-                let w = (ui.available_width() - 30.0).max(36.0);
-                let muted = to_color32(tokens.ink_muted);
-                let r = draw_left_label(ui, w, 20.0, RichText::new(&rec.name).color(muted), muted);
+                ui.add_space(((depth + 1).min(8) as f32) * 10.0);
+                let _ = draw_expand_arrow(ui, None, row_h, tokens);
+                let w = (ui.available_width() - 3.0 * (row_h + 6.0)).max(24.0);
+                let r = draw_left_label(ui, w, row_h, &rec.name, ink)
+                    .on_hover_text(format!("{} ({})", rec.name, rec.kind));
                 if r.clicked() {
                     let add = ui.input(|i| i.modifiers.shift);
                     actions.push(LayerAction::Cmd(
@@ -98,7 +203,7 @@ impl LaikaWorkbench {
                     ));
                 }
                 r.context_menu(|ui| {
-                    if ui.button("Move to Current Layer").clicked() {
+                    if ui.button("Change to Current Layer").clicked() {
                         actions.push(LayerAction::AssignObjectToActive(rec.id));
                         ui.close();
                     }
@@ -107,11 +212,29 @@ impl LaikaWorkbench {
                         ui.close();
                     }
                 });
-                if draw_lamp_icon(ui, rec.visible, rec.visible && layer_vis, 20.0, tokens).clicked()
+                if draw_vis_icon(ui, false, rec.visible, rec.visible && l_vis, row_h, tokens)
+                    .clicked()
                 {
                     actions.push(LayerAction::ToggleObjectVis(rec.id));
                 }
-                ui.add_space(4.0);
+                if draw_lock_icon(ui, rec.locked, rec.locked || l_lock, row_h, tokens).clicked() {
+                    actions.push(LayerAction::ToggleObjectLock(rec.id));
+                }
+                let faces = matches!(
+                    rec.kind.as_str(),
+                    "Mesh" | "BRep" | "NurbsSurface" | "Element"
+                );
+                let fc = rec.face_color.map(|[r, g, b, _]| [r, g, b]);
+                let ec = rec.edge_color.map(|[r, g, b, _]| [r, g, b]);
+                if let Some((edge, rgb)) =
+                    draw_color_swatch_popup(ui, rec.id.0, faces, fc, ec, row_h, tokens)
+                {
+                    actions.push(LayerAction::SetObjectColor {
+                        eid: rec.id,
+                        edge,
+                        rgb,
+                    });
+                }
             });
             if selected {
                 let r = egui::Rect::from_x_y_ranges(
@@ -119,55 +242,9 @@ impl LaikaWorkbench {
                     oline.response.rect.y_range(),
                 );
                 ui.painter().set(
-                    obj_bg,
-                    Shape::rect_filled(r, 2.0, to_color32(tokens.selection_bg)),
+                    strip,
+                    Shape::rect_filled(r, 0.0, to_color32(tokens.row_selected)),
                 );
-            }
-        }
-    }
-
-    pub(crate) fn apply_layer_action(&mut self, act: LayerAction) {
-        match act {
-            LayerAction::Cmd(id, params) => self.invoke(id, params),
-            LayerAction::SelectLayer(lid, add) => {
-                let sub = self.doc.descendant_layers(lid);
-                let ids: Vec<_> = self
-                    .doc
-                    .records
-                    .iter()
-                    .filter(|r| {
-                        sub.contains(&r.layer) && r.visible && !self.doc.is_layer_locked(r.layer)
-                    })
-                    .map(|r| r.id)
-                    .collect();
-                if !add {
-                    self.doc.selection.clear();
-                }
-                for id in ids {
-                    if !self.doc.selection.contains(id) {
-                        self.doc.selection.selected.push(id);
-                    }
-                }
-                self.doc.bump_revision();
-            }
-            LayerAction::ToggleObjectVis(eid) => {
-                if let Some(rec) = self.doc.records.iter_mut().find(|r| r.id == eid) {
-                    rec.visible = !rec.visible;
-                    self.doc.bump_revision();
-                }
-            }
-            LayerAction::AssignObjectToActive(eid) => {
-                let active = self.doc.active_layer;
-                if let Some(rec) = self.doc.records.iter_mut().find(|r| r.id == eid) {
-                    rec.layer = active;
-                    self.doc.bump_revision();
-                }
-            }
-            LayerAction::DeleteObject(eid) => {
-                self.invoke("transform.delete", json!({ "ids": [eid.0] }));
-            }
-            LayerAction::StartRename(lid, cur) => {
-                self.layers_ui.renaming = Some((lid, cur, false));
             }
         }
     }

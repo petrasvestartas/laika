@@ -23,6 +23,7 @@ nav:
     - "10 · Pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server": docs/journey/tutorial-ten-mcp.md
     - "11 · Native desktop app, headless CLI and stage compiler verifier": docs/journey/tutorial-eleven-cli.md
     - "12 · Zero-JS WebAssembly viewer, Trunk bundle and Chrome WebGPU": docs/journey/tutorial-twelve-web.md
+    - "13 · Stage math presentations, OpenType MATH TeX, FD and TNA": docs/journey/tutorial-thirteen-stage.md
   - Reference guides:
     - Complete implementation: docs/archived/reference-course.md
     - Viewer map and time plan: docs/map.md

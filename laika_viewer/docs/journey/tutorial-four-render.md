@@ -19,22 +19,25 @@ Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `pac
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md). Owns **14 files** in `crates/render/` (every file `<= 280` lines):
+Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md). Owns **17 files** in `crates/render/` (every file `<= 280` lines):
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
 3. `crates/render/src/widget_mesh.rs`
-4. `crates/render/src/packet.rs`
-5. `crates/render/src/pipelines.rs`
-6. `crates/render/src/shaders.rs`
-7. `crates/render/src/shaders/mesh.wgsl`
-8. `crates/render/src/shaders/ribbon.wgsl`
-9. `crates/render/src/shaders/point.wgsl`
-10. `crates/render/src/shaders/grid.wgsl`
-11. `crates/render/src/shaders/ssao.wgsl`
-12. `crates/render/src/shaders/gizmo.wgsl`
-13. `crates/render/src/ssao.rs`
-14. `crates/render/src/scene_gpu.rs`
+4. `crates/render/src/gizmo_gpu.rs`
+5. `crates/render/src/clip.rs`
+6. `crates/render/src/packet.rs`
+7. `crates/render/src/pipelines.rs`
+8. `crates/render/src/shaders.rs`
+9. `crates/render/src/shaders/mesh.wgsl`
+10. `crates/render/src/shaders/ribbon.wgsl`
+11. `crates/render/src/shaders/point.wgsl`
+12. `crates/render/src/shaders/grid.wgsl`
+13. `crates/render/src/shaders/ssao.wgsl`
+14. `crates/render/src/shaders/gizmo.wgsl`
+15. `crates/render/src/shaders/clip.wgsl`
+16. `crates/render/src/ssao.rs`
+17. `crates/render/src/scene_gpu.rs`
 
 ### Append-only checkpoint slice (`Stage 04`)
 
@@ -54,9 +57,11 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 7):
+// Interim crates/render/src/lib.rs for Stage 04 (completed in Tutorial 5 Step 8):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+pub mod clip;
 pub mod device;
+pub mod gizmo_gpu;
 pub mod packet;
 pub mod pipelines;
 pub mod scene_gpu;
@@ -232,6 +237,33 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/scene_gpu.rs"
+```
+
+### Step 15 · `crates/render/src/gizmo_gpu.rs`
+
+- **What you're building:** `GizmoOverlayGpu` managing the dedicated `4x MSAA` cropped Gumball color/resolve/depth tile and `GizmoUniform` (`128 B`) sub-viewport projection.
+- **Key invariant:** Clearing the tile's `Depth32Float` attachment to `0.0` lets the 3D shafts, cones, scale spheres, and rotation torus arcs self-occlude cleanly while always compositing on top of scene solids.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/gizmo_gpu.rs"
+```
+
+### Step 16 · `crates/render/src/clip.rs`
+
+- **What you're building:** `SectionPass` encoding up to `6` arbitrary `Clipping Plane`s with additive `R16Float` front/back winding accumulation (`winding > 0.5`) for solid cross-section caps plus Eye-Dome Lighting (`EDL`) for dense `PointCloud` scans.
+- **Key invariant:** Only `FLAG_CLOSED_SOLID` objects contribute to the signed winding count, so open shells and curves clip cleanly without false section fills.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/clip.rs"
+```
+
+### Step 17 · `crates/render/src/shaders/clip.wgsl`
+
+- **What you're building:** `clip.wgsl` multi-plane solid section-cap winding & resolve shaders (`vs_winding`, `fs_winding`, `fs_cap_resolve`) plus `fs_edl` `Depth32Float` Eye-Dome Lighting shader.
+- **Key invariant:** Intersecting the eye ray with each active clip plane in camera-anchored millimetre space reconstructs exact Reverse-Z cap depth so subsequent edge and Gumball passes depth-test accurately against section caps!
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl"
 ```
 
 ## Run and observe

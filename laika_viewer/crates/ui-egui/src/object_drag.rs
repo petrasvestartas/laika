@@ -81,7 +81,13 @@ impl ObjectDragState {
             doc.selection.select_sub(entity, SubTarget::Control(ctrl));
             let plane = slide_plane(doc, w_mm);
             let snaps = collect_packet_snaps(doc, pkt, true, None, 0.0);
-            self.control = Some(MovingControl { entity, ctrl, plane, snaps, undo_saved: false });
+            self.control = Some(MovingControl {
+                entity,
+                ctrl,
+                plane,
+                snaps,
+                undo_saved: false,
+            });
             return true;
         }
         if doc.selection.selected.is_empty() || doc.selection.mode != SelectionMode::Object {
@@ -89,7 +95,8 @@ impl ObjectDragState {
         }
         let ray = pointer_ray(doc, &vp, pos, vw, vh);
         let tol_mm = ((2.0 * doc.camera.ortho_half_height_mm()) / vh) * 9.0;
-        if !ray_pick_packet(doc, pkt, ray.0, ray.1, tol_mm).is_some_and(|id| doc.selection.contains(id))
+        if !ray_pick_packet(doc, pkt, ray.0, ray.1, tol_mm)
+            .is_some_and(|id| doc.selection.contains(id))
         {
             return false;
         }
@@ -109,12 +116,27 @@ impl ObjectDragState {
         else {
             return false;
         };
-        let (plane, snaps) = (slide_plane(doc, base_mm), collect_packet_snaps(doc, pkt, true, None, 0.0));
-        self.moving = Some(MovingObjects { initials, base_mm, target_mm: base_mm, plane, snaps });
+        let (plane, snaps) = (
+            slide_plane(doc, base_mm),
+            collect_packet_snaps(doc, pkt, true, None, 0.0),
+        );
+        self.moving = Some(MovingObjects {
+            initials,
+            base_mm,
+            target_mm: base_mm,
+            plane,
+            snaps,
+        });
         true
     }
 
-    pub fn drag(&mut self, pos: egui::Pos2, vp: egui::Rect, doc: &mut Document, pkt: &ScenePacket) -> bool {
+    pub fn drag(
+        &mut self,
+        pos: egui::Pos2,
+        vp: egui::Rect,
+        doc: &mut Document,
+        pkt: &ScenePacket,
+    ) -> bool {
         let vw = f64::from(vp.width().max(1.0));
         let vh = f64::from(vp.height().max(1.0));
         let ray = pointer_ray(doc, &vp, pos, vw, vh);
@@ -122,7 +144,8 @@ impl ObjectDragState {
         let tol_mm = ((2.0 * doc.camera.ortho_half_height_mm()) / vh) * doc.snap.aperture_px;
 
         if let Some(c) = &mut self.control {
-            let (Some(tgt), snap) = resolve_target(doc, pkt, vp, cur, [vw, vh], ray, tol_mm, &c.plane, &c.snaps)
+            let (Some(tgt), snap) =
+                resolve_target(doc, pkt, vp, cur, [vw, vh], ray, tol_mm, &c.plane, &c.snaps)
             else {
                 return false;
             };
@@ -134,13 +157,20 @@ impl ObjectDragState {
             self.active_snap = snap;
             return doc.move_control_point(eid, cid, tgt);
         }
-        let Some(m) = &mut self.moving else { return false };
-        let (Some(tgt), snap) = resolve_target(doc, pkt, vp, cur, [vw, vh], ray, tol_mm, &m.plane, &m.snaps)
+        let Some(m) = &mut self.moving else {
+            return false;
+        };
+        let (Some(tgt), snap) =
+            resolve_target(doc, pkt, vp, cur, [vw, vh], ray, tol_mm, &m.plane, &m.snaps)
         else {
             return false;
         };
         m.target_mm = tgt;
-        let d = Xform::translation(tgt[0] - m.base_mm[0], tgt[1] - m.base_mm[1], tgt[2] - m.base_mm[2]);
+        let d = Xform::translation(
+            tgt[0] - m.base_mm[0],
+            tgt[1] - m.base_mm[1],
+            tgt[2] - m.base_mm[2],
+        );
         for (_, guid, init_xf) in &m.initials {
             doc.session.set_xform(guid, &d * init_xf);
         }
@@ -171,7 +201,9 @@ impl ObjectDragState {
         doc.snapshot_for_undo();
         let ids: Vec<EntityId> = m.initials.iter().map(|(id, _, _)| *id).collect();
         let moved = doc.transform_entities(&ids, &Xform::translation(dx, dy, dz));
-        Some(format!("Dragged {moved} object(s) by [{dx:.1}, {dy:.1}, {dz:.1}] mm"))
+        Some(format!(
+            "Dragged {moved} object(s) by [{dx:.1}, {dy:.1}, {dz:.1}] mm"
+        ))
     }
 
     /// Paint `F10` control polygon/grips and the active drag `OSnap` badge.
@@ -187,11 +219,20 @@ fn slide_plane(doc: &Document, origin_mm: [f64; 3]) -> CPlane {
     let (_, _, fwd) = doc.camera.basis();
     let z = doc.cplane.z_axis;
     if (fwd[0] * z[0] + fwd[1] * z[1] + fwd[2] * z[2]).abs() >= 0.18 {
-        CPlane { origin_mm, ..doc.cplane.clone() }
+        CPlane {
+            origin_mm,
+            ..doc.cplane.clone()
+        }
     } else if fwd[1].abs() >= fwd[0].abs() {
-        CPlane { origin_mm, ..CPlane::world_xz() }
+        CPlane {
+            origin_mm,
+            ..CPlane::world_xz()
+        }
     } else {
-        CPlane { origin_mm, ..CPlane::world_yz() }
+        CPlane {
+            origin_mm,
+            ..CPlane::world_yz()
+        }
     }
 }
 
@@ -217,36 +258,19 @@ fn resolve_target(
         return (plane.intersect_ray(ray.0, ray.1), None);
     };
     let show = hit.kind != SnapKind::Nearest
-        || cands.iter().any(|c| c.kind == SnapKind::Nearest && c.point_mm == hit.point_mm);
+        || cands
+            .iter()
+            .any(|c| c.kind == SnapKind::Nearest && c.point_mm == hit.point_mm);
     let anc = doc.camera.target_mm();
     let mvp = doc.camera.view_proj_anchored(vp[0] / vp[1], anc);
     let badge = show
         .then(|| project_anchored_pixels(hit.point_mm, anc, &mvp, vp[0], vp[1]))
         .flatten()
-        .map(|s| (egui::pos2(vp_rect.left() + s[0] as f32, vp_rect.top() + s[1] as f32), hit.kind));
+        .map(|s| {
+            (
+                egui::pos2(vp_rect.left() + s[0] as f32, vp_rect.top() + s[1] as f32),
+                hit.kind,
+            )
+        });
     (Some(hit.point_mm), badge)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use laika_viewer_geometry::StandardView;
-    use laika_viewer_geometry::laika_rs::BRep;
-
-    #[test]
-    fn direct_object_drag_translates_along_cplane_and_records_single_undo_step() {
-        let mut doc = Document::new();
-        doc.camera.set_standard_view(StandardView::Top);
-        (doc.camera.orthographic, doc.camera.target_m, doc.camera.distance_m) = (true, [0.0; 3], 1.0);
-        let id = doc.add_brep(BRep::create_box(100.0, 100.0, 100.0), "Box").unwrap();
-        doc.selection.select_single(id, None);
-        let (pkt, _, _) = doc.build_scene_packet().unwrap();
-        let vp = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
-        let mut drag = ObjectDragState::default();
-        assert!(drag.try_start(egui::pos2(400.0, 300.0), vp, &mut doc, &pkt));
-        assert!(drag.drag(egui::pos2(450.0, 300.0), vp, &mut doc, &pkt));
-        assert!(drag.drag(egui::pos2(500.0, 300.0), vp, &mut doc, &pkt));
-        assert!(drag.end(&mut doc).is_some());
-        assert!(doc.undo().unwrap() && !doc.undo().unwrap());
-    }
 }

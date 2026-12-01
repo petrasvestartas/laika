@@ -1,13 +1,15 @@
-//! Right-side hierarchical `Layers` panel (`show_layers_panel = false` at startup,
-//! toggled by `Layers` / `Layers On` / `Layers Off` / `Layers All` or `layer.panel`).
+//! Session Viewer right-side hierarchical `Layers` panel (`show_layers_panel = false` at
+//! startup, requested via `layer` / `layers` / `Layers On` / `Layers Off` / `Layers All`):
+//! `#f5f5f5` strip with ONLY `–`/`+` at top-left, checkmark `✓` / bulb / lock / swatch rows,
+//! full-width yellow selection highlight, and collapsible `Graph · N edges` table.
 
-use crate::layer_actions::{LayerAction, layer_context_menu};
+use crate::layer_actions::{LayerAction, draw_inline_rename, layer_context_menu};
 use crate::layer_widgets::{
-    draw_color_swatch_popup, draw_expand_arrow, draw_lamp_icon, draw_left_label, draw_lock_icon,
+    draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
 };
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, Frame, Id, Key, Margin, Panel, RichText, ScrollArea, Stroke, TextEdit};
+use eframe::egui::{self, Frame, Panel, ScrollArea, TextStyle};
 use laika_viewer_model::LayerId;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -16,6 +18,8 @@ use std::collections::BTreeSet;
 pub(crate) struct LayersUiState {
     pub expanded: BTreeSet<LayerId>,
     pub renaming: Option<(LayerId, String, bool)>,
+    pub collapsed: bool,
+    pub graph_open: bool,
     pub seen_expand_all: u64,
     pub seeded_rev: u64,
 }
@@ -44,42 +48,54 @@ impl LaikaWorkbench {
             self.layers_ui.seen_expand_all = self.doc.display.layers_expand_all;
         }
 
-        let tokens = self.doc.theme.clone();
-        let border = Stroke::new(
-            tokens.stroke_hairline_px,
-            to_color32(tokens.border_hairline),
-        );
-        let (bg, ink) = (to_color32(tokens.panel_bg), to_color32(tokens.ink_primary));
+        let collapsed = self.layers_ui.collapsed;
+        let width = if collapsed {
+            32.0
+        } else {
+            (root.available_width() / 3.0).clamp(240.0, 413.33334)
+        };
+        let pid = if collapsed {
+            "session-layers-collapsed"
+        } else {
+            "session-layers"
+        };
+        let range = if collapsed {
+            32.0..=32.0
+        } else {
+            240.0..=480.0
+        };
+        let fill = to_color32(self.doc.theme.cell_bg);
         let mut actions: Vec<LayerAction> = Vec::new();
 
-        let full_y = root.max_rect().y_range();
-        Panel::right("laika_layers_panel")
-            .default_size(340.0)
-            .size_range(260.0..=460.0)
-            .resizable(true)
+        Panel::right(pid)
+            .default_size(width)
+            .size_range(range)
             .show_separator_line(false)
-            .frame(Frame::new().fill(bg).inner_margin(Margin::symmetric(8, 6)))
+            .frame(Frame::new().fill(fill).inner_margin(4))
+            .resizable(!collapsed)
             .show_inside(root, |ui| {
-                let left_x = ui.max_rect().left() - 8.0;
-                ui.painter().vline(left_x, full_y, border);
-
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Layers").strong().color(ink));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Close").clicked() {
-                            actions
-                                .push(LayerAction::Cmd("layer.panel", json!({ "enabled": false })));
-                        }
-                        if ui.button("+ Layer").clicked() {
-                            actions.push(LayerAction::Cmd("layer.create", json!({})));
-                        }
-                    });
-                });
-                ui.add_space(3.0);
-                ui.painter()
-                    .hline(ui.max_rect().x_range(), ui.cursor().top(), border);
-                ui.add_space(4.0);
-
+                ui.set_min_width(ui.available_width());
+                let lbl = if collapsed { "+" } else { "–" };
+                if ui
+                    .button(lbl)
+                    .on_hover_text("Collapse or expand panel")
+                    .clicked()
+                {
+                    self.layers_ui.collapsed = !self.layers_ui.collapsed;
+                    ui.ctx().request_repaint();
+                }
+                if collapsed {
+                    return;
+                }
+                let h = ui.text_style_height(&TextStyle::Body).max(18.0);
+                let edge_total = self.doc.session.graph.number_of_edges();
+                let has_graph = edge_total > 0;
+                let rest = (ui.available_height() - if has_graph { h + 4.0 } else { 0.0 }).max(0.0);
+                let tree_h = if has_graph && self.layers_ui.graph_open {
+                    rest * 0.6
+                } else {
+                    rest
+                };
                 let roots: Vec<LayerId> = self
                     .doc
                     .layers
@@ -89,14 +105,21 @@ impl LaikaWorkbench {
                     .collect();
 
                 ScrollArea::vertical()
-                    .id_salt("laika_layers_scroll")
+                    .id_salt("layer-rows")
+                    .max_height(tree_h)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.spacing_mut().interact_size.y = h;
+                        ui.spacing_mut().button_padding.y = 0.0;
                         for rid in roots {
-                            self.draw_layer_subtree(ui, rid, 0, &mut actions);
+                            self.draw_layer_subtree(ui, rid, 0, h, &mut actions);
                         }
                     });
+
+                if has_graph {
+                    self.draw_graph_section(ui, h, edge_total, &mut actions);
+                }
             });
 
         for act in actions {
@@ -109,6 +132,7 @@ impl LaikaWorkbench {
         ui: &mut egui::Ui,
         lid: LayerId,
         depth: usize,
+        row_h: f32,
         actions: &mut Vec<LayerAction>,
     ) {
         if depth > 12 {
@@ -133,60 +157,48 @@ impl LaikaWorkbench {
             .collect();
         let has_children = !child_layers.is_empty() || !child_objs.is_empty();
         let is_open = self.layers_ui.expanded.contains(&lid);
-        let row_h = 22.0_f32;
-        let tokens = &self.doc.theme;
         let is_current = self.doc.active_layer == lid;
+        let sub = self.doc.descendant_layers(lid);
+        let sub_objs: Vec<_> = self
+            .doc
+            .records
+            .iter()
+            .filter(|r| sub.contains(&r.layer))
+            .collect();
+        let row_sel =
+            !sub_objs.is_empty() && sub_objs.iter().all(|r| self.doc.selection.contains(r.id));
+        let tokens = &self.doc.theme;
+        let strip = ui.painter().add(egui::Shape::Noop);
 
-        let bg_slot = ui.painter().add(egui::Shape::Noop);
         let line = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            ui.add_space((depth.min(8) as f32) * 14.0);
+            ui.add_space((depth.min(8) as f32) * 10.0);
             let arrow = draw_expand_arrow(ui, has_children.then_some(is_open), row_h, tokens);
             if arrow.clicked() && has_children && !self.layers_ui.expanded.remove(&lid) {
                 self.layers_ui.expanded.insert(lid);
             }
 
-            let name_w = (ui.available_width() - 72.0).max(40.0);
-            let renaming_this = self
+            let name_w = (ui.available_width() - 3.0 * (row_h + 6.0)).max(24.0);
+            if self
                 .layers_ui
                 .renaming
                 .as_ref()
-                .is_some_and(|(id, _, _)| *id == lid);
-            if renaming_this {
-                if let Some((_, ref mut buf, ref mut focused)) = self.layers_ui.renaming {
-                    let edit = ui.add_sized(
-                        [name_w, row_h],
-                        TextEdit::singleline(buf).id(Id::new("laika-layer-rename")),
-                    );
-                    if !*focused {
-                        edit.request_focus();
-                        *focused = true;
-                    }
-                    let (esc, ent) =
-                        ui.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter)));
-                    if esc {
-                        self.layers_ui.renaming = None;
-                    } else if ent || edit.lost_focus() {
-                        let new_name = buf.trim().to_owned();
-                        self.layers_ui.renaming = None;
-                        if !new_name.is_empty() && new_name != layer.name {
-                            actions.push(LayerAction::Cmd(
-                                "layer.rename",
-                                json!({ "layer_id": lid.0, "name": new_name }),
-                            ));
-                        }
-                    }
-                }
+                .is_some_and(|(id, _, _)| *id == lid)
+            {
+                draw_inline_rename(
+                    ui,
+                    lid,
+                    &layer.name,
+                    name_w,
+                    row_h,
+                    &mut self.layers_ui.renaming,
+                    actions,
+                );
             } else {
-                let text = if is_current {
-                    RichText::new(format!("• {}", layer.name)).strong()
-                } else {
-                    RichText::new(&layer.name)
-                };
-                let tip = format!("{} · {} object(s)", layer.name, child_objs.len());
-                let resp = draw_left_label(ui, name_w, row_h, text, to_color32(tokens.ink_primary))
-                    .on_hover_text(tip);
-                if resp.double_clicked() {
+                let ink = to_color32(tokens.ink_primary);
+                let tip = format!("{} · {} objects", layer.name, sub_objs.len());
+                let resp = draw_left_label(ui, name_w, row_h, &layer.name, ink).on_hover_text(tip);
+                if resp.double_clicked() || resp.triple_clicked() {
                     actions.push(LayerAction::Cmd(
                         "layer.set_current",
                         json!({ "layer_id": lid.0 }),
@@ -197,28 +209,31 @@ impl LaikaWorkbench {
                         ui.input(|i| i.modifiers.shift),
                     ));
                 }
-                let can_del = self.doc.layers.len() > 1;
+                let is_root =
+                    lid == LayerId::DEFAULT && self.doc.layers.first().is_some_and(|f| f.id == lid);
                 resp.context_menu(|ui| {
                     layer_context_menu(
                         ui,
                         lid,
                         &layer.name,
-                        can_del,
+                        is_root,
+                        is_current,
+                        sub_objs.len(),
                         &mut self.layers_ui.expanded,
                         actions,
                     );
                 });
             }
 
-            if draw_lamp_icon(
+            let vis = draw_vis_icon(
                 ui,
+                is_current,
                 layer.visible,
                 self.doc.is_layer_visible(lid),
                 row_h,
                 tokens,
-            )
-            .clicked()
-            {
+            );
+            if vis.clicked() && !is_current {
                 actions.push(LayerAction::Cmd(
                     "layer.set_visible",
                     json!({ "layer_id": lid.0 }),
@@ -238,29 +253,28 @@ impl LaikaWorkbench {
                     json!({ "layer_id": lid.0 }),
                 ));
             }
-            if let Some(hex) = draw_color_swatch_popup(ui, lid, layer.color, row_h, tokens) {
-                actions.push(LayerAction::Cmd(
-                    "layer.set_color",
-                    json!({ "layer_id": lid.0, "color": hex }),
-                ));
+            let c = [layer.color.r, layer.color.g, layer.color.b];
+            let salt = 0x1000_0000_u64 | u64::from(lid.0);
+            if let Some((edge, rgb)) =
+                draw_color_swatch_popup(ui, salt, true, Some(c), None, row_h, tokens)
+            {
+                actions.push(LayerAction::SetLayerColor { lid, edge, rgb });
             }
-            ui.add_space(4.0);
         });
 
-        if is_current {
+        if row_sel {
             let r =
                 egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), line.response.rect.y_range());
             ui.painter().set(
-                bg_slot,
-                egui::Shape::rect_filled(r, 2.0, to_color32(tokens.cell_bg)),
+                strip,
+                egui::Shape::rect_filled(r, 0.0, to_color32(tokens.row_selected)),
             );
         }
-
         if is_open {
-            for sub in child_layers {
-                self.draw_layer_subtree(ui, sub, depth + 1, actions);
+            for sub_id in child_layers {
+                self.draw_layer_subtree(ui, sub_id, depth + 1, row_h, actions);
             }
-            self.draw_layer_object_rows(ui, lid, depth, &child_objs, actions);
+            self.draw_layer_object_rows(ui, lid, depth, row_h, &child_objs, actions);
         }
     }
 }

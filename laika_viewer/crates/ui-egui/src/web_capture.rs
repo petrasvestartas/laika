@@ -114,7 +114,11 @@ mod wasm_shot {
         section.encode_caps(&rd, &mut enc, &gpu, &cv, &dv, &doc.camera, [w, h], &opts);
         if opts.uses_post_pass() {
             let mut ao = SsaoPass::new(&rd, fmt);
-            ao.ambient = if opts.uses_ao() { pkt.ambient() } else { [0.0; 3] };
+            ao.ambient = if opts.uses_ao() {
+                pkt.ambient()
+            } else {
+                [0.0; 3]
+            };
             ao.outline_px = if opts.outlines { opts.outline_px } else { 0.0 };
             ao.ground = opts.uses_ao() && opts.ground_shadow;
             ao.encode(

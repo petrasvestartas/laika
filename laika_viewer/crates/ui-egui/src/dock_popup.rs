@@ -1,13 +1,61 @@
-//! Floating completion popup (`egui::Area` anchored above `Command:`) and `Up`/`Down`/`Tab`
-//! keyboard navigation for `LaikaWorkbench`.
+//! Floating completion popup (`egui::Area` anchored above `Command:`), inline ghost
+//! suffix painter, and `Up`/`Down`/`Tab`/`Enter`/`Escape` dispatch for `LaikaWorkbench`.
 
 use crate::command_dock::move_cursor_to_end;
 use crate::completion::{CompletionItem, completion_choices, resolve_submitted_line};
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, Align2, Area, Frame, Id, Margin, Order, ScrollArea, Stroke};
+use eframe::egui::{
+    self, Align2, Area, Color32, FontId, Frame, Id, Margin, Order, ScrollArea, Stroke,
+};
 
 impl LaikaWorkbench {
+    pub(crate) fn paint_inline_ghost(
+        &self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        muted: Color32,
+        ink: Color32,
+    ) {
+        if resp.has_focus() && self.ui_state.command_input.is_empty() {
+            let cy = resp.rect.center().y;
+            ui.painter().vline(
+                resp.rect.left(),
+                (cy - 7.0)..=(cy + 7.0),
+                Stroke::new(1.5_f32, ink),
+            );
+            return;
+        }
+        let typed = self.ui_state.command_input.as_str();
+        if !self.ui_state.completion_visible || typed.is_empty() || typed.ends_with(' ') {
+            return;
+        }
+        let choices = completion_choices(typed);
+        let Some(item) = choices.get(self.ui_state.completion_index) else {
+            return;
+        };
+        if !item
+            .display
+            .to_ascii_lowercase()
+            .starts_with(&typed.to_ascii_lowercase())
+            || item.display.chars().count() <= typed.chars().count()
+        {
+            return;
+        }
+        let suffix: String = item.display.chars().skip(typed.chars().count()).collect();
+        let font = FontId::proportional(14.0);
+        let w = ui.fonts_mut(|f| {
+            f.layout_no_wrap(typed.to_owned(), font.clone(), ink)
+                .size()
+                .x
+        });
+        let pos = egui::pos2(resp.rect.left() + w + 2.0, resp.rect.center().y);
+        if pos.x + 8.0 < resp.rect.right() {
+            ui.painter()
+                .text(pos, Align2::LEFT_CENTER, suffix, font, muted);
+        }
+    }
+
     pub(crate) fn apply_dock_key_nav(
         &mut self,
         ctx: &egui::Context,
@@ -55,9 +103,9 @@ impl LaikaWorkbench {
         let t = &self.doc.theme;
         let border = Stroke::new(t.stroke_hairline_px, to_color32(t.border_hairline));
         let mut clicked = None;
-        Area::new(Id::new("laika-command-completions"))
+        Area::new(Id::new("command-completions"))
             .pivot(Align2::LEFT_BOTTOM)
-            .fixed_pos(egui::pos2(edit_rect.left(), (dock_top - 1.0).max(24.0)))
+            .fixed_pos(egui::pos2(edit_rect.left(), dock_top.max(22.0)))
             .order(Order::Foreground)
             .show(ctx, |ui| {
                 Frame::new()
@@ -65,10 +113,10 @@ impl LaikaWorkbench {
                     .stroke(border)
                     .inner_margin(Margin::same(5))
                     .show(ui, |ui| {
-                        ui.set_width(210.0);
+                        ui.set_width(216.0);
                         ScrollArea::vertical()
-                            .id_salt("laika-comp-scroll")
-                            .max_height(210.0)
+                            .id_salt("command-choices")
+                            .max_height(220.0)
                             .show(ui, |ui| {
                                 for (idx, item) in choices.iter().enumerate() {
                                     let sel = idx == self.ui_state.completion_index;
@@ -84,6 +132,19 @@ impl LaikaWorkbench {
                     });
             });
         clicked
+    }
+
+    pub(crate) fn finish_dock_command(&mut self, cancel: bool, pending: Option<String>) {
+        if cancel {
+            self.ui_state.command_input.clear();
+            self.ui_state.completion_visible = false;
+            self.browsed_popup = false;
+            self.invoke("select.clear", serde_json::json!({}));
+        } else if let Some(cmd) = pending {
+            self.ui_state.command_input.clear();
+            self.ui_state.completion_visible = false;
+            let _ = self.execute_line(&cmd);
+        }
     }
 }
 

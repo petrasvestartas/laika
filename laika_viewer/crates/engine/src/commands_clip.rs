@@ -36,7 +36,9 @@ pub(crate) fn out(
 
 pub fn cmd_clip_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     if doc.display.clip_count >= MAX_CLIP_PLANES {
-        return Err(Error::out_of_bounds("at most 6 clipping planes can be active"));
+        return Err(Error::out_of_bounds(
+            "at most 6 clipping planes can be active",
+        ));
     }
     let arr = args
         .get("points")
@@ -90,7 +92,10 @@ pub fn cmd_clip_flip(doc: &mut Document, _args: &Value) -> Result<CommandOutput>
         .selected
         .iter()
         .copied()
-        .filter(|&id| doc.record(id).is_some_and(|r| is_clipping_plane_name(&r.name)))
+        .filter(|&id| {
+            doc.record(id)
+                .is_some_and(|r| is_clipping_plane_name(&r.name))
+        })
         .collect();
     let targets: Vec<EntityId> = if sel_clips.is_empty() {
         doc.records
@@ -111,8 +116,14 @@ pub fn cmd_clip_flip(doc: &mut Document, _args: &Value) -> Result<CommandOutput>
             let Some(Geometry::Plane(pln)) = doc.session.get_object(&rec.guid).cloned() else {
                 continue;
             };
-            let xf = world_xforms.get(&rec.guid).cloned().unwrap_or_else(Xform::identity);
-            let (wo, wx) = (xf.transform_point(&pln.origin()), xf.transform_vector(&pln.x_axis()));
+            let xf = world_xforms
+                .get(&rec.guid)
+                .cloned()
+                .unwrap_or_else(Xform::identity);
+            let (wo, wx) = (
+                xf.transform_point(&pln.origin()),
+                xf.transform_vector(&pln.x_axis()),
+            );
             let len = (wx[0] * wx[0] + wx[1] * wx[1] + wx[2] * wx[2]).sqrt();
             if len > 1.0e-9 {
                 let axis = Vector::new(wx[0] / len, wx[1] / len, wx[2] / len);
@@ -130,11 +141,21 @@ pub fn cmd_clip_flip(doc: &mut Document, _args: &Value) -> Result<CommandOutput>
     if doc.display.clip_count == 0 {
         return Err(Error::invalid("no active clipping planes to flip"));
     }
-    for pl in doc.display.clip_planes.iter_mut().take(doc.display.clip_count) {
+    for pl in doc
+        .display
+        .clip_planes
+        .iter_mut()
+        .take(doc.display.clip_count)
+    {
         *pl = [-pl[0], -pl[1], -pl[2], -pl[3]];
     }
     doc.bump_revision();
-    out("clip.flip", "Flipped clipping planes", Vec::new(), json!({ "flipped": doc.display.clip_count }))
+    out(
+        "clip.flip",
+        "Flipped clipping planes",
+        Vec::new(),
+        json!({ "flipped": doc.display.clip_count }),
+    )
 }
 
 pub fn cmd_clip_toggle(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -146,7 +167,11 @@ pub fn cmd_clip_toggle(doc: &mut Document, args: &Value) -> Result<CommandOutput
     } else if args.get("fill").is_none() {
         doc.display.clip_enabled = !doc.display.clip_enabled;
     }
-    let s = if doc.display.clip_enabled { "On" } else { "Off" };
+    let s = if doc.display.clip_enabled {
+        "On"
+    } else {
+        "Off"
+    };
     out(
         "clip.toggle",
         format!("Clipping Plane {s}"),
@@ -199,7 +224,9 @@ pub(crate) fn rewrite_phrase(trimmed: &str) -> Option<String> {
         ("view", Some("backfaces"), _) => Some(format!("view.backfaces {}", words[2..].join(" "))),
         ("view", Some("show"), Some("edges")) => Some("view.edges true".to_owned()),
         ("view", Some("hide"), Some("edges")) => Some("view.edges false".to_owned()),
-        ("view", Some("point"), Some("size")) => Some(format!("view.point_size {}", words[3..].join(" "))),
+        ("view", Some("point"), Some("size")) => {
+            Some(format!("view.point_size {}", words[3..].join(" ")))
+        }
         ("view", Some("wireframe" | "shaded" | "xray" | "arctic"), _) => {
             Some(format!("view.display_mode {}", words[1]))
         }
@@ -210,9 +237,14 @@ pub(crate) fn rewrite_phrase(trimmed: &str) -> Option<String> {
         }
         ("select", Some("all"), _) => Some("select.all".to_owned()),
         ("edge", Some("color"), _) if words.len() == 5 && words[2].parse::<u8>().is_ok() => {
-            Some(format!("edit.color edge=true {},{},{}", words[2], words[3], words[4]))
+            Some(format!(
+                "edit.color edge=true {},{},{}",
+                words[2], words[3], words[4]
+            ))
         }
-        ("edge", Some("color"), _) => Some(format!("edit.color edge=true {}", words[2..].join(" "))),
+        ("edge", Some("color"), _) => {
+            Some(format!("edit.color edge=true {}", words[2..].join(" ")))
+        }
         ("color", _, _) if words.len() == 4 && words[1].parse::<u8>().is_ok() => {
             Some(format!("edit.color {},{},{}", words[1], words[2], words[3]))
         }

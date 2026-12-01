@@ -49,11 +49,13 @@ pub fn apply_click_pick(
     }
     match filter {
         PickFilter::Edges => hit.map(|h| {
-            doc.selection.select_sub(h.entity, SubTarget::Edge(h.sub_id));
+            doc.selection
+                .select_sub(h.entity, SubTarget::Edge(h.sub_id));
             format!("Selected Edge #{} on #{}", h.sub_id, h.entity.0)
         }),
         PickFilter::Faces => hit.map(|h| {
-            doc.selection.select_sub(h.entity, SubTarget::Face(h.sub_id));
+            doc.selection
+                .select_sub(h.entity, SubTarget::Face(h.sub_id));
             format!("Selected Face #{} on #{}", h.sub_id, h.entity.0)
         }),
         PickFilter::Any => {
@@ -136,6 +138,28 @@ pub fn paint_control_net(painter: &egui::Painter, doc: &Document, vp: egui::Rect
     }
 }
 
+/// Apply `found` IDs to `SelectionState` (`Shift` adds, `Ctrl` removes, plain replaces).
+pub fn apply_selection_set(
+    sel: &mut laika_viewer_doc::SelectionState,
+    found: &[EntityId],
+    shift: bool,
+    ctrl: bool,
+) -> usize {
+    if ctrl {
+        sel.selected.retain(|id| !found.contains(id));
+    } else if shift {
+        for &id in found {
+            if !sel.selected.contains(&id) {
+                sel.selected.push(id);
+            }
+        }
+    } else {
+        sel.selected = found.to_vec();
+    }
+    (sel.sub_target, sel.active_sub_id) = (None, None);
+    sel.selected.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,14 +167,31 @@ mod tests {
 
     #[test]
     fn sub_object_pick_filter_routes_ctrl_edge_ctrl_shift_face_and_f10_controls() {
-        assert_eq!(effective_pick_filter(SelectionMode::Object, false, true), PickFilter::Edges);
-        assert_eq!(effective_pick_filter(SelectionMode::Object, true, true), PickFilter::Faces);
-        assert_eq!(effective_pick_filter(SelectionMode::Edge, false, false), PickFilter::Edges);
+        assert_eq!(
+            effective_pick_filter(SelectionMode::Object, false, true),
+            PickFilter::Edges
+        );
+        assert_eq!(
+            effective_pick_filter(SelectionMode::Object, true, true),
+            PickFilter::Faces
+        );
+        assert_eq!(
+            effective_pick_filter(SelectionMode::Edge, false, false),
+            PickFilter::Edges
+        );
 
         let mut doc = Document::new();
-        let id = doc.add_line(Line::from_points(&Point::new(0.0, 0.0, 0.0), &Point::new(90.0, 0.0, 0.0)), "L");
+        let id = doc.add_line(
+            Line::from_points(&Point::new(0.0, 0.0, 0.0), &Point::new(90.0, 0.0, 0.0)),
+            "L",
+        );
         let vp = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 480.0));
-        let hit = Some(PickHit { entity: id, sub_id: 3, distance_px_sq: 0, is_edge: true });
+        let hit = Some(PickHit {
+            entity: id,
+            sub_id: 3,
+            distance_px_sq: 0,
+            is_edge: true,
+        });
         apply_click_pick(&mut doc, vp, None, hit, PickFilter::Edges, false, true);
         assert_eq!(doc.selection.sub_target, Some(SubTarget::Edge(3)));
         apply_click_pick(&mut doc, vp, None, hit, PickFilter::Faces, true, true);

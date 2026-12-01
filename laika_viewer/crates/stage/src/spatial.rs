@@ -67,10 +67,12 @@ impl Scene3 {
             self.serial = stage.cam_serial;
             self.last_rect = rect_key;
             self.doc.camera.orthographic = true;
-            self.doc.camera.yaw_rad = cam.yaw.to_radians();
-            self.doc.camera.pitch_rad = cam.pitch.to_radians().clamp(-MAX_PITCH_RAD, MAX_PITCH_RAD);
+            self.doc.camera.yaw_rad = (cam.yaw + stage.user[0]).to_radians();
+            self.doc.camera.pitch_rad = (cam.pitch + stage.user[1])
+                .to_radians()
+                .clamp(-MAX_PITCH_RAD, MAX_PITCH_RAD);
             let vh = f64::from(rect_3d.height().max(1.0));
-            let zoom_pts = (cam.zoom * f64::from(scene_side.k)).max(1e-3);
+            let zoom_pts = (cam.zoom * stage.user[2].max(0.05) * f64::from(scene_side.k)).max(1e-3);
             let tan_half = (0.5 * self.doc.camera.fov_y_rad).tan().max(1e-4);
             self.doc.camera.distance_m = (vh / (2.0 * zoom_pts * tan_half)).clamp(0.05, 1.0e5);
 

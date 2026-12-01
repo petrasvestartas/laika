@@ -8,7 +8,7 @@ use crate::selection::SelectionState;
 use crate::undo::UndoEntry;
 use laika_rs::{
     BRep, Element, Line, Mesh, NurbsCurve, NurbsSurface, Plane, Point, PointCloud, Polyline,
-    Session, Xform,
+    Session,
 };
 use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ThemeTokens};
@@ -36,6 +36,10 @@ pub struct EntityRecord {
     pub edge_color: Option<[u8; 4]>,
     #[serde(default)]
     pub alpha: Option<f32>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub text_size_pt: Option<f32>,
 }
 
 /// Complete CAD document shared across desktop UI, web WASM, CLI, and MCP.
@@ -214,43 +218,23 @@ impl Document {
         } else {
             name.to_owned()
         };
+        let layer = self.active_layer;
         self.records.push(EntityRecord {
             id,
             guid,
             name: label,
             kind: kind.to_owned(),
-            layer: self.active_layer,
+            layer,
             visible: true,
             locked: false,
             face_color: None,
             edge_color: None,
             alpha: None,
+            text: None,
+            text_size_pt: None,
         });
         self.bump_revision();
         id
-    }
-
-    pub fn transform_entities(&mut self, ids: &[EntityId], delta: &Xform) -> usize {
-        let (mut moved, mut had_clip) = (0, false);
-        for &id in ids {
-            let Some(rec) = self.record(id).cloned() else {
-                continue;
-            };
-            if rec.locked || self.is_layer_locked(rec.layer) {
-                continue;
-            }
-            had_clip |= is_clipping_plane_name(&rec.name);
-            let current = self.session.xform(&rec.guid);
-            self.session.set_xform(&rec.guid, delta * &current);
-            moved += 1;
-        }
-        if moved > 0 {
-            if had_clip {
-                self.sync_clipping_planes();
-            }
-            self.bump_revision();
-        }
-        moved
     }
 
     pub fn delete_entities(&mut self, ids: &[EntityId]) -> usize {

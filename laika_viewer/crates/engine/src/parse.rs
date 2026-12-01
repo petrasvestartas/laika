@@ -61,27 +61,17 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     let (mut positional_idx, mut tok_idx) = (0_usize, 0_usize);
     while tok_idx < tokens.len() {
         let tok = tokens[tok_idx];
-        if let Some((k, v)) = tok.split_once('=') {
+        if let Some((k, v)) = tok.split_once('=')
+            && spec.params.iter().any(|p| p.name == k)
+        {
             map.insert(k.to_owned(), coerce_token(v, "", doc)?);
-            tok_idx += 1;
-            continue;
-        }
-        if spec.params.get(positional_idx).is_some_and(|p| p.kind == "rest") {
-            map.insert(
-                spec.params[positional_idx].name.to_owned(),
-                Value::String(tokens[tok_idx..].join(" ")),
-            );
-            break;
-        }
-        if has_mesh_opt && (tok.eq_ignore_ascii_case("mesh") || tok.eq_ignore_ascii_case("brep")) {
-            map.insert("mesh".to_owned(), Value::Bool(tok.eq_ignore_ascii_case("mesh")));
             tok_idx += 1;
             continue;
         }
         let is_coord = tok.contains(',') || tok.contains('<');
         while let Some(param) = spec.params.get(positional_idx) {
             let skip_vec3 = !param.required && !is_coord && param.kind == "vec3";
-            let skip_f64 = !param.required && is_coord && param.kind == "f64";
+            let skip_f64 = !param.required && param.kind == "f64" && tok.parse::<f64>().is_err();
             let skip_bool = !param.required && param.kind == "bool" && !is_bool_word(tok);
             let skip_mode =
                 id == "clip.add" && param.name == "mode" && ClipMode::parse(tok).is_none();
@@ -90,6 +80,30 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
             } else {
                 break;
             }
+        }
+        if spec
+            .params
+            .get(positional_idx)
+            .is_some_and(|p| p.kind == "rest")
+        {
+            map.insert(
+                spec.params[positional_idx].name.to_owned(),
+                Value::String(tokens[tok_idx..].join(" ")),
+            );
+            break;
+        }
+        if let Some((k, v)) = tok.split_once('=') {
+            map.insert(k.to_owned(), coerce_token(v, "", doc)?);
+            tok_idx += 1;
+            continue;
+        }
+        if has_mesh_opt && (tok.eq_ignore_ascii_case("mesh") || tok.eq_ignore_ascii_case("brep")) {
+            map.insert(
+                "mesh".to_owned(),
+                Value::Bool(tok.eq_ignore_ascii_case("mesh")),
+            );
+            tok_idx += 1;
+            continue;
         }
         if let Some(param) = spec.params.get(positional_idx) {
             if param.kind == "points" {
@@ -113,7 +127,11 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
             {
                 map.insert(
                     param.name.to_owned(),
-                    json!([coerce_f64(dx, "x")?, coerce_f64(dy, "y")?, coerce_f64(dz, "z")?]),
+                    json!([
+                        coerce_f64(dx, "x")?,
+                        coerce_f64(dy, "y")?,
+                        coerce_f64(dz, "z")?
+                    ]),
                 );
                 positional_idx += 1;
                 tok_idx += 3;
@@ -148,7 +166,10 @@ fn apply_section_shorthand(
 }
 
 fn is_bool_word(tok: &str) -> bool {
-    matches!(tok.to_ascii_lowercase().as_str(), "true" | "false" | "on" | "off")
+    matches!(
+        tok.to_ascii_lowercase().as_str(),
+        "true" | "false" | "on" | "off"
+    )
 }
 
 fn coerce_f64(v: f64, label: &str) -> Result<Value> {

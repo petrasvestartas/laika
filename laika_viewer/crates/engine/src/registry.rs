@@ -1,4 +1,4 @@
-//! Authoritative table of all `111` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `113` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_clip as ccl;
 use crate::commands_curves_ext as ccx;
@@ -18,6 +18,7 @@ use crate::commands_solids as cs;
 use crate::commands_solids_ext as csox;
 use crate::commands_split_ext as cspx;
 use crate::commands_surfaces_ext as csx;
+use crate::commands_text as ctx;
 use crate::commands_view as cv;
 use crate::spec::{CommandOutput, CommandSpec};
 use laika_viewer_doc::Document;
@@ -46,6 +47,7 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "solid.quad_sphere" | "Quad Sphere" | "Create a closed 6-patch welded quad-mesh sphere" | csox::P_QUAD_SPHERE => true, csox::cmd_solid_quad_sphere;
     "solid.capsule" | "Capsule" | "Create a Z-aligned hemispherical-cap capsule mesh" | csox::P_CAPSULE => true, csox::cmd_solid_capsule;
     "curve.point" | "Curve Point" | "Place a 3D reference point in millimetres" | cn::P_POINT => true, cn::cmd_curve_point;
+    "text.add" | "Text" | "Place a 3D prose or OpenType MATH $TeX$ annotation" | ctx::P_TEXT_ADD => true, ctx::cmd_text_add;
     "curve.line" | "Curve Line" | "Create a 3D line segment or directional arrow vector" | cn::P_LINE => true, cn::cmd_curve_line;
     "curve.arrow" | "Arrow" | "Create a 3D line with an end arrowhead" | ccx::P_ARROW => true, ccx::cmd_curve_arrow;
     "curve.arc" | "Nurbs Curve Arc" | "Create a 3-point rational quadratic NURBS circular arc" | cn::P_ARC => true, cn::cmd_curve_arc;
@@ -122,6 +124,7 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "view.lighting" | "Surface Lighting" | "Toggle directional + hemisphere surface shading" | cv::P_OPT_BOOL => false, cr::cmd_view_lighting;
     "view.backfaces" | "Tint Backfaces" | "Toggle contrasting backface shading tint" | cv::P_OPT_BOOL => false, cr::cmd_view_backfaces;
     "view.edges" | "Surface Edges" | "Show or hide surface crease and boundary edges" | cv::P_OPT_BOOL => false, cr::cmd_view_edges;
+    "view.names" | "View Names" | "Show or hide 3D object nameplates in the viewport" | cv::P_OPT_BOOL => false, ctx::cmd_view_names;
     "view.point_size" | "Point Size" | "Set global point and PointCloud radius multiplier" | cr::P_POINT_SIZE => false, cr::cmd_view_point_size;
     "view.opacity" | "Surface Opacity" | "Set solid face translucency in [0.05, 1.0]" | cv::P_OPACITY => false, cv::cmd_view_opacity;
     "view.grid" | "Toggle CPlane Grid" | "Show or hide the finite Rhino3D CPlane construction grid" | cv::P_OPT_BOOL => false, cv::cmd_view_grid;
@@ -165,7 +168,10 @@ pub fn matching_commands(query: &str) -> Vec<&'static CommandSpec> {
     out.sort_by_key(|c| {
         let short = c.id.split('.').nth(1).unwrap_or(c.id);
         let lbl = c.label.to_ascii_lowercase();
-        (!lbl.starts_with(&q) && !short.starts_with(head) && !c.id.starts_with(head), c.id)
+        (
+            !lbl.starts_with(&q) && !short.starts_with(head) && !c.id.starts_with(head),
+            c.id,
+        )
     });
     out
 }
@@ -187,9 +193,13 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 111);
+        assert_eq!(COMMANDS.len(), 113);
         for spec in COMMANDS {
-            assert!(CommandId::parse(spec.id).is_ok(), "invalid command id {}", spec.id);
+            assert!(
+                CommandId::parse(spec.id).is_ok(),
+                "invalid command id {}",
+                spec.id
+            );
         }
     }
 }

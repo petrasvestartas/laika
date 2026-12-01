@@ -105,6 +105,10 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+eframe.workspace = true
+egui.workspace = true
+getrandom.workspace = true
+laika_rs.workspace = true
 laika-viewer-model.workspace = true
 laika-viewer-geometry.workspace = true
 laika-viewer-mesh.workspace = true
@@ -115,13 +119,10 @@ laika-viewer-engine.workspace = true
 laika-viewer-ui-egui.workspace = true
 laika-viewer-stage.workspace = true
 laika-viewer-mcp.workspace = true
-getrandom.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-eframe.workspace = true
 flate2.workspace = true
 js-sys.workspace = true
-laika_rs.workspace = true
 log.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true

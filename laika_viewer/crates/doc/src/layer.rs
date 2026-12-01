@@ -199,6 +199,8 @@ impl Document {
                 face_color: rec.face_color,
                 edge_color: rec.edge_color,
                 alpha: rec.alpha,
+                text: rec.text,
+                text_size_pt: rec.text_size_pt,
             });
         }
         let new_root = id_map.first().map_or(id, |&(_, v)| v);

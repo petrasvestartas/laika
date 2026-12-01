@@ -1,10 +1,10 @@
-//! `verify-stages`: materializes all 12 cumulative empty-folder tutorial workspaces
-//! (`01-model` .. `12-web-complete`) with strictly monotonic append-only `Cargo.toml` and
-//! `src/lib.rs` manifests, verifying `clippy -D warnings`, `cargo test`, `wasm32`, and a
-//! standalone zero-hook `trunk build` in Stage `12`.
+//! `verify-stages`: materializes all 13 cumulative empty-folder tutorial workspaces
+//! (`01-model` .. `13-web-stage-complete`) with strictly monotonic append-only `Cargo.toml`
+//! and `src/lib.rs` manifests, verifying `clippy -D warnings`, `cargo test`, `wasm32`, and
+//! a standalone zero-hook `trunk build` in Stage `13`.
 
 use crate::audit::{MAX_FILE_LINES, audit_retypeability_and_snippets};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const ALL_CRATE_DIRS: &[&str] = &[
@@ -19,10 +19,11 @@ const ALL_CRATE_DIRS: &[&str] = &[
     "apps/laika-viewer",
     "crates/mcp",
     "apps/laika-viewer-cli",
+    "crates/stage",
 ];
 
 const SHORT_DEPS: &[&str] = &[
-    "model", "geometry", "mesh", "render", "doc", "io", "engine", "ui-egui", "mcp",
+    "model", "geometry", "mesh", "render", "doc", "io", "engine", "ui-egui", "mcp", "stage",
 ];
 
 const STAGES: &[(u8, &str, usize, usize)] = &[
@@ -37,7 +38,8 @@ const STAGES: &[(u8, &str, usize, usize)] = &[
     (9, "09-ui-egui", 9, 8),
     (10, "10-mcp", 10, 9),
     (11, "11-cli", 11, 9),
-    (12, "12-web-complete", 11, 9),
+    (12, "12-stage", 12, 10),
+    (13, "13-web-stage-complete", 12, 10),
 ];
 
 pub fn verify_all_twelve_stages() -> Result<(), String> {
@@ -52,8 +54,9 @@ pub fn verify_all_twelve_stages() -> Result<(), String> {
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let host_owned = detect_host_triple()?;
-    let (shared_target, host) = (root.join("target"), host_owned.as_str());
-    let scratch_root = shared_target.join("stage-verify");
+    let shared_target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    let (host, scratch_root) = (host_owned.as_str(), shared_target.join("stage-verify"));
 
     for &(num, slug, n_dirs, n_deps) in STAGES {
         let stage_dir = scratch_root.join(slug);
@@ -86,13 +89,13 @@ pub fn verify_all_twelve_stages() -> Result<(), String> {
             &shared_target,
             &["check", "--workspace", "--target", "wasm32-unknown-unknown"],
         )?;
-        if num == 12 {
+        if num == 13 {
             verify_standalone_trunk_if_installed(&stage_dir, &shared_target)?;
         }
         let _ = std::fs::remove_dir_all(&stage_dir);
     }
     println!(
-        "All 12/12 stages passed <={MAX_FILE_LINES}-line cap, 100% --8<-- parity, monotonic manifests, clippy, tests & standalone Trunk build!"
+        "All 13/13 stages passed <={MAX_FILE_LINES}-line cap, 100% --8<-- parity, monotonic manifests, clippy, tests & standalone Trunk build!"
     );
     Ok(())
 }
@@ -112,6 +115,12 @@ fn materialize_stage(
     n_deps: usize,
 ) -> Result<(), String> {
     copy_file(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+    if num >= 7 && root.join("assets").exists() {
+        copy_tree(&root.join("assets"), &dir.join("assets"))?;
+    }
+    if num >= 12 && root.join("examples/stage").exists() {
+        copy_tree(&root.join("examples/stage"), &dir.join("examples/stage"))?;
+    }
     let dirs = &ALL_CRATE_DIRS[..n_dirs];
     for &rel in dirs {
         if num == 4 && rel == "crates/render" {
@@ -122,7 +131,9 @@ fn materialize_stage(
                 dir.join("crates/render/Cargo.toml"),
             )?;
             for f in [
+                "clip.rs",
                 "device.rs",
+                "gizmo_gpu.rs",
                 "packet.rs",
                 "pipelines.rs",
                 "shaders.rs",
@@ -133,6 +144,7 @@ fn materialize_stage(
                 copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
             }
             for f in [
+                "clip.wgsl",
                 "mesh.wgsl",
                 "ribbon.wgsl",
                 "point.wgsl",
@@ -145,7 +157,7 @@ fn materialize_stage(
                     r_dir.join("shaders").join(f),
                 )?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod device;\npub mod gizmo_gpu;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;
@@ -158,12 +170,9 @@ fn materialize_stage(
             "path = \"../laika_rs\"",
             &format!("path = \"{}\"", laika_rs.display()),
         );
-    if num == 12 {
+    if num == 13 {
         std::fs::write(dir.join("Cargo.toml"), base_toml).map_err(|e| e.to_string())?;
         copy_tree(&root.join("src"), &dir.join("src"))?;
-        if root.join("assets/scenes").exists() {
-            copy_tree(&root.join("assets/scenes"), &dir.join("assets/scenes"))?;
-        }
         for f in ["Trunk.toml", "index.html"] {
             copy_file(root.join(f), dir.join(f))?;
         }
@@ -225,7 +234,7 @@ fn verify_standalone_trunk_if_installed(
         .status()
         .map_err(|e| e.to_string())?;
     if !st.success() || !stage_dir.join("dist/index.html").exists() {
-        return Err("standalone Stage 12 `trunk build` failed in isolated folder".to_owned());
+        return Err("standalone Stage 13 `trunk build` failed in isolated folder".to_owned());
     }
     Ok(())
 }

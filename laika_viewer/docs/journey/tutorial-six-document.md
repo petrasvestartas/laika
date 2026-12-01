@@ -14,17 +14,19 @@ Create the `L3` `laika-viewer-doc` crate (`layer`, `selection`, `display`, `docu
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **9 files** in `crates/doc/` (every file `<= 280` lines):
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **11 files** in `crates/doc/` (every file `<= 280` lines):
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`
 3. `crates/doc/src/layer.rs`
 4. `crates/doc/src/selection.rs`
 5. `crates/doc/src/display.rs`
-6. `crates/doc/src/document.rs`
-7. `crates/doc/src/undo.rs`
-8. `crates/doc/src/sync.rs`
-9. `crates/doc/src/ext.rs`
+6. `crates/doc/src/clip_doc.rs`
+7. `crates/doc/src/document.rs`
+8. `crates/doc/src/bounds.rs`
+9. `crates/doc/src/undo.rs`
+10. `crates/doc/src/sync.rs`
+11. `crates/doc/src/ext.rs`
 
 ### Append-only checkpoint slice (`Stage 06`)
 
@@ -146,6 +148,24 @@ pub use laika_viewer_doc as doc;
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/ext.rs"
+```
+
+### Step 10 · `crates/doc/src/bounds.rs`
+
+- **What you're building:** `is_layer_visible`, `is_layer_locked`, `selection_or_scene_bounds`, `active_gizmo` (`World | Object | CPlane` + custom pivot), `refresh_packet_flags`, and `transform_entities`.
+- **Key invariant:** Transforming a selected `ClippingPlane` `Plane` entity automatically triggers `sync_clipping_planes()` so dragging a clipping plane with the 3D Gumball updates solid section caps live!
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/bounds.rs"
+```
+
+### Step 11 · `crates/doc/src/clip_doc.rs`
+
+- **What you're building:** `ClipMode` (`XY | YZ | ZX | Normal | ThreePoint`), `build_clipping_plane`, and `Document::sync_clipping_planes` gathering up to `6` visible `"ClippingPlane*"` `Plane` entities into `DisplaySettings.clip_planes`.
+- **Key invariant:** Storing clipping planes as first-class `laika_rs::Plane` entities in `Session` gives them selection, Gumball transforms, layer visibility, undo/redo, and `.laika` serialization for free.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/clip_doc.rs"
 ```
 
 ## Run and observe

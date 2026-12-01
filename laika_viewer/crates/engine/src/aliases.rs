@@ -6,6 +6,9 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Layers On", "layer.panel", "mode=on"),
     ("Layers Off", "layer.panel", "mode=off"),
     ("Layers All", "layer.panel", "mode=all"),
+    ("Layer On", "layer.panel", "mode=on"),
+    ("Layer Off", "layer.panel", "mode=off"),
+    ("Layer All", "layer.panel", "mode=all"),
     ("Layers", "layer.panel", ""),
     ("Layer", "layer.panel", ""),
     ("View Isometric Back", "view.standard", "back"),
@@ -38,6 +41,11 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("View Lighting", "view.lighting", ""),
     ("View Backfaces", "view.backfaces", ""),
     ("View Point Size", "view.point_size", ""),
+    ("View Names On", "view.names", "true"),
+    ("View Names Off", "view.names", "false"),
+    ("View Names", "view.names", ""),
+    ("Names", "view.names", ""),
+    ("Text", "text.add", ""),
     ("View Hide Selected", "select.hide", ""),
     ("View Show All", "select.show", ""),
     ("Outline", "view.outline", ""),
@@ -61,7 +69,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Xray", "view.display_mode", "xray"),
     ("Zoom Extents", "view.fit", ""),
     ("Fit", "view.fit", ""),
-    ("Ze", "view.fit", ""),
     ("Isometric", "view.standard", "iso"),
     ("Iso", "view.standard", "iso"),
     ("Top", "view.standard", "top"),
@@ -94,12 +101,9 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Icosahedron Mesh", "solid.icosahedron", "mesh=true"),
     ("Icosahedron Brep", "solid.icosahedron", "mesh=false"),
     ("Icosahedron", "solid.icosahedron", ""),
-    ("Quad Sphere Mesh", "solid.quad_sphere", ""),
     ("Quad Sphere", "solid.quad_sphere", ""),
-    ("Capsule Mesh", "solid.capsule", ""),
     ("Capsule", "solid.capsule", ""),
     ("Box", "solid.box", ""),
-    ("Bo", "solid.box", ""),
     ("Cylinder", "solid.cylinder", ""),
     ("Sphere", "solid.sphere", ""),
     ("Cone", "solid.cone", ""),
@@ -120,7 +124,11 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Line", "curve.line", ""),
     ("Point", "curve.point", ""),
     ("Nurbs Surface Loft Smooth", "surface.loft", "style=smooth"),
-    ("Nurbs Surface Loft Straight", "surface.loft", "style=straight"),
+    (
+        "Nurbs Surface Loft Straight",
+        "surface.loft",
+        "style=straight",
+    ),
     ("Nurbs Surface Loft", "surface.loft", ""),
     ("Loft Closed", "surface.loft", "closed=true"),
     ("Loft Open", "surface.loft", "closed=false"),
@@ -151,7 +159,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Del", "transform.delete", ""),
     ("Explode", "edit.explode", ""),
     ("Trim", "edit.trim", ""),
-    ("Extend Distance", "edit.extend", ""),
     ("Extend", "edit.extend", ""),
     ("Split", "edit.split", ""),
     ("Project To Plane", "edit.project", ""),
@@ -167,7 +174,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Sel All", "select.all", ""),
     ("Select Clear", "select.clear", ""),
     ("Select None", "select.clear", ""),
-    ("Sel None", "select.clear", ""),
     ("Select Object", "select.mode", "object"),
     ("Select Edge", "select.mode", "edge"),
     ("Select Face", "select.mode", "face"),
@@ -176,7 +182,6 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Escape", "select.clear", ""),
     ("Esc", "select.clear", ""),
     ("Lock Off", "select.unlock", ""),
-    ("Lock Unlock", "select.unlock", ""),
     ("Unlock", "select.unlock", ""),
     ("Lock", "select.lock", ""),
     ("Hide", "select.hide", ""),
@@ -216,7 +221,10 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
 ];
 
 fn compact(s: &str) -> String {
-    s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 fn spells(phrase: &str, words: &[&str]) -> Option<(usize, usize)> {
@@ -237,7 +245,9 @@ fn spells(phrase: &str, words: &[&str]) -> Option<(usize, usize)> {
 
 pub fn resolve_command_head(trimmed: &str) -> (&str, String) {
     let words: Vec<&str> = trimmed.split_whitespace().collect();
-    let Some(&first) = words.first() else { return ("", String::new()) };
+    let Some(&first) = words.first() else {
+        return ("", String::new());
+    };
     if first.contains('.') {
         return (first, trimmed[first.len()..].trim().to_owned());
     }
@@ -260,7 +270,9 @@ pub fn resolve_command_head(trimmed: &str) -> (&str, String) {
 fn slice_after_n_words(s: &str, n: usize) -> &str {
     let mut rest = s.trim_start();
     for _ in 0..n {
-        let Some(idx) = rest.find(char::is_whitespace) else { return "" };
+        let Some(idx) = rest.find(char::is_whitespace) else {
+            return "";
+        };
         rest = rest[idx..].trim_start();
     }
     rest.trim()

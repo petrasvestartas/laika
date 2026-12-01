@@ -196,6 +196,8 @@ impl Document {
                     face_color: None,
                     edge_color: None,
                     alpha: None,
+                    text: None,
+                    text_size_pt: None,
                 });
                 created.push(id);
             }

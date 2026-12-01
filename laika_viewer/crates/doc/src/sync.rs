@@ -166,7 +166,9 @@ impl Document {
                 packet.indices.extend(mapped);
             }
             packet.strokes.extend_from_slice(&batch.strokes);
-            packet.markers.extend_from_slice(&batch.markers);
+            if rec.text.is_none() || self.selection.contains(rec.id) {
+                packet.markers.extend_from_slice(&batch.markers);
+            }
             packet.instances.push(InstanceRow {
                 model,
                 tint_rgba,
@@ -195,7 +197,11 @@ mod tests {
 
     #[test]
     fn object_drawn_empty_adds_no_bounds() {
-        assert!(!laika_viewer_mesh::DisplayBatch::default().local_bounds.is_valid());
+        assert!(
+            !laika_viewer_mesh::DisplayBatch::default()
+                .local_bounds
+                .is_valid()
+        );
     }
 
     #[test]

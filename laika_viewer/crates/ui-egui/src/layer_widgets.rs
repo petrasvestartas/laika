@@ -1,12 +1,12 @@
-//! Vector-painted Session Viewer layer row icons (disclosure triangle, independent
-//! visibility lamp bulb, padlock, and 9-swatch + RGB colour picker popup) styled
-//! strictly from `ThemeTokens`.
+//! Vector-painted Session Viewer layer/object row widgets: disclosure triangle,
+//! current-layer checkmark `✓` / independent visibility bulb, padlock, and `Faces`/`Edges`
+//! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
 use crate::theme::to_color32;
 use eframe::egui::{
     self, Color32, Popup, PopupCloseBehavior, Rect, Response, Sense, Shape, Stroke, Vec2,
 };
-use laika_viewer_model::{LayerId, Rgba8, ThemeTokens};
+use laika_viewer_model::{Rgba8, ThemeTokens};
 
 const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
     [
@@ -26,24 +26,24 @@ const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
     ],
 ];
 
-/// Allocate a fixed-width clickable cell and paint left-aligned truncated text inside it.
+/// Allocate a fixed-width clickable cell and paint left-aligned truncated black text inside it.
 pub fn draw_left_label(
     ui: &mut egui::Ui,
     width: f32,
     height: f32,
-    text: egui::RichText,
-    fallback_color: Color32,
+    text: &str,
+    ink: Color32,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let galley = egui::WidgetText::from(text).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        (width - 4.0).max(16.0),
+        (width - 2.0).max(16.0),
         egui::TextStyle::Body,
     );
     let gy = rect.center().y - galley.size().y * 0.5;
     ui.painter()
-        .galley(egui::pos2(rect.left() + 2.0, gy), galley, fallback_color);
+        .galley(egui::pos2(rect.left() + 2.0, gy), galley, ink);
     resp
 }
 
@@ -54,25 +54,19 @@ pub fn draw_expand_arrow(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(16.0, row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if let Some(open) = expanded {
+        let scale = row_h / 18.0;
+        let c = rect.center();
+        let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
         if resp.hovered() {
             ui.painter()
-                .rect_filled(rect.shrink(1.0), 2.0, to_color32(tokens.cell_bg));
+                .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
         }
-        let c = rect.center();
         let pts = if open {
-            vec![
-                c + Vec2::new(-4.0, -2.0),
-                c + Vec2::new(4.0, -2.0),
-                c + Vec2::new(0.0, 3.0),
-            ]
+            vec![at(-4.0, -2.0), at(4.0, -2.0), at(0.0, 3.0)]
         } else {
-            vec![
-                c + Vec2::new(-2.0, -4.0),
-                c + Vec2::new(-2.0, 4.0),
-                c + Vec2::new(3.0, 0.0),
-            ]
+            vec![at(-2.0, -4.0), at(-2.0, 4.0), at(3.0, 0.0)]
         };
         ui.painter().add(Shape::convex_polygon(
             pts,
@@ -80,31 +74,40 @@ pub fn draw_expand_arrow(
             Stroke::NONE,
         ));
     }
-    resp
+    resp.on_hover_text("Expand or collapse")
 }
 
-/// Paint Session Viewer lightbulb visibility lamp (`own_on` = layer's own lamp, `effective_on` = ancestor-inherited visibility).
-pub fn draw_lamp_icon(
+/// Paint Session Viewer checkmark `✓` (when `is_current`) or visibility lightbulb.
+pub fn draw_vis_icon(
     ui: &mut egui::Ui,
+    is_current: bool,
     own_on: bool,
     effective_on: bool,
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(20.0, row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect.shrink(1.0), 2.0, to_color32(tokens.cell_bg));
+            .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
     }
-    let scale = row_h / 20.0;
+    let scale = row_h / 18.0;
     let c = rect.center();
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
-    let ink = if own_on && !effective_on {
+    let ink = to_color32(tokens.ink_primary);
+    if is_current {
+        ui.painter().add(Shape::line(
+            vec![at(-5.0, 0.0), at(-1.5, 4.0), at(5.0, -5.0)],
+            Stroke::new(2.0_f32, ink),
+        ));
+        return resp.on_hover_text("Current layer: new objects go here");
+    }
+    let stroke_col = if own_on && !effective_on {
         to_color32(tokens.ink_muted)
     } else {
-        to_color32(tokens.ink_primary)
+        ink
     };
-    let stroke = Stroke::new(1.35_f32, ink);
+    let stroke = Stroke::new(1.4_f32, stroke_col);
     let fill = match (own_on, effective_on) {
         (true, true) => to_color32(tokens.lamp_lit),
         (true, false) => {
@@ -114,23 +117,22 @@ pub fn draw_lamp_icon(
         (false, _) => Color32::TRANSPARENT,
     };
     ui.painter()
-        .circle(at(0.0, -2.0), 4.2 * scale, fill, stroke);
-    for y in [3.2, 5.5] {
+        .circle(at(0.0, -2.0), 4.0 * scale, fill, stroke);
+    for y in [3.0, 5.5] {
         ui.painter().line_segment([at(-2.5, y), at(2.5, y)], stroke);
     }
     if !own_on {
         ui.painter()
-            .line_segment([at(-5.8, 6.8), at(5.8, -7.8)], stroke);
+            .line_segment([at(-6.0, 7.0), at(6.0, -8.0)], stroke);
     }
-    let tip = match (own_on, effective_on) {
-        (true, true) => "Hide layer",
-        (true, false) => "Layer lamp is On (hidden by parent layer)",
-        (false, _) => "Show layer",
-    };
-    resp.on_hover_text(tip)
+    resp.on_hover_text(if own_on {
+        "Hide object and children"
+    } else {
+        "Show object and children"
+    })
 }
 
-/// Paint Session Viewer padlock (`own_locked` = layer's own lock, `effective_locked` = ancestor lock).
+/// Paint Session Viewer padlock (`own_locked` = own lock, `effective_locked` = ancestor lock).
 pub fn draw_lock_icon(
     ui: &mut egui::Ui,
     own_locked: bool,
@@ -138,16 +140,17 @@ pub fn draw_lock_icon(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(20.0, row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect.shrink(1.0), 2.0, to_color32(tokens.cell_bg));
+            .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
     }
-    let scale = row_h / 20.0;
+    let scale = row_h / 18.0;
     let c = rect.center();
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
-    let stroke = Stroke::new(1.35_f32, to_color32(tokens.ink_primary));
-    let fill = if own_locked || effective_locked {
+    let stroke = Stroke::new(1.4_f32, to_color32(tokens.ink_primary));
+    let locked = own_locked || effective_locked;
+    let fill = if locked {
         to_color32(tokens.lock_closed)
     } else {
         Color32::TRANSPARENT
@@ -159,11 +162,7 @@ pub fn draw_lock_icon(
         stroke,
         egui::StrokeKind::Inside,
     );
-    let dx = if own_locked || effective_locked {
-        0.0
-    } else {
-        3.0
-    };
+    let dx = if locked { 0.0 } else { 3.0 };
     ui.painter().add(Shape::line(
         vec![
             at(-2.5 + dx, -1.5),
@@ -173,76 +172,92 @@ pub fn draw_lock_icon(
         ],
         stroke,
     ));
-    resp.on_hover_text(if own_locked {
-        "Unlock layer"
+    resp.on_hover_text(if locked {
+        "Unlock object and children"
     } else {
-        "Lock layer"
+        "Lock selection of object and children"
     })
 }
 
-/// Draw a layer colour swatch square and its 9-swatch + RGB slider popup; returns hex colour when changed.
+/// Unframed colour swatch + `Faces`/`Edges` + `Original` + 9-swatch + RGB popup; returns `(edge_channel, rgb_or_original)`.
 pub fn draw_color_swatch_popup(
     ui: &mut egui::Ui,
-    layer_id: LayerId,
-    current: Rgba8,
+    salt: u64,
+    has_faces: bool,
+    face_rgb: Option<[u8; 3]>,
+    edge_rgb: Option<[u8; 3]>,
     row_h: f32,
     tokens: &ThemeTokens,
-) -> Option<String> {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(20.0, row_h), Sense::click());
+) -> Option<(bool, Option<[u8; 3]>)> {
+    let fb = [
+        tokens.swatch_fallback.r,
+        tokens.swatch_fallback.g,
+        tokens.swatch_fallback.b,
+    ];
+    let shown = face_rgb.unwrap_or(fb);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect.shrink(1.0), 2.0, to_color32(tokens.cell_bg));
+            .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
     }
-    let sq = Rect::from_center_size(rect.center(), Vec2::splat(11.0));
-    ui.painter().rect(
-        sq,
-        1.5,
-        to_color32(current),
-        Stroke::new(1.0_f32, to_color32(tokens.border_hairline)),
-        egui::StrokeKind::Inside,
+    ui.painter().rect_filled(
+        Rect::from_center_size(rect.center(), Vec2::splat(row_h * 0.5)),
+        1.0,
+        Color32::from_rgb(shown[0], shown[1], shown[2]),
     );
-
-    let mut chosen: Option<String> = None;
+    let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;
     Popup::menu(&resp)
-        .id(egui::Id::new(("laika-layer-swatch", layer_id.0)))
+        .id(egui::Id::new(("layer-color-menu", salt)))
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
-            ui.set_min_width(168.0);
-            if ui.button("Original Clay").clicked() {
-                chosen = Some("original".to_owned());
+            let ch_id = egui::Id::new(("layer-color-ch", salt));
+            let mut edge = ui
+                .ctx()
+                .data_mut(|d| d.get_temp::<bool>(ch_id).unwrap_or(false))
+                && has_faces;
+            if has_faces {
+                ui.horizontal(|ui| {
+                    for (lbl, val) in [("Faces", false), ("Edges", true)] {
+                        if ui.selectable_label(edge == val, lbl).clicked() {
+                            edge = val;
+                        }
+                    }
+                });
+            } else {
+                ui.label("Object and child colors");
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(ch_id, edge));
+            let mut rgb = (if edge { edge_rgb } else { face_rgb }).unwrap_or(fb);
+            if ui.button("Original").clicked() {
+                chosen = Some((edge, None));
                 ui.close();
             }
             ui.separator();
             for row in SWATCH_GRID {
                 ui.horizontal(|ui| {
-                    for (label, rgb) in row {
-                        let (sr, sresp) =
-                            ui.allocate_exact_size(Vec2::new(48.0, 24.0), Sense::click());
-                        let fill = Rgba8::rgb(rgb[0], rgb[1], rgb[2]);
-                        ui.painter().rect(
-                            sr.shrink(2.0),
-                            2.0,
-                            to_color32(fill),
-                            Stroke::new(1.0_f32, to_color32(tokens.border_hairline)),
-                            egui::StrokeKind::Inside,
-                        );
-                        if sresp.on_hover_text(label).clicked() {
-                            chosen = Some(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]));
+                    for (label, c) in row {
+                        let fill = to_color32(Rgba8::rgb(c[0], c[1], c[2]));
+                        let btn = egui::Button::new(egui::RichText::new("■").color(fill));
+                        if ui
+                            .add_sized([48.0, 26.0], btn)
+                            .on_hover_text(label)
+                            .clicked()
+                        {
+                            chosen = Some((edge, Some(c)));
                             ui.close();
                         }
                     }
                 });
             }
             ui.separator();
-            let mut rgb = [current.r, current.g, current.b];
             let mut moved = false;
             for (ch, val) in ["R", "G", "B"].into_iter().zip(&mut rgb) {
                 moved |= ui.add(egui::Slider::new(val, 0..=255).text(ch)).changed();
             }
             if moved {
-                chosen = Some(format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]));
+                chosen = Some((edge, Some(rgb)));
             }
         });
-    let _ = resp.on_hover_text("Layer colour");
+    let _ = resp.on_hover_text("Change object and child colors");
     chosen
 }

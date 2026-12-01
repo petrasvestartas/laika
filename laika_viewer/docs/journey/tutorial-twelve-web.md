@@ -14,14 +14,20 @@ In `src/lib.rs`, `#[wasm_bindgen(start)] pub fn run_web()` starts automatically 
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md). Owns the **6 root files** completing `100%` workspace closure (`96` total files across Stages `01..=12`, every file `<= 280` lines):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md) and [Tutorial 13](tutorial-thirteen-stage.md). Owns **12 root files** (`212` total verified files across Tutorials `1..=13`, every file `<= 280` lines):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
-3. `Trunk.toml`
-4. `index.html`
-5. `AGENTS.md`
-6. `ATTRIBUTION.md`
+3. `src/scene.rs`
+4. `src/live.rs`
+5. `src/url_params.rs`
+6. `src/text_overlay.rs`
+7. `src/stage_fetch.rs`
+8. `src/stage_host.rs`
+9. `Trunk.toml`
+10. `index.html`
+11. `AGENTS.md`
+12. `ATTRIBUTION.md`
 
 ### Append-only completion (`Stage 12` — full workspace)
 
@@ -91,12 +97,66 @@ If browser WebGPU adapter creation fails (for instance on an unflagged headless 
 
 ### Step 6 · `ATTRIBUTION.md`
 
-- **What you're building:** License attribution record for bundled permissive assets (`NotoSans-Regular.ttf` under SIL OFL 1.1).
+- **What you're building:** License attribution record for bundled permissive assets (`NotoSans` under SIL OFL 1.1 and `NewComputerModern` under GUST Font License).
 - **Key invariant:** Every font, icon, or sample mesh shipped in `assets/` must carry an explicit permissive license entry.
 - **Watch out for:** Never bundle CC-BY-NC or unattributed third-party assets.
 
 ```markdown
 --8<-- "laika_viewer/ATTRIBUTION.md"
+```
+
+### Step 7 · `src/scene.rs`
+
+- **What you're building:** Browser scene URL routing (`?scene=`, short `/laika/view_*` path segments, `?data=`, `?live=1`, `#session=<base64>` Python bridge) and async YAML/JSON `.pb`/`.pb.gz` manifest loading (`fetch_bytes`, `load`).
+- **Key invariant:** `safe_scene` and `path_scene` reject `..`, `//`, `:`, `.html`, and leading `/` path escapes before issuing any browser `fetch`.
+
+```rust
+--8<-- "laika_viewer/src/scene.rs"
+```
+
+### Step 8 · `src/live.rs`
+
+- **What you're building:** Non-blocking `?live=1` ETag / `Last-Modified` + FNV-1a `64`-bit content-fingerprint poller (`spawn_poller`) hot-swapping scenes in place while preserving the user's `OrbitCamera` pose.
+- **Key invariant:** `RequestCache::NoStore` bypasses stale browser HTTP caches on `HEAD`/`GET` live polls without flashing or resetting camera orientation.
+
+```rust
+--8<-- "laika_viewer/src/live.rs"
+```
+
+### Step 9 · `src/url_params.rs`
+
+- **What you're building:** URL query-parameter applier (`?style=`, `?arctic=`, `?shadows=`, `?ortho=`, `?opacity=`, `?outline=`, `?chrome=0`, `?ground=0`, `?cmd=...`) plus `window` `postMessage` reload listener (`laika-viewer:reload-scene` / `session-viewer:reload-scene`).
+- **Key invariant:** Validates `ev.origin()` or `window.parent` before accepting `postMessage` scene reload requests.
+
+```rust
+--8<-- "laika_viewer/src/url_params.rs"
+```
+
+### Step 10 · `src/text_overlay.rs`
+
+- **What you're building:** `CadTextPainter` rendering 3D CAD `Text` annotations (`$F_{ji} = q_{ij}\ell_{ij}$` OpenType `MATH` equations and prose) and `View Names` object nameplates via `laika-viewer-stage`'s `NewCM` + `swash` glyph atlas with dilated viewport-background halos.
+- **Key invariant:** Caches laid-out `Expr` boxes (capped at `256` entries) so 3D mathematical annotations render at `60 fps` with zero per-frame re-typesetting.
+
+```rust
+--8<-- "laika_viewer/src/text_overlay.rs"
+```
+
+### Step 11 · `src/stage_fetch.rs`
+
+- **What you're building:** Short Stage deck alias table (`01`/`tna` -> `thrust-network_analysis_one_node`, `fd` -> `force-density`, `matrices` -> `force-density-matrices`, ...) and async browser YAML + PNG deck loader (`decks/<slug>/index.yaml`).
+- **Key invariant:** Tries bundled local `decks/<slug>/` (`copy-dir examples/stage`) first and falls back cleanly to `{data_base}stage/<slug>/`.
+
+```rust
+--8<-- "laika_viewer/src/stage_fetch.rs"
+```
+
+### Step 12 · `src/stage_host.rs`
+
+- **What you're building:** `StageHost` implementing `StageIntegration`: renders the interactive 3D `Scene3` WebGPU viewport on the **LEFT** (`ViewportTarget::draw_passive_rect`) and the 2D OpenType `MATH` TeX slide & matrix column on the **RIGHT** (`Presentation::paint_mode`).
+- **Key invariant:** Synchronizes `Scene3::sync_camera` -> `stage.lens = Some(lens)` -> `stage.frame(now_ms)` -> `Scene3::sync_objects` in lockstep on every frame so 2D open-circle nodes, elongated arrowheads, and collision-avoiding 3D TeX labels align pixel-for-pixel with WebGPU 3D network bars!
+
+```rust
+--8<-- "laika_viewer/src/stage_host.rs"
 ```
 
 ## Run and observe

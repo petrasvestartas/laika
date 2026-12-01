@@ -14,15 +14,16 @@ Reading back a full `4K` ID texture on hover would stall PCIe/UMA bandwidth. Ins
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). Completes `crates/render/` with **7 files** (every file `<= 280` lines):
+Requires [Tutorial 4](tutorial-four-render.md). Completes `crates/render/` with **8 files** (every file `<= 280` lines):
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/snapshot.rs`
 3. `crates/render/src/pick.rs`
-4. `crates/render/src/canvas.rs`
-5. `crates/render/src/visuals.rs`
-6. `crates/render/src/diagram.rs`
-7. `crates/render/src/lib.rs`
+4. `crates/render/src/pick_async.rs`
+5. `crates/render/src/canvas.rs`
+6. `crates/render/src/visuals.rs`
+7. `crates/render/src/diagram.rs`
+8. `crates/render/src/lib.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
@@ -102,12 +103,21 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 
 ### Step 7 · `crates/render/src/lib.rs`
 
-- **What you're building:** Final `crates/render/src/lib.rs` exporting all passes, `ScenePacket`, offscreen snapshots, `Rg32Uint` picking, and Wood-style diagram rendering.
-- **Key invariant:** Native-only synchronous readback functions (`pick_id_at`, `render_scene_rgba8`) carry `#[cfg(not(target_arch = "wasm32"))]` while `SceneGpu`, `DisplayStyle`, and `FrameUniform` build everywhere.
-- **Watch out for:** Replace the interim 5-module `Stage 04` `lib.rs` stub with this complete file.
+- **What you're building:** Final `crates/render/src/lib.rs` exporting all passes, `ScenePacket`, offscreen snapshots, `Rg32Uint` synchronous + async picking, and Wood-style diagram rendering.
+- **Key invariant:** Native-only synchronous readback functions (`pick_id_at`, `render_scene_rgba8`) carry `#[cfg(not(target_arch = "wasm32"))]` while `AsyncPicker`, `SceneGpu`, `DisplayStyle`, and `FrameUniform` build everywhere.
+- **Watch out for:** Replace the interim `Stage 04` `lib.rs` stub with this complete file.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
+```
+
+### Step 8 · `crates/render/src/pick_async.rs`
+
+- **What you're building:** Cross-platform `AsyncPicker` (`PickFilter::{Any, Faces, Edges}`, `PickKind::{Hover, Click}`, non-blocking `map_async` state machine) sharing the exact `19×19 px` `Rg32Uint` scissor pass across native desktop and browser WebGPU (`wasm32`).
+- **Key invariant:** Never blocks the browser main thread—`encode_if_pending` records into the frame's `CommandEncoder`, `begin_map_after_submit` triggers `slice.map_async`, and `poll_harvest` reads the `4,864 B` staging window once ready!
+
+```rust
+--8<-- "laika_viewer/crates/render/src/pick_async.rs"
 ```
 
 ## Run and observe

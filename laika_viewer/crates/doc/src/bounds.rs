@@ -1,6 +1,7 @@
 //! Selection world-space `AABB` bounds, active 13-handle `Gizmo` frame resolution, and
 //! fast `InstanceRow` selection/hover flag updates (`refresh_packet_flags`).
 
+use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
 use crate::layer::Layer;
 use laika_rs::{AABB, Geometry, Xform};
@@ -125,6 +126,29 @@ impl Document {
             align: self.gizmo.align,
             custom_pivot: self.gizmo.custom_pivot_mm,
         })
+    }
+
+    pub fn transform_entities(&mut self, ids: &[EntityId], delta: &Xform) -> usize {
+        let (mut moved, mut had_clip) = (0, false);
+        for &id in ids {
+            let Some(rec) = self.record(id).cloned() else {
+                continue;
+            };
+            if rec.locked || self.is_layer_locked(rec.layer) {
+                continue;
+            }
+            had_clip |= is_clipping_plane_name(&rec.name);
+            let current = self.session.xform(&rec.guid);
+            self.session.set_xform(&rec.guid, delta * &current);
+            moved += 1;
+        }
+        if moved > 0 {
+            if had_clip {
+                self.sync_clipping_planes();
+            }
+            self.bump_revision();
+        }
+        moved
     }
 }
 

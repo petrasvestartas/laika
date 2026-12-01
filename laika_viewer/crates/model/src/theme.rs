@@ -48,6 +48,14 @@ const fn default_lock_closed() -> Rgba8 {
     Rgba8::rgb(225, 180, 90)
 }
 
+const fn default_row_selected() -> Rgba8 {
+    Rgba8::rgb(255, 255, 0)
+}
+
+const fn default_swatch_fallback() -> Rgba8 {
+    Rgba8::rgb(180, 180, 180)
+}
+
 /// Complete colour, stroke, radius, and spacing token sheet shared by `ui-egui`, `render`, and CLI diagrams.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThemeTokens {
@@ -75,6 +83,10 @@ pub struct ThemeTokens {
     pub lamp_lit: Rgba8,
     #[serde(default = "default_lock_closed")]
     pub lock_closed: Rgba8,
+    #[serde(default = "default_row_selected")]
+    pub row_selected: Rgba8,
+    #[serde(default = "default_swatch_fallback")]
+    pub swatch_fallback: Rgba8,
     pub corner_radius_px: f32,
     pub panel_padding_px: f32,
     pub item_spacing_px: f32,
@@ -113,6 +125,8 @@ impl ThemeTokens {
             selection_bg: default_selection_bg(),
             lamp_lit: default_lamp_lit(),
             lock_closed: default_lock_closed(),
+            row_selected: default_row_selected(),
+            swatch_fallback: default_swatch_fallback(),
             corner_radius_px: 2.0,
             panel_padding_px: 6.0,
             item_spacing_px: 4.0,

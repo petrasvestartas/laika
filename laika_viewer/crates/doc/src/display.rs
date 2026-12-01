@@ -80,6 +80,8 @@ pub struct DisplaySettings {
     pub clip_enabled: bool,
     #[serde(default = "default_true")]
     pub clip_fill: bool,
+    #[serde(default)]
+    pub view_names: bool,
 }
 
 impl Default for DisplaySettings {
@@ -107,6 +109,7 @@ impl Default for DisplaySettings {
             clip_count: 0,
             clip_enabled: true,
             clip_fill: true,
+            view_names: false,
         }
     }
 }

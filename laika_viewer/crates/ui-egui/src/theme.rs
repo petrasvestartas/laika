@@ -1,4 +1,4 @@
-//! Translates `ThemeTokens` into crisp Session Viewer white/paper `egui::Style` and
+//! Translates `ThemeTokens` into Session Viewer white/paper `egui::Style` and
 //! `egui::Visuals` (`AGENTS.md`: never hard-code colours, radii, or spacing in widgets).
 
 use crate::fonts::install_fonts;
@@ -9,7 +9,7 @@ pub fn to_color32(c: Rgba8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
-/// Apply `Noto Sans` fonts and minimal white `ThemeTokens` globally to an `egui::Context`.
+/// Apply `Noto Sans` fonts and minimal Session Viewer `ThemeTokens` globally to an `egui::Context`.
 pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     install_fonts(ctx);
     ctx.set_theme(egui::Theme::Light);
@@ -35,10 +35,6 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     let cr = CornerRadius::same(r);
     let pad = tokens.panel_padding_px.round().clamp(2.0, 24.0) as i8;
     let sp = tokens.item_spacing_px;
-    let hairline = Stroke::new(
-        tokens.stroke_hairline_px,
-        to_color32(tokens.border_hairline),
-    );
     let ink = to_color32(tokens.ink_primary);
     let panel = to_color32(tokens.panel_bg);
     let cell = to_color32(tokens.cell_bg);
@@ -46,16 +42,16 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
 
     style.spacing.item_spacing = Vec2::new(sp, sp);
     style.spacing.window_margin = Margin::same(pad);
-    style.spacing.button_padding = Vec2::new(6.0, 2.0);
+    style.spacing.button_padding = Vec2::new(5.0, 2.0);
     style.spacing.interact_size.y = tokens.row_height_px;
 
     let mut vis = Visuals::light();
     vis.override_text_color = Some(ink);
-    vis.panel_fill = panel;
     vis.window_fill = panel;
+    vis.panel_fill = cell;
     vis.extreme_bg_color = panel;
     vis.faint_bg_color = cell;
-    vis.window_stroke = hairline;
+    vis.window_stroke = Stroke::NONE;
     vis.window_corner_radius = cr;
     vis.selection.bg_fill = sel;
     vis.selection.stroke = Stroke::new(1.0_f32, ink);
@@ -66,6 +62,8 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     for w in [
         &mut vis.widgets.noninteractive,
         &mut vis.widgets.inactive,
+        &mut vis.widgets.hovered,
+        &mut vis.widgets.active,
         &mut vis.widgets.open,
     ] {
         w.bg_stroke = Stroke::NONE;
@@ -74,17 +72,6 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
         w.fg_stroke = Stroke::new(1.0_f32, ink);
         w.corner_radius = cr;
     }
-    vis.widgets.hovered.bg_stroke = hairline;
-    vis.widgets.hovered.bg_fill = sel;
-    vis.widgets.hovered.weak_bg_fill = cell;
-    vis.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, ink);
-    vis.widgets.hovered.corner_radius = cr;
-
-    vis.widgets.active.bg_stroke = hairline;
-    vis.widgets.active.bg_fill = sel;
-    vis.widgets.active.weak_bg_fill = sel;
-    vis.widgets.active.fg_stroke = Stroke::new(1.0_f32, ink);
-    vis.widgets.active.corner_radius = cr;
 
     style.visuals = vis;
     ctx.set_global_style(style);

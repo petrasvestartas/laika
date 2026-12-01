@@ -1,6 +1,6 @@
-# Active 12-stage Craft course
+# Active 13-stage Craft course
 
-Build **Laika Viewer** across **12 strictly additive, individually compiled tutorials** (`Stage 01` → `Stage 12`, `96` verified files, every file `<= 280` lines) following the Craft layered architecture (`L0` → `L6` + `apps`).
+Build **Laika Viewer** across **13 strictly additive, individually compiled tutorials** (`Stage 01` → `Stage 13`, `212` verified files, every file `<= 280` lines) following the Craft layered architecture (`L0` → `L6` + `apps`).
 
 ![Zero-JS WebAssembly viewer, native desktop parity, and GitHub Pages pipeline](../screenshots/tutorials/explain-12-web.png)
 
@@ -19,12 +19,13 @@ Build **Laika Viewer** across **12 strictly additive, individually compiled tuto
 | `09` | `L6` + `app` | `ui-egui` + `laika-viewer` | `10` | [Data-driven `egui` workbench & live 3D window](tutorial-nine-ui.md) | `serde` `UiState`, live `SsaoPass`, desktop `wgpu` window |
 | `10` | `L6` | `crates/mcp` | `3` | [Pure-Rust MCP JSON-RPC 2.0 server](tutorial-ten-mcp.md) | Zero-drift `45`-tool `tools/list`, `tools/call`, `laika://` resources |
 | `11` | `apps` | `apps/laika-viewer-cli` | `8` | [Headless CLI, gallery & stage verifier](tutorial-eleven-cli.md) | `exec --render`, `render-pb`, `verify-stages` |
-| `12` | `web` | `laika_viewer` (`.`) | `6` | [Zero-JS WebAssembly & Chrome WebGPU](tutorial-twelve-web.md) | Standalone `trunk build`, `eframe::WebRunner`, Chrome WebGPU |
+| `12` | `L6` | `crates/stage` | `61` | [Stage math presentations, TeX, FD & TNA](tutorial-thirteen-stage.md) | `NewCM` OpenType `MATH`, `compas_fd`/`compas_tna`, `14` decks |
+| `13` | `web` | `laika_viewer` (`.`) | `12` | [Zero-JS WebAssembly & Chrome WebGPU](tutorial-twelve-web.md) | Standalone `trunk build`, 3D-Left/2D-Right `StageHost`, Chrome WebGPU |
 
-## Verify all 12 stages in one command
+## Verify all 13 stages in one command
 
 ```sh
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
 ```
 
-Every stage `01..=12` passes the `<= 280`-line retypeability check, `100%` `--8<--` ownership audit, monotonic manifest progression, `cargo clippy -- -D warnings`, `cargo test`, `cargo check --target wasm32-unknown-unknown`, and standalone `trunk build`.
+Every stage `01..=13` passes the `<= 280`-line retypeability check, `100%` `--8<--` ownership audit, monotonic manifest progression, `cargo clippy -- -D warnings`, `cargo test`, `cargo check --target wasm32-unknown-unknown`, and standalone `trunk build`.

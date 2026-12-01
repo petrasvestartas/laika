@@ -79,6 +79,8 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
             rec.face_color = saved.face_color;
             rec.edge_color = saved.edge_color;
             rec.alpha = saved.alpha;
+            rec.text.clone_from(&saved.text);
+            rec.text_size_pt = saved.text_size_pt;
         }
     }
     doc.bump_revision();

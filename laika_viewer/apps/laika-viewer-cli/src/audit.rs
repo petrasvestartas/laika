@@ -1,6 +1,6 @@
 //! Static architecture & tutorial-retypeability audit enforcing:
 //! 1. Every production file in `laika_viewer` is `<= 280` lines (`MAX_FILE_LINES`).
-//! 2. 100% single-owner `--8<--` parity across Tutorials 1..12 and `1 Step = 1 File`.
+//! 2. 100% single-owner `--8<--` parity across Tutorials 1..13 and `1 Step = 1 File`.
 //! 3. Strict `L0..L6` crate dependency DAG (`AGENTS.md`: zero `egui`/`winit` below `L6`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +22,7 @@ pub const TUTORIAL_FILES: &[&str] = &[
     "docs/journey/tutorial-ten-mcp.md",
     "docs/journey/tutorial-eleven-cli.md",
     "docs/journey/tutorial-twelve-web.md",
+    "docs/journey/tutorial-thirteen-stage.md",
 ];
 
 /// Fast static audit verifying `<= 280`-line caps, 100% `--8<--` ownership, and `1 Step = 1 File`.
@@ -109,7 +110,7 @@ pub fn audit_retypeability_and_snippets(viewer_root: &Path) -> Result<(), String
         match full_owners.get(rel).map(Vec::as_slice) {
             None => {
                 return Err(format!(
-                    "production file `{rel}` missing from Tutorials 1..12"
+                    "production file `{rel}` missing from Tutorials 1..13"
                 ));
             }
             Some([_]) => {}

@@ -25,7 +25,10 @@ pub const P_ALPHA: &[ParamSpec] = &[ParamSpec::req(
 
 pub fn cmd_view_outline(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let currently_on = doc.display.to_render_options().outlines;
-    let on = args.get("enabled").and_then(Value::as_bool).unwrap_or(!currently_on);
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!currently_on);
     doc.display.outlines = on;
     if !on {
         doc.display.outline_px = 0.0;
@@ -41,33 +44,54 @@ pub fn cmd_view_outline(doc: &mut Document, args: &Value) -> Result<CommandOutpu
 }
 
 pub fn cmd_view_lighting(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args.get("enabled").and_then(Value::as_bool).unwrap_or(!doc.display.lighting);
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.lighting);
     doc.display.lighting = on;
     out(
         "view.lighting",
-        if on { "View Lighting On" } else { "View Lighting Off" },
+        if on {
+            "View Lighting On"
+        } else {
+            "View Lighting Off"
+        },
         Vec::new(),
         json!({ "lighting": on }),
     )
 }
 
 pub fn cmd_view_backfaces(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args.get("enabled").and_then(Value::as_bool).unwrap_or(!doc.display.backfaces);
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.backfaces);
     doc.display.backfaces = on;
     out(
         "view.backfaces",
-        if on { "View Backfaces On" } else { "View Backfaces Off" },
+        if on {
+            "View Backfaces On"
+        } else {
+            "View Backfaces Off"
+        },
         Vec::new(),
         json!({ "backfaces": on }),
     )
 }
 
 pub fn cmd_view_edges(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let on = args.get("enabled").and_then(Value::as_bool).unwrap_or(!doc.display.show_edges);
+    let on = args
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(!doc.display.show_edges);
     doc.display.show_edges = on;
     out(
         "view.edges",
-        if on { "Surface Edges Shown" } else { "Surface Edges Hidden" },
+        if on {
+            "Surface Edges Shown"
+        } else {
+            "Surface Edges Hidden"
+        },
         Vec::new(),
         json!({ "show_edges": on }),
     )
@@ -143,9 +167,10 @@ pub fn cmd_edit_alpha(doc: &mut Document, args: &Value) -> Result<CommandOutput>
         {
             None
         }
-        Some(Value::String(s)) => {
-            Some(s.parse::<f64>().map_err(|_| Error::invalid("alpha must be 0..1 or Reset"))?)
-        }
+        Some(Value::String(s)) => Some(
+            s.parse::<f64>()
+                .map_err(|_| Error::invalid("alpha must be 0..1 or Reset"))?,
+        ),
         Some(Value::Number(n)) => n.as_f64(),
         _ => return Err(Error::invalid("missing `alpha` in [0.0, 1.0] or `reset`")),
     };

@@ -47,6 +47,12 @@ pub struct UiState {
     #[serde(default)]
     pub stage_deck: Option<String>,
     #[serde(default)]
+    pub stage_chapter: Option<usize>,
+    #[serde(default)]
+    pub stage_step: Option<usize>,
+    #[serde(default)]
+    pub stage_theme: Option<String>,
+    #[serde(default)]
     pub active_osnap: Option<String>,
     #[serde(default)]
     pub active_box_mode: Option<String>,
@@ -72,6 +78,9 @@ impl Default for UiState {
             hovered_gizmo_handle: None,
             gizmo_number_box: None,
             stage_deck: None,
+            stage_chapter: None,
+            stage_step: None,
+            stage_theme: None,
             active_osnap: None,
             active_box_mode: None,
             frames_rendered: 0,

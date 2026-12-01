@@ -55,10 +55,17 @@ impl HoverState {
         let Some(pos) = pos.filter(|p| vp.contains(*p)) else {
             return self.clear(doc, pkt, rd, gpu);
         };
-        if self.last_pos.is_some_and(|prev| pos.distance_sq(prev) < 0.25) {
+        if self
+            .last_pos
+            .is_some_and(|prev| pos.distance_sq(prev) < 0.25)
+        {
             return;
         }
-        self.active_osnap = doc.snap.enabled.then(|| hover_object_osnap(doc, pkt, vp, pos)).flatten();
+        self.active_osnap = doc
+            .snap
+            .enabled
+            .then(|| hover_object_osnap(doc, pkt, vp, pos))
+            .flatten();
         if self.should_issue_query(pos, now_ms) && !doc.records.is_empty() {
             let px = ((pos.x - vp.left()).max(0.0) * ppp).round() as u32;
             let py = ((pos.y - vp.top()).max(0.0) * ppp).round() as u32;
@@ -69,7 +76,9 @@ impl HoverState {
     }
 
     pub fn should_issue_query(&self, pos: egui::Pos2, now_ms: f64) -> bool {
-        let moved = self.last_pos.is_none_or(|prev| pos.distance_sq(prev) >= 0.25);
+        let moved = self
+            .last_pos
+            .is_none_or(|prev| pos.distance_sq(prev) >= 0.25);
         moved && (self.last_query_ms == 0.0 || now_ms - self.last_query_ms >= HOVER_MIN_INTERVAL_MS)
     }
 }
@@ -105,18 +114,27 @@ fn hover_object_osnap(
     let ray = pointer_ray(doc, &vp, pos, vw, vh);
     let tol_mm = ((2.0 * doc.camera.ortho_half_height_mm()) / vh) * doc.snap.aperture_px;
     let cands = collect_packet_snaps(doc, pkt, false, Some(ray), tol_mm);
-    let cfg = SnapConfig { enabled: true, grid_snap: false, aperture_px: doc.snap.aperture_px };
+    let cfg = SnapConfig {
+        enabled: true,
+        grid_snap: false,
+        aperture_px: doc.snap.aperture_px,
+    };
     let cur = [f64::from(pos.x - vp.left()), f64::from(pos.y - vp.top())];
     let hit = snap_point(cur, [vw, vh], &doc.camera, &doc.cplane, cfg, &cands)?;
     if hit.kind == SnapKind::Nearest
-        && !cands.iter().any(|c| c.kind == SnapKind::Nearest && c.point_mm == hit.point_mm)
+        && !cands
+            .iter()
+            .any(|c| c.kind == SnapKind::Nearest && c.point_mm == hit.point_mm)
     {
         return None;
     }
     let anc = doc.camera.target_mm();
     let mvp = doc.camera.view_proj_anchored(vw / vh, anc);
     let sp = project_anchored_pixels(hit.point_mm, anc, &mvp, vw, vh)?;
-    Some((egui::pos2(vp.left() + sp[0] as f32, vp.top() + sp[1] as f32), hit.kind))
+    Some((
+        egui::pos2(vp.left() + sp[0] as f32, vp.top() + sp[1] as f32),
+        hit.kind,
+    ))
 }
 
 /// Collect `End`, `Vtx`, `Mid`, `Cen`, and dynamic `Near` snap points from visible `ScenePacket` rows.
@@ -153,7 +171,14 @@ pub(crate) fn collect_packet_snaps(
             let (a, b) = (to_world(m, wt, s.p0), to_world(m, wt, s.p1));
             push(SnapKind::Endpoint, a);
             push(SnapKind::Endpoint, b);
-            push(SnapKind::Midpoint, [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])]);
+            push(
+                SnapKind::Midpoint,
+                [
+                    0.5 * (a[0] + b[0]),
+                    0.5 * (a[1] + b[1]),
+                    0.5 * (a[2] + b[2]),
+                ],
+            );
             if let Some((ro, rd)) = ray
                 && let Some((_, near_pt)) = ray_segment_hit(ro, rd, a, b, tol_mm)
             {
@@ -162,11 +187,22 @@ pub(crate) fn collect_packet_snaps(
         }
     }
     let step = (pkt.vertices.len() / 1_024).max(1);
-    let v_iter = pkt.vertices.iter().step_by(step).map(|v| (v.object_row as usize, v.position));
-    let m_iter = pkt.markers.iter().take(512).map(|m| (m.object_row as usize, m.position));
+    let v_iter = pkt
+        .vertices
+        .iter()
+        .step_by(step)
+        .map(|v| (v.object_row as usize, v.position));
+    let m_iter = pkt
+        .markers
+        .iter()
+        .take(512)
+        .map(|m| (m.object_row as usize, m.position));
     for (r, pos) in v_iter.chain(m_iter) {
         if row_ok(r) {
-            push(SnapKind::Vertex, to_world(&pkt.instances[r].model, pkt.world_translations_mm[r], pos));
+            push(
+                SnapKind::Vertex,
+                to_world(&pkt.instances[r].model, pkt.world_translations_mm[r], pos),
+            );
         }
     }
     out
@@ -175,17 +211,34 @@ pub(crate) fn collect_packet_snaps(
 /// Paint a crisp CAD `OSnap` square marker and dark pill badge (`End`, `Mid`, `Cen`, `Vtx`, `Near`, `Grid`).
 pub fn paint_osnap_badge(painter: &egui::Painter, at: egui::Pos2, kind: SnapKind) {
     let sq = egui::Rect::from_center_size(at, egui::vec2(9.0, 9.0));
-    let (amber, mid) = (egui::Color32::from_rgb(224, 128, 12), egui::StrokeKind::Middle);
-    painter.rect_stroke(sq, 0.0, egui::Stroke::new(3.0_f32, egui::Color32::WHITE), mid);
+    let (amber, mid) = (
+        egui::Color32::from_rgb(224, 128, 12),
+        egui::StrokeKind::Middle,
+    );
+    painter.rect_stroke(
+        sq,
+        0.0,
+        egui::Stroke::new(3.0_f32, egui::Color32::WHITE),
+        mid,
+    );
     painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.6_f32, amber), mid);
     painter.circle_filled(at, 1.8, amber);
 
     let font = egui::FontId::proportional(12.5);
     let galley = painter.layout_no_wrap(kind.badge_label().into(), font, egui::Color32::WHITE);
     let (w, h) = (galley.size().x + 12.0, galley.size().y + 6.0);
-    let pill = egui::Rect::from_center_size(at + egui::vec2(10.0 + w * 0.5, -14.0), egui::vec2(w, h));
-    painter.rect_filled(pill, h * 0.5, egui::Color32::from_rgba_unmultiplied(18, 22, 26, 232));
-    painter.galley(pill.center() - galley.size() * 0.5, galley, egui::Color32::WHITE);
+    let pill =
+        egui::Rect::from_center_size(at + egui::vec2(10.0 + w * 0.5, -14.0), egui::vec2(w, h));
+    painter.rect_filled(
+        pill,
+        h * 0.5,
+        egui::Color32::from_rgba_unmultiplied(18, 22, 26, 232),
+    );
+    painter.galley(
+        pill.center() - galley.size() * 0.5,
+        galley,
+        egui::Color32::WHITE,
+    );
 }
 
 #[cfg(test)]

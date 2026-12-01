@@ -14,7 +14,7 @@ Build the `L6` `laika-viewer-ui-egui` crate (`state`, `fonts`, `theme`, `complet
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **17 files** across `crates/ui-egui/` and `apps/laika-viewer/` (every file `<= 280` lines):
+Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **30 files** across `crates/ui-egui/` and `apps/laika-viewer/` (every file `<= 280` lines):
 
 1. `crates/ui-egui/Cargo.toml`
 2. `crates/ui-egui/src/lib.rs`
@@ -26,13 +26,26 @@ Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-
 8. `crates/ui-egui/src/dock_popup.rs`
 9. `crates/ui-egui/src/layer_widgets.rs`
 10. `crates/ui-egui/src/layer_actions.rs`
-11. `crates/ui-egui/src/layers_panel.rs`
-12. `crates/ui-egui/src/keys.rs`
-13. `crates/ui-egui/src/picking.rs`
-14. `crates/ui-egui/src/viewport.rs`
-15. `crates/ui-egui/src/workbench.rs`
-16. `apps/laika-viewer/Cargo.toml`
-17. `apps/laika-viewer/src/main.rs`
+11. `crates/ui-egui/src/layer_graph.rs`
+12. `crates/ui-egui/src/layers_panel.rs`
+13. `crates/ui-egui/src/keys.rs`
+14. `crates/ui-egui/src/picking.rs`
+15. `crates/ui-egui/src/number_box.rs`
+16. `crates/ui-egui/src/controls.rs`
+17. `crates/ui-egui/src/box_select.rs`
+18. `crates/ui-egui/src/lasso.rs`
+19. `crates/ui-egui/src/hover.rs`
+20. `crates/ui-egui/src/object_drag.rs`
+21. `crates/ui-egui/src/touch.rs`
+22. `crates/ui-egui/src/viewport_input.rs`
+23. `crates/ui-egui/src/stage_ext.rs`
+24. `crates/ui-egui/src/web_io.rs`
+25. `crates/ui-egui/src/web_capture.rs`
+26. `crates/ui-egui/src/viewport.rs`
+27. `crates/ui-egui/src/workbench.rs`
+28. `crates/ui-egui/src/tests_select_drag.rs`
+29. `apps/laika-viewer/Cargo.toml`
+30. `apps/laika-viewer/src/main.rs`
 
 ### Append-only checkpoint slice (`Stage 09`)
 
@@ -244,6 +257,123 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs"
+```
+
+### Step 18 · `crates/ui-egui/src/layer_graph.rs`
+
+- **What you're building:** Collapsible `Graph · N edges` two-column (`From` / `To`) table at the foot of the `Layers` panel plus `apply_layer_action` (`Change Object Layer`, `Copy Object Layer`, per-layer & per-object `Faces`/`Edges` swatch updates).
+- **Key invariant:** Clicking a graph edge row selects both connected endpoint entities in `Document`.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs"
+```
+
+### Step 19 · `crates/ui-egui/src/number_box.rs`
+
+- **What you're building:** `GizmoDragSession` (13-handle translate, planar translate, rotate with `Shift` `15°` snap, 1D scale, and uniform scale) plus the floating typed `GizmoNumberBox` when clicking a Gumball handle without dragging.
+- **Key invariant:** Records **one** undo snapshot for an entire drag and rolls back cleanly via `cancel_last_undo()` if `Escape` is pressed mid-drag!
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/number_box.rs"
+```
+
+### Step 20 · `crates/ui-egui/src/controls.rs`
+
+- **What you're building:** `effective_pick_filter` (`Ctrl` edge, `Ctrl+Shift` face, `F10` control points), `apply_click_pick`, `apply_selection_set`, and `paint_control_net` (`7×7 px` NURBS/polyline CV grips).
+- **Key invariant:** Projects control-polygon cages with camera-anchored `f64` rebasing so grips stay locked onto curves at large world coordinates.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/controls.rs"
+```
+
+### Step 21 · `crates/ui-egui/src/box_select.rs`
+
+- **What you're building:** `BoxSelectState` implementing Rhino3D / Session Viewer left-to-right **Window** (solid blue border, all vertices inside) and right-to-left **Crossing** (dashed border, Liang–Barsky segment/triangle clip) selection.
+- **Key invariant:** Respects active `section_plane` clipping and skips hidden or locked layers.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/box_select.rs"
+```
+
+### Step 22 · `crates/ui-egui/src/lasso.rs`
+
+- **What you're building:** `LassoState` (`Select Lasso` freehand polygon selection with even-odd ray-casting containment) and `paint_sub_target_edge` sub-object highlight.
+- **Key invariant:** Thins incoming pointer samples (`>= 3 px` step, capped at `2,048` vertices) for bounded memory and instant closure on release.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/lasso.rs"
+```
+
+### Step 23 · `crates/ui-egui/src/hover.rs`
+
+- **What you're building:** `HoverState` (`50 ms` rate-limited async GPU hover pre-highlight) and `paint_osnap_badge` (`End`, `Mid`, `Center`, `Vertex`, `Near`, `Perp` viewport HUD).
+- **Key invariant:** Suppresses duplicate GPU pick requests when the cursor is stationary or within its `50 ms` cooldown window.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/hover.rs"
+```
+
+### Step 24 · `crates/ui-egui/src/object_drag.rs`
+
+- **What you're building:** `ObjectDragState` translating selected objects or `F10` control points directly across the active `CPlane` with live `OSnap` target locking.
+- **Key invariant:** Commits **1** `UndoStack` entry on mouse release and leaves `UndoStack` untouched on zero-distance clicks.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs"
+```
+
+### Step 25 · `crates/ui-egui/src/touch.rs`
+
+- **What you're building:** Multi-touch viewport gesture recognizer (`1`-finger turntable orbit, `2`-finger pinch-zoom + pan, tap-to-pick, and double-tap `view.fit`).
+- **Key invariant:** Tracks active touch IDs in a bounded set so tablet and mobile WebGPU sessions orbit and pinch-zoom smoothly.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/touch.rs"
+```
+
+### Step 26 · `crates/ui-egui/src/viewport_input.rs`
+
+- **What you're building:** Unified `ViewportTarget::handle_input` priority chain: multi-touch -> `Esc` drag cancel -> 13-handle Gumball drag/click -> `Select Lasso` -> direct `CPlane`/CV drag -> Window/Crossing box select -> camera orbit/pan/zoom -> async `Rg32Uint` click & `50 ms` hover.
+- **Key invariant:** Higher-priority manipulators (`GizmoDragSession`, `LassoState`) cleanly preempt camera orbit and box selection.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"
+```
+
+### Step 27 · `crates/ui-egui/src/stage_ext.rs`
+
+- **What you're building:** `StageIntegration` extension trait, `ViewportTarget::draw_passive_rect` (rendering Stage `Scene3` on the LEFT half of split presentations), `harvest_pick`, and fallback 3D `Text`/`View Names` labels.
+- **Key invariant:** Keeps `crates/ui-egui` `100%` decoupled from peer `L6` crate `laika-viewer-stage` so `Stage 09` compiles standalone!
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs"
+```
+
+### Step 28 · `crates/ui-egui/src/web_io.rs`
+
+- **What you're building:** Browser & desktop file I/O bridge (`poll_file_io`, drag-and-drop `HoveredFile`/`DroppedFile`, hidden `<input type="file">` picker, and Blob download triggers for `.laika` and `.obj`).
+- **Key invariant:** Routes dropped or selected `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.xyz`, and `.yaml` buffers through `laika_viewer_io` validation gates.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/web_io.rs"
+```
+
+### Step 29 · `crates/ui-egui/src/web_capture.rs`
+
+- **What you're building:** Cross-platform `ViewportTarget` PNG screenshot encoder (`capture_viewport_png`) reading back the rendered `Rgba8Unorm` CAD target on both desktop and WebAssembly (`view.screenshot`).
+- **Key invariant:** Uses `map_async` on `wasm32` to trigger an instant PNG browser download without blocking the event loop.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/web_capture.rs"
+```
+
+### Step 30 · `crates/ui-egui/src/tests_select_drag.rs`
+
+- **What you're building:** Unit tests verifying Window vs Crossing Liang–Barsky selection and single-undo `CPlane` direct object dragging.
+- **Key invariant:** Runs headlessly without requiring a GPU adapter.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/tests_select_drag.rs"
 ```
 
 ## Run and observe

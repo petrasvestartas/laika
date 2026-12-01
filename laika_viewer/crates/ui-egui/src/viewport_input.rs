@@ -96,7 +96,10 @@ impl ViewportTarget {
 
         if doc.selection.lasso_armed {
             let pkt = &self.cached_packet;
-            if let Some(m) = self.lasso.handle_input(resp, rect, doc, pkt, mods.shift, ctrl) {
+            if let Some(m) = self
+                .lasso
+                .handle_input(resp, rect, doc, pkt, mods.shift, ctrl)
+            {
                 state.push_log(m);
             }
             return;
@@ -119,14 +122,20 @@ impl ViewportTarget {
             return;
         }
         if self.object_drag.is_active() {
-            if let Some(m) = self.object_drag.handle_active(resp, rect, doc, &self.cached_packet) {
+            if let Some(m) = self
+                .object_drag
+                .handle_active(resp, rect, doc, &self.cached_packet)
+            {
                 state.push_log(m);
             }
             return;
         }
         if self.box_select.is_active() {
             let pkt = &self.cached_packet;
-            if let Some(m) = self.box_select.handle_active(resp, rect, doc, pkt, mods.shift, ctrl) {
+            if let Some(m) = self
+                .box_select
+                .handle_active(resp, rect, doc, pkt, mods.shift, ctrl)
+            {
                 state.push_log(m);
             }
             return;
@@ -173,12 +182,19 @@ impl ViewportTarget {
             close_number_box(state);
             self.queue_click(pos, rect, ppp, doc, mods.shift, ctrl);
         } else {
-            let (hp, dn, ms) =
-                ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down(), i.time * 1_000.0));
+            let (hp, dn, ms) = ui.input(|i| {
+                (
+                    i.pointer.hover_pos(),
+                    i.pointer.any_down(),
+                    i.time * 1_000.0,
+                )
+            });
             if !dn {
-                let g_hit = hp.filter(|p| rect.contains(*p) && !over_nb(*p)).and_then(|p| {
-                    gizmo?.hit_handle(pointer_ray(doc, &rect, p, vw, vh), &doc.camera, vh)
-                });
+                let g_hit = hp
+                    .filter(|p| rect.contains(*p) && !over_nb(*p))
+                    .and_then(|p| {
+                        gizmo?.hit_handle(pointer_ray(doc, &rect, p, vw, vh), &doc.camera, vh)
+                    });
                 state.hovered_gizmo_handle = g_hit;
                 if g_hit.is_some() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

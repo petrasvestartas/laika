@@ -7,7 +7,7 @@
 //! use laika_viewer_engine::{COMMANDS, run_command_line};
 //! let mut doc = Document::new();
 //! let out = run_command_line(&mut doc, "solid.box 100 200 300")?;
-//! assert_eq!(COMMANDS.len(), 111);
+//! assert_eq!(COMMANDS.len(), 113);
 //! assert_eq!(out.created.len(), 1);
 //! # Ok::<(), laika_viewer_model::Error>(())
 //! ```
@@ -33,6 +33,7 @@ pub mod commands_solids;
 pub mod commands_solids_ext;
 pub mod commands_split_ext;
 pub mod commands_surfaces_ext;
+pub mod commands_text;
 pub mod commands_view;
 pub mod parse;
 pub mod registry;
