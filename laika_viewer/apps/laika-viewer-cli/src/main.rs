@@ -33,13 +33,16 @@ fn main() -> std::process::ExitCode {
 mod cli {
     use laika_viewer_doc::Document;
     use laika_viewer_engine::{COMMANDS, run_by_id, run_command_line};
+    use laika_viewer_geometry::GizmoHandle;
     use laika_viewer_io::{
         decode_session_json, decode_session_pb, export_document_obj, import_obj_str,
         import_xyz_str, load_laika_archive, save_laika_archive,
     };
     use laika_viewer_mcp::McpServer;
     use laika_viewer_model::LayerId;
-    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8_ao};
+    use laika_viewer_render::{
+        GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_rgba8_ao,
+    };
     use serde_json::json;
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -82,6 +85,7 @@ mod cli {
         let mut cmds: Vec<String> = Vec::new();
         let (mut save_path, mut obj_path, mut png_path) = (None, None, None);
         let (mut width, mut height) = (1_280_u32, 720_u32);
+        let (mut show_gizmo, mut gizmo_handle) = (false, None);
 
         let mut i = 0;
         while i < args.len() {
@@ -127,6 +131,17 @@ mod cli {
                         .parse()
                         .map_err(|_| "bad --height")?;
                 }
+                "--gizmo" => show_gizmo = true,
+                "--gizmo-handle" => {
+                    i += 1;
+                    let id: u32 = args
+                        .get(i)
+                        .ok_or("missing id after --gizmo-handle")?
+                        .parse()
+                        .map_err(|_| "bad --gizmo-handle id")?;
+                    gizmo_handle = GizmoHandle::from_shader_id(id);
+                    show_gizmo = true;
+                }
                 other => return Err(format!("unknown exec flag `{other}`")),
             }
             i += 1;
@@ -153,6 +168,13 @@ mod cli {
             }
             let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
             let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
+            let gs = show_gizmo
+                .then(|| doc.active_gizmo())
+                .flatten()
+                .map(|gizmo| GizmoDrawState {
+                    gizmo,
+                    active_handle: gizmo_handle,
+                });
             let rgba = render_scene_rgba8_ao(
                 &rd,
                 &pkt,
@@ -164,7 +186,7 @@ mod cli {
                 doc.display.style,
                 doc.display.opacity,
                 doc.display.section_plane,
-                None,
+                gs.as_ref(),
                 doc.display.show_grid,
                 doc.display.uses_ao(),
             )

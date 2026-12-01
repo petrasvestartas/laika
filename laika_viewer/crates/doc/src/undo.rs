@@ -1,6 +1,7 @@
 //! Bounded `64`-step lossless `UndoStack` (`pb_dumps` / `pb_loads`) and `Session`
 //! re-indexing (`load_session`) for `Document`.
 
+use crate::display::GizmoSettings;
 use crate::document::{Document, EntityRecord};
 use crate::layer::Layer;
 use crate::sync::geometry_kind_label;
@@ -16,6 +17,7 @@ pub(crate) struct UndoEntry {
     pub records: Vec<EntityRecord>,
     pub layers: Vec<Layer>,
     pub active_layer: LayerId,
+    pub gizmo: GizmoSettings,
     pub next_entity: u64,
     pub next_layer: u32,
 }
@@ -29,6 +31,15 @@ impl Document {
         }
         self.undo_stack.push(entry);
         self.redo_stack.clear();
+    }
+
+    /// Discard and restore the latest uncommitted drag snapshot (`Esc` cancel) without touching `redo_stack`.
+    pub fn cancel_last_undo(&mut self) -> Result<bool> {
+        let Some(prev) = self.undo_stack.pop() else {
+            return Ok(false);
+        };
+        self.restore_entry(prev)?;
+        Ok(true)
     }
 
     pub fn undo(&mut self) -> Result<bool> {
@@ -63,6 +74,7 @@ impl Document {
             records: self.records.clone(),
             layers: self.layers.clone(),
             active_layer: self.active_layer,
+            gizmo: self.gizmo,
             next_entity: self.next_entity,
             next_layer: self.next_layer,
         }
@@ -74,6 +86,7 @@ impl Document {
         self.records = entry.records;
         self.layers = entry.layers;
         self.active_layer = entry.active_layer;
+        self.gizmo = entry.gizmo;
         self.next_entity = entry.next_entity;
         self.next_layer = entry.next_layer;
         self.selection

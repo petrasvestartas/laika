@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `L1` `laika-viewer-geometry` crate (`camera`, `projection`, `cplane`, `coords`, `snap`, and `gizmo`) providing an SI-metre Reverse-Z `OrbitCamera`, anchored column-major projection matrices, orthonormal `CPlane` frames, CAD coordinate parsing, 6-tier `OSnap`, and a 13-handle 3D Gumball solver on top of `laika_rs`.
+Build the `L1` `laika-viewer-geometry` crate (`camera`, `projection`, `cplane`, `coords`, `snap`, `gizmo`, and `gizmo_drag`) providing an SI-metre Reverse-Z `OrbitCamera`, anchored column-major projection matrices, orthonormal `CPlane` frames, CAD coordinate parsing, 6-tier `OSnap`, and a 13-handle 3D Gumball hit-tester and closed-form drag solver on top of `laika_rs`.
 
 ![Scale-matched Orthographic isometric pavilion with active 3D Gumball +Z handle at the primary timber beam](../screenshots/tutorials/t02.png)
 
@@ -10,13 +10,13 @@ Build the `L1` `laika-viewer-geometry` crate (`camera`, `projection`, `cplane`, 
 
 ## How it works
 
-`OrbitCamera` stores `target_m` and `distance_m` in SI metres, matching orthographic half-height `h = d * tan(fov_y / 2)` at the target plane so toggling Perspective and Orthographic never jumps scale. Setting `z_near = 0.02 * distance_m` (`NEAR_FRACTION = 2.0e-2`) with Infinite Reverse-Z (`z_ndc = z_near / -z_cam`) in `projection.rs` keeps `Depth32Float` values around `0.02` at the orbit target—`200×` denser mantissa precision than a naive `1e-4` near plane—eliminating hidden-line z-fighting from `0.3 mm` timber joinery out to kilometre site models. `Gizmo` solves constrained single-axis drags in closed form via the closest-approach parameter `s* = (b*e - c*d) / (a*c - b^2)` between the handle axis and cursor ray.
+`OrbitCamera` stores `target_m` and `distance_m` in SI metres, matching orthographic half-height `h = d * tan(fov_y / 2)` at the target plane so toggling Perspective and Orthographic never jumps scale. Setting `z_near = 0.02 * distance_m` (`NEAR_FRACTION = 2.0e-2`) with Infinite Reverse-Z (`z_ndc = z_near / -z_cam`) in `projection.rs` keeps `Depth32Float` values around `0.02` at the orbit target—`200×` denser mantissa precision than a naive `1e-4` near plane—eliminating hidden-line z-fighting from `0.3 mm` timber joinery out to kilometre site models. `Gizmo` and `GizmoDrag` hit-test all `13` constant-screen-size handles (`ARM = 90 px`) and solve axis moves, planar slides, `15°`-snapped rotations, softened axis/uniform scales, and typed numeric inputs in closed form without frame-to-frame drift.
 
 ![Infinite Reverse-Z frustum, orthonormal CPlane frame, and skew-ray 13-handle Gumball solver](../screenshots/tutorials/explain-02-geometry.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) and sibling `../laika_rs`. Owns **8 files** in `crates/geometry/` (every file `<= 231` lines):
+Requires [Tutorial 1](tutorial-one-model.md) and sibling `../laika_rs`. Owns **9 files** in `crates/geometry/` (every file `<= 280` lines):
 
 1. `crates/geometry/Cargo.toml`
 2. `crates/geometry/src/lib.rs`
@@ -26,6 +26,7 @@ Requires [Tutorial 1](tutorial-one-model.md) and sibling `../laika_rs`. Owns **8
 6. `crates/geometry/src/coords.rs`
 7. `crates/geometry/src/snap.rs`
 8. `crates/geometry/src/gizmo.rs`
+9. `crates/geometry/src/gizmo_drag.rs`
 
 ### Append-only checkpoint slice (`Stage 02`)
 
@@ -58,13 +59,13 @@ pub use laika_viewer_geometry as geometry;
 
 `view_proj_anchored` subtracts `anchor_mm` from `self.eye_mm()` in `f64` before forming the column-major view matrix, and pairs perspective (`z_ndc = z_near / -z_cam`) with scale-matched orthographic projection (`hh = ortho_half_height_mm()`).
 
-### Skew-ray closest-point solver and pivot conjugation (`crates/geometry/src/gizmo.rs:95:160`)
+### 13-handle constant-screen-size Gumball ray hit-tester (`crates/geometry/src/gizmo.rs:196:247`)
 
 ```rust
---8<-- "laika_viewer/crates/geometry/src/gizmo.rs:95:160"
+--8<-- "laika_viewer/crates/geometry/src/gizmo.rs:196:247"
 ```
 
-`centred_about` conjugates any origin-centred `laika_rs::Xform` rotation or scale `inner` by `T(pivot) * inner * T(-pivot)`, while `axis_drag_translation` projects both the drag-start ray and current cursor ray onto `self.axes[axis]` via `line_line_parameters`, returning `None` when the view ray is nearly parallel (`denom <= 1e-8`) instead of dividing by zero.
+`hit_with_scale` converts CSS-pixel proportions (`ARM = 90 px`, `BALL_AT = 56 px`, `HUB = 7 px`, `PLANE_MIN..=PLANE_MAX = 22..=38 px`) into millimetres via `mm_per_px`, testing the centre hub sphere, scale balls, skew-ray translation shafts, planar squares, and `-u, -v` quarter-circle rotation arcs in priority order while guarding grazing rays (`|dot(d, u)| <= 0.97`, `|dot(d, n)| >= 0.12`).
 
 ## Build
 
@@ -140,12 +141,22 @@ pub use laika_viewer_geometry as geometry;
 
 ### Step 8 · `crates/geometry/src/gizmo.rs`
 
-- **What you're building:** 13-handle 3D Gumball (`Origin`, `Translate X/Y/Z`, `Plane XY/XZ/YZ`, `Rotate X/Y/Z`, `Scale X/Y/Z`) with constant `88 px` screen arm length and skew-ray solvers.
-- **Key invariant:** `GizmoHandle::shader_id` and `from_shader_id` form a total bijection over `0..=12`, tested exhaustively in `gizmo::tests`.
-- **Watch out for:** `arm_length_mm` scales linearly with `camera.distance_m / viewport_h_px` so the Gumball stays effortlessly clickable whether zoomed into a `10 mm` bolt or a `50 m` bridge.
+- **What you're building:** 13-handle 3D Gumball (`Translate X/Y/Z`, `Rotate X/Y/Z`, `Scale X/Y/Z`, `ScaleUniform`, `TranslatePlane X/Y/Z`), `GizmoAlign` (`World`, `Object`, `CPlane`), Gram-Schmidt `orthonormal_basis` / `basis_from_xform`, and constant-`90 px` ray hit-testing (`hit_handle`).
+- **Key invariant:** `GizmoHandle::shader_id` and `from_shader_id` form a total bijection over `0..=12` matching the procedural GPU Gumball mesh handle IDs `1:1`.
+- **Watch out for:** `mm_per_px` scales linearly with target depth or `ortho_half_height_mm() / vh_px` so all `13` handles stay effortlessly clickable at any zoom scale.
 
 ```rust
 --8<-- "laika_viewer/crates/geometry/src/gizmo.rs"
+```
+
+### Step 9 · `crates/geometry/src/gizmo_drag.rs`
+
+- **What you're building:** Immutable grab-start `GizmoDrag` solver (`begin_drag`, `solve`, `typed_transform`, `typed_value`) for skew-ray axis moves, planar slides, `15°` `Shift`-snapped rotations, softened axis/uniform scales (`MIN_SCALE = 0.01`), and typed numerical commits.
+- **Key invariant:** Every drag frame computes a single closed-form world `Xform` relative to `start_gizmo` and the pre-drag entity placements, preventing floating-point drift across 60 fps gestures.
+- **Watch out for:** Soften 1D scale ratios near the hub (`SCALE_SOFTENING = 0.5`) and clamp `>= 0.01` so dragging through the origin never singularizes `InstanceRow.model`.
+
+```rust
+--8<-- "laika_viewer/crates/geometry/src/gizmo_drag.rs"
 ```
 
 ## Run and observe

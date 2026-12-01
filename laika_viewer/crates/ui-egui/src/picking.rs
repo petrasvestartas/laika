@@ -10,27 +10,39 @@ use laika_viewer_render::ScenePacket;
 
 pub(crate) fn pointer_ray(
     doc: &Document,
-    rect: &egui::Rect,
-    pos: egui::Pos2,
+    r: &egui::Rect,
+    p: egui::Pos2,
     vw: f64,
     vh: f64,
-    aspect: f64,
 ) -> ([f64; 3], [f64; 3]) {
-    let ndc_x = (f64::from(pos.x - rect.left()) / vw) * 2.0 - 1.0;
-    let ndc_y = 1.0 - (f64::from(pos.y - rect.top()) / vh) * 2.0;
-    doc.camera.screen_ray_mm(ndc_x, ndc_y, aspect)
+    let nx = (f64::from(p.x - r.left()) / vw) * 2.0 - 1.0;
+    let ny = 1.0 - (f64::from(p.y - r.top()) / vh) * 2.0;
+    doc.camera.screen_ray_mm(nx, ny, vw / vh)
 }
 
 pub(crate) fn compute_selection_gizmo(doc: &Document, enabled: bool) -> Option<Gizmo> {
-    if !enabled || doc.selection.selected.is_empty() {
-        return None;
-    }
-    let bounds = doc.selection_or_scene_bounds();
-    if !bounds.is_valid() {
-        return None;
-    }
-    let c = bounds.center();
-    Some(Gizmo::world_at([c[0], c[1], c[2]]))
+    enabled.then(|| doc.active_gizmo()).flatten()
+}
+
+pub(crate) fn project_world_to_viewport(
+    doc: &Document,
+    r: &egui::Rect,
+    w_mm: [f64; 3],
+) -> Option<egui::Pos2> {
+    let (vw, vh) = (
+        f64::from(r.width().max(1.0)),
+        f64::from(r.height().max(1.0)),
+    );
+    let anc = doc.camera.target_mm();
+    let m = doc.camera.view_proj_anchored(vw / vh, anc).map(f64::from);
+    let p = [w_mm[0] - anc[0], w_mm[1] - anc[1], w_mm[2] - anc[2]];
+    let c = [0, 1, 2, 3].map(|i| m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
+    (c[3] > 1.0e-3).then(|| {
+        egui::pos2(
+            r.left() + ((c[0] / c[3] * 0.5 + 0.5) * vw) as f32,
+            r.top() + ((0.5 - c[1] / c[3] * 0.5) * vh) as f32,
+        )
+    })
 }
 
 /// Exact ray-primitive picker over `ScenePacket` triangles, strokes, and markers (`desktop` + `wasm32`).
@@ -203,7 +215,7 @@ fn ray_segment_hit(
 }
 
 pub(crate) fn alloc_targets(
-    device: &wgpu::Device,
+    dev: &wgpu::Device,
     w: u32,
     h: u32,
 ) -> (wgpu::Texture, wgpu::TextureView, wgpu::Texture) {
@@ -212,28 +224,26 @@ pub(crate) fn alloc_targets(
         height: h,
         depth_or_array_layers: 1,
     };
-    let color = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("viewport-rgba8"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let mk = |lbl, format| {
+        dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(lbl),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let color = mk("viewport-rgba8", wgpu::TextureFormat::Rgba8Unorm);
     let view = color.create_view(&Default::default());
-    let depth = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("viewport-depth32f"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
-    (color, view, depth)
+    (
+        color,
+        view,
+        mk("viewport-depth32f", wgpu::TextureFormat::Depth32Float),
+    )
 }
 
 #[cfg(test)]
@@ -243,7 +253,7 @@ mod tests {
 
     #[test]
     fn exact_packet_picker_sees_through_brep_hole_and_respects_section_plane() {
-        let mut doc = Document::new();
+        let (mut doc, dn) = (Document::new(), [0.0, 0.0, -1.0]);
         let id = doc
             .add_brep(
                 BRep::create_block_with_hole(240.0, 240.0, 80.0, 60.0),
@@ -251,20 +261,17 @@ mod tests {
             )
             .unwrap();
         let (pkt, _, _) = doc.build_scene_packet().unwrap();
-        // Vertical ray down the cylindrical bore (0, 0) passes cleanly through the hole.
         assert_eq!(
-            ray_pick_packet(&doc, &pkt, [0.0, 0.0, 500.0], [0.0, 0.0, -1.0], 4.0),
+            ray_pick_packet(&doc, &pkt, [0.0, 0.0, 500.0], dn, 4.0),
             None
         );
-        // Vertical ray onto the solid rim (90, 0) hits `id`.
         assert_eq!(
-            ray_pick_packet(&doc, &pkt, [90.0, 0.0, 500.0], [0.0, 0.0, -1.0], 4.0),
+            ray_pick_packet(&doc, &pkt, [90.0, 0.0, 500.0], dn, 4.0),
             Some(id)
         );
-        // Section plane clipping everything (`z <= -100 mm`) discards the hit cleanly.
         doc.display.section_plane = Some([0.0, 0.0, -1.0, -100.0]);
         assert_eq!(
-            ray_pick_packet(&doc, &pkt, [90.0, 0.0, 500.0], [0.0, 0.0, -1.0], 4.0),
+            ray_pick_packet(&doc, &pkt, [90.0, 0.0, 500.0], dn, 4.0),
             None
         );
     }

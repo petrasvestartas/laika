@@ -1,6 +1,6 @@
 //! L1 `laika-viewer-geometry`: Z-up CAD camera (`OrbitCamera`), Infinite Reverse-Z
 //! projection (`projection`), construction planes (`CPlane`), CAD coordinate parser
-//! (`coords`), 6-tier `OSnap`, and 13-handle 3D Gumball (`gizmo`) built on `laika_rs`.
+//! (`coords`), 6-tier `OSnap`, and 13-handle 3D Gumball (`gizmo`, `gizmo_drag`).
 //!
 //! ```rust
 //! use laika_viewer_geometry::{CPlane, OrbitCamera, parse_coord, resolve_coord};
@@ -17,12 +17,18 @@ pub mod camera;
 pub mod coords;
 pub mod cplane;
 pub mod gizmo;
+pub mod gizmo_drag;
 pub mod projection;
 pub mod snap;
 
 pub use camera::{OrbitCamera, StandardView};
 pub use coords::{CoordInput, parse_coord, resolve_coord};
 pub use cplane::CPlane;
-pub use gizmo::{Gizmo, GizmoAxis, GizmoHandle, line_line_parameters};
+pub use gizmo::{
+    ARM, BALL_AT, GRAB_PX, Gizmo, GizmoAlign, GizmoAxis, GizmoHandle, HUB, PLANE_MAX, PLANE_MIN,
+    RayMm, basis_from_xform, basis_rotation, line_line_parameters, orthonormal_basis, plane_hit,
+    world_axes,
+};
+pub use gizmo_drag::{GizmoDrag, MIN_SCALE, typed_value};
 pub use laika_rs;
 pub use snap::{SnapCandidate, SnapConfig, SnapKind, snap_point};

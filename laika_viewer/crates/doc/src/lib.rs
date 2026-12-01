@@ -18,7 +18,7 @@ pub mod selection;
 pub mod sync;
 pub mod undo;
 
-pub use display::DisplaySettings;
+pub use display::{DisplaySettings, GizmoSettings};
 pub use document::{Document, EntityRecord};
 pub use layer::Layer;
 pub use selection::{SelectionMode, SelectionState};

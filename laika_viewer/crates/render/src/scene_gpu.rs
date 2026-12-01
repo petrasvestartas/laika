@@ -1,15 +1,16 @@
 //! `SceneGpu`: manages `wgpu` uniform/storage/vertex buffers, camera-rebased `[f32; 4]`
-//! translations, and Reverse-Z CAD passes (`grid` -> `solids` -> `[ssao]` -> `ribbons` -> `points` -> `gizmo`).
+//! translations, Reverse-Z CAD passes, and `4x MSAA` 3D Gumball overlay compositing.
 
 use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice};
+use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
-use crate::packet::{build_gizmo_segments, upload_rebased_translations};
 pub use crate::pipelines::DEPTH_FORMAT;
 use crate::pipelines::{
-    bgl_entry, build_gizmo_pipeline, build_pipeline, empty_buf, make_bind_group, marker_vbo_layout,
-    mesh_vbo_layout, stroke_vbo_layout,
+    bgl_entry, build_pipeline, empty_buf, make_bind_group, marker_vbo_layout, mesh_vbo_layout,
+    stroke_vbo_layout, upload_or_dummy,
 };
 use crate::shaders::{GRID_WGSL, MESH_WGSL, POINT_WGSL, RIBBON_WGSL};
+use bytemuck::Zeroable;
 use laika_viewer_geometry::{CPlane, OrbitCamera};
 use laika_viewer_mesh::{AnchorRebase, InstanceRow};
 use wgpu::util::DeviceExt;
@@ -24,7 +25,6 @@ pub struct SceneGpu {
     index_buf: wgpu::Buffer,
     stroke_buf: wgpu::Buffer,
     marker_buf: wgpu::Buffer,
-    gizmo_buf: wgpu::Buffer,
     bind_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     grid_pipe: wgpu::RenderPipeline,
@@ -33,11 +33,11 @@ pub struct SceneGpu {
     xray_pipe: wgpu::RenderPipeline,
     ribbon_pipe: wgpu::RenderPipeline,
     point_pipe: wgpu::RenderPipeline,
-    gizmo_pipe: wgpu::RenderPipeline,
+    gizmo: GizmoOverlayGpu,
     index_count: u32,
     stroke_count: u32,
     marker_count: u32,
-    gizmo_count: u32,
+    pixels_per_point: f32,
     uploaded_revision: u64,
     world_translations_mm: Vec<[f64; 3]>,
     pub rebase: AnchorRebase,
@@ -62,7 +62,6 @@ impl SceneGpu {
             immediate_size: 0,
         });
 
-        let zero_ubo: FrameUniform = bytemuck::Zeroable::zeroed();
         let init = |label, bytes: &[u8], usage| {
             dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -72,7 +71,11 @@ impl SceneGpu {
         };
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         let ubo_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let frame_buf = init("frame-ubo", bytemuck::bytes_of(&zero_ubo), ubo_usage);
+        let frame_buf = init(
+            "frame-ubo",
+            bytemuck::bytes_of(&FrameUniform::zeroed()),
+            ubo_usage,
+        );
         let instance_buf = init(
             "instances-ssbo",
             bytemuck::cast_slice(&[InstanceRow::default()]),
@@ -90,6 +93,7 @@ impl SceneGpu {
             &instance_buf,
             &translation_buf,
         );
+        let gizmo = GizmoOverlayGpu::new(dev, &bind_layout, fmt);
         let (vbo, mv, sv, pv) = (
             wgpu::BufferUsages::VERTEX,
             [mesh_vbo_layout()],
@@ -106,7 +110,6 @@ impl SceneGpu {
             index_buf: empty_buf(dev, "mesh-ibo", wgpu::BufferUsages::INDEX, 16),
             stroke_buf: empty_buf(dev, "stroke-vbo", vbo, 48),
             marker_buf: empty_buf(dev, "marker-vbo", vbo, 32),
-            gizmo_buf: empty_buf(dev, "gizmo-vbo", vbo, 48 * 24),
             bind_layout,
             bind_group,
             grid_pipe: build_pipeline(dev, &pl, "grid", GRID_WGSL, &[], fmt, false, true),
@@ -115,11 +118,11 @@ impl SceneGpu {
             xray_pipe: build_pipeline(dev, &pl, "xray", MESH_WGSL, &mv, fmt, false, true),
             ribbon_pipe: build_pipeline(dev, &pl, "ribbon", RIBBON_WGSL, &sv, fmt, false, true),
             point_pipe: build_pipeline(dev, &pl, "point", POINT_WGSL, &pv, fmt, false, true),
-            gizmo_pipe: build_gizmo_pipeline(dev, &pl, fmt),
+            gizmo,
             index_count: 0,
             stroke_count: 0,
             marker_count: 0,
-            gizmo_count: 0,
+            pixels_per_point: 1.0,
             uploaded_revision: 0,
             world_translations_mm: Vec::new(),
             rebase: AnchorRebase::default(),
@@ -130,7 +133,10 @@ impl SceneGpu {
         self.target_format
     }
 
-    /// Synchronize scene geometry and instance tables whenever `pkt.revision` advances.
+    pub fn set_pixels_per_point(&mut self, ppp: f32) {
+        self.pixels_per_point = ppp.clamp(0.5, 8.0);
+    }
+
     pub fn upload(&mut self, rd: &RenderDevice, pkt: &ScenePacket, camera_target_mm: [f64; 3]) {
         let dev = &rd.device;
         let rev_changed = pkt.revision != self.uploaded_revision || pkt.revision == 0;
@@ -147,8 +153,13 @@ impl SceneGpu {
                 (up.index_count, up.stroke_count, up.marker_count);
         }
         if rev_changed || anchor_changed {
-            self.translation_buf =
-                upload_rebased_translations(dev, &self.rebase, &self.world_translations_mm);
+            let reb = if self.world_translations_mm.is_empty() {
+                vec![[0.0_f32; 4]]
+            } else {
+                self.rebase.rebase_translations(&self.world_translations_mm)
+            };
+            let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+            self.translation_buf = upload_or_dummy(dev, "translations-ssbo", &reb, ssbo, 16);
             self.bind_group = make_bind_group(
                 dev,
                 &self.bind_layout,
@@ -159,7 +170,6 @@ impl SceneGpu {
         }
     }
 
-    /// Update per-frame camera/section uniforms and optional Gumball handle segments.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_frame(
         &mut self,
@@ -185,23 +195,16 @@ impl SceneGpu {
         );
         rd.queue
             .write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&ubo));
-        if let Some(gs) = gizmo_state {
-            let segs = build_gizmo_segments(gs, cam, vh as f64, self.rebase.anchor_mm);
-            self.gizmo_count = segs.len() as u32;
-            if !segs.is_empty() {
-                let desc = wgpu::util::BufferInitDescriptor {
-                    label: Some("gizmo-vbo"),
-                    contents: bytemuck::cast_slice(&segs),
-                    usage: wgpu::BufferUsages::VERTEX,
-                };
-                self.gizmo_buf = rd.device.create_buffer_init(&desc);
-            }
-        } else {
-            self.gizmo_count = 0;
-        }
+        self.gizmo.prepare(
+            rd,
+            gizmo_state,
+            cam,
+            self.rebase.anchor_mm,
+            [vw, vh],
+            self.pixels_per_point,
+        );
     }
 
-    /// Draw the finite Rhino3D `CPlane` grid and solid surfaces (populating `Depth32Float`).
     pub fn draw_base_pass<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
@@ -229,7 +232,6 @@ impl SceneGpu {
         }
     }
 
-    /// Draw crisp silhouette/crease ribbons, point glyphs, and always-on-top Gumball handles.
     pub fn draw_overlay_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, style: DisplayStyle) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         if (style.draws_edges() || self.index_count == 0) && self.stroke_count > 0 {
@@ -242,22 +244,11 @@ impl SceneGpu {
             pass.set_vertex_buffer(0, self.marker_buf.slice(..));
             pass.draw(0..6, 0..self.marker_count);
         }
-        if self.gizmo_count > 0 {
-            pass.set_pipeline(&self.gizmo_pipe);
-            pass.set_vertex_buffer(0, self.gizmo_buf.slice(..));
-            pass.draw(0..9, 0..self.gizmo_count);
-        }
     }
 
-    /// Convenience single-pass recorder when screen-space AO is not interleaved.
-    pub fn draw_into_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        style: DisplayStyle,
-        show_grid: bool,
-    ) {
-        self.draw_base_pass(pass, style, 1.0, show_grid);
-        self.draw_overlay_pass(pass, style);
+    /// Render the 3D Gumball into its `4x MSAA` depth-cleared (`0.0`) tile and composite on top.
+    pub fn draw_gizmo_pass(&self, enc: &mut wgpu::CommandEncoder, color_view: &wgpu::TextureView) {
+        self.gizmo.draw(enc, &self.bind_group, color_view);
     }
 
     pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 3], [u32; 2]) {

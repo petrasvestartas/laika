@@ -9,86 +9,91 @@ struct FrameUniform {
     cplane_y: vec4<f32>,
 };
 
+struct GizmoUniform {
+    origin_rel_scale: vec4<f32>,
+    axis_x: vec4<f32>,
+    axis_y: vec4<f32>,
+    axis_z: vec4<f32>,
+    tile_xform: vec4<f32>,
+    canvas_rect: vec4<f32>,
+    uv_scale: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> frame: FrameUniform;
+@group(1) @binding(0) var<uniform> gizmo: GizmoUniform;
+@group(2) @binding(0) var tile_tex: texture_2d<f32>;
+@group(2) @binding(1) var tile_smp: sampler;
 
-struct GizmoIn {
-    @builtin(vertex_index) corner: u32,
-    @location(0) p0: vec3<f32>,
-    @location(1) width_px: f32,
-    @location(2) p1: vec3<f32>,
+struct GizmoVertexIn {
+    @location(0) pos_px: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color_rgba: u32,
     @location(3) handle_id: u32,
-    @location(4) color_rgba: u32,
-    @location(5) head_kind: u32,
-    @location(6) active_flag: u32,
-    @location(7) facing_oct: u32,
 };
 
-struct VsOut {
+struct MeshVarying {
     @builtin(position) clip_pos: vec4<f32>,
-    @location(0) color: vec4<f32>,
+    @location(0) world_rel: vec3<f32>,
+    @location(1) world_nrm: vec3<f32>,
+    @location(2) base_rgb: vec3<f32>,
 };
-
-fn unpack_rgba8(c: u32) -> vec4<f32> {
-    return vec4<f32>(
-        f32(c & 0xffu) / 255.0,
-        f32((c >> 8u) & 0xffu) / 255.0,
-        f32((c >> 16u) & 0xffu) / 255.0,
-        f32((c >> 24u) & 0xffu) / 255.0,
-    );
-}
 
 @vertex
-fn vs_main(g: GizmoIn) -> VsOut {
-    var out: VsOut;
-    if (g.corner >= 6u && g.head_kind == 0u) {
-        out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-        out.color = vec4<f32>(0.0);
-        return out;
+fn vs_main(v: GizmoVertexIn) -> MeshVarying {
+    var out: MeshVarying;
+    let s = gizmo.origin_rel_scale.w;
+    let local_mm = (gizmo.axis_x.xyz * v.pos_px.x
+        + gizmo.axis_y.xyz * v.pos_px.y
+        + gizmo.axis_z.xyz * v.pos_px.z) * s;
+    let world_rel = gizmo.origin_rel_scale.xyz + local_mm;
+    let nrm = gizmo.axis_x.xyz * v.normal.x
+        + gizmo.axis_y.xyz * v.normal.y
+        + gizmo.axis_z.xyz * v.normal.z;
+    let c = frame.view_proj * vec4<f32>(world_rel, 1.0);
+    out.clip_pos = vec4<f32>(c.xy * gizmo.tile_xform.xy + c.w * gizmo.tile_xform.zw, c.z, c.w);
+    out.world_rel = world_rel;
+    out.world_nrm = nrm;
+    var rgb = unpack4x8unorm(v.color_rgba).rgb;
+    if (f32(v.handle_id) == gizmo.axis_x.w) {
+        rgb = vec3<f32>(0.96, 0.68, 0.08);
     }
-    let c0 = frame.view_proj * vec4<f32>(g.p0, 1.0);
-    let c1 = frame.view_proj * vec4<f32>(g.p1, 1.0);
-    let vp = max(frame.viewport_px.xy, vec2<f32>(1.0, 1.0));
-    let s0 = (c0.xy / max(c0.w, 1.0e-4)) * 0.5 * vp;
-    let s1 = (c1.xy / max(c1.w, 1.0e-4)) * 0.5 * vp;
-    let d = s1 - s0;
-    let dir = select(vec2<f32>(1.0, 0.0), d / max(length(d), 1.0e-3), length(d) > 1.0e-3);
-    let nrm = vec2<f32>(-dir.y, dir.x);
-    let half_w = g.width_px * select(0.5, 0.85, g.active_flag != 0u);
-
-    var clip: vec4<f32>;
-    if (g.corner < 6u) {
-        var along = 0.0;
-        var side = -1.0;
-        switch (g.corner) {
-            case 0u: { along = 0.0; side = -1.0; }
-            case 1u: { along = 1.0; side = -1.0; }
-            case 2u: { along = 1.0; side =  1.0; }
-            case 3u: { along = 0.0; side = -1.0; }
-            case 4u: { along = 1.0; side =  1.0; }
-            default: { along = 0.0; side =  1.0; }
-        }
-        clip = mix(c0, c1, along);
-        let px_off = nrm * (side * half_w);
-        clip = vec4<f32>(clip.xy + (px_off / (0.5 * vp)) * clip.w, 0.999 * clip.w, clip.w);
-    } else {
-        var px_off = vec2<f32>(0.0);
-        if (g.corner == 7u) {
-            px_off = -dir * 13.0 + nrm * 5.5;
-        } else if (g.corner == 8u) {
-            px_off = -dir * 13.0 - nrm * 5.5;
-        }
-        clip = vec4<f32>(c1.xy + (px_off / (0.5 * vp)) * c1.w, 0.9995 * c1.w, c1.w);
-    }
-    var col = unpack_rgba8(g.color_rgba);
-    if (g.active_flag != 0u) {
-        col = vec4<f32>(0.98, 0.72, 0.12, 1.0);
-    }
-    out.clip_pos = clip;
-    out.color = col;
+    out.base_rgb = rgb;
     return out;
 }
 
 @fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return in.color;
+fn fs_main(in: MeshVarying) -> @location(0) vec4<f32> {
+    let n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(in.world_nrm), length(in.world_nrm) > 1.0e-5);
+    let to_eye = frame.eye_rel.xyz - in.world_rel;
+    let v = select(vec3<f32>(0.0, 0.0, 1.0), normalize(to_eye), length(to_eye) > 1.0e-4);
+    let key = normalize(v * 0.72 + frame.light_dir.xyz * 0.42 + vec3<f32>(0.0, 0.0, 0.22));
+    let wrap = clamp(0.5 + 0.5 * abs(dot(n, key)), 0.0, 1.0);
+    let rim = abs(dot(n, v));
+    let shade = 0.80 + 0.16 * wrap + 0.07 * rim;
+    let spec = pow(max(abs(dot(n, normalize(v + key))), 0.0), 28.0) * 0.09;
+    let rgb = clamp(in.base_rgb * shade + vec3<f32>(spec), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(rgb, 1.0);
+}
+
+struct CompositeOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_composite(@builtin(vertex_index) idx: u32) -> CompositeOut {
+    let corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0),
+    );
+    let c = corners[idx];
+    var out: CompositeOut;
+    out.clip_pos = vec4<f32>(gizmo.canvas_rect.xy + c * gizmo.canvas_rect.zw, 0.0, 1.0);
+    out.uv = c * gizmo.uv_scale.xy;
+    return out;
+}
+
+@fragment
+fn fs_composite(in: CompositeOut) -> @location(0) vec4<f32> {
+    return textureSample(tile_tex, tile_smp, in.uv);
 }

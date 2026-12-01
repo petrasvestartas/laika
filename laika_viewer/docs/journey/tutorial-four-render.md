@@ -19,37 +19,36 @@ Build the core rendering pipelines of `L1` `laika-viewer-render` (`device`, `pac
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md). Owns **13 files** in `crates/render/` (every file `<= 280` lines):
+Requires [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md). Owns **14 files** in `crates/render/` (every file `<= 280` lines):
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
-3. `crates/render/src/packet.rs`
-4. `crates/render/src/pipelines.rs`
-5. `crates/render/src/shaders.rs`
-6. `crates/render/src/shaders/mesh.wgsl`
-7. `crates/render/src/shaders/ribbon.wgsl`
-8. `crates/render/src/shaders/point.wgsl`
-9. `crates/render/src/shaders/grid.wgsl`
-10. `crates/render/src/shaders/ssao.wgsl`
-11. `crates/render/src/shaders/gizmo.wgsl`
-12. `crates/render/src/ssao.rs`
-13. `crates/render/src/scene_gpu.rs`
+3. `crates/render/src/widget_mesh.rs`
+4. `crates/render/src/packet.rs`
+5. `crates/render/src/pipelines.rs`
+6. `crates/render/src/shaders.rs`
+7. `crates/render/src/shaders/mesh.wgsl`
+8. `crates/render/src/shaders/ribbon.wgsl`
+9. `crates/render/src/shaders/point.wgsl`
+10. `crates/render/src/shaders/grid.wgsl`
+11. `crates/render/src/shaders/ssao.wgsl`
+12. `crates/render/src/shaders/gizmo.wgsl`
+13. `crates/render/src/ssao.rs`
+14. `crates/render/src/scene_gpu.rs`
 
 ### Append-only checkpoint slice (`Stage 04`)
 
-Append `wgpu`, `png`, `ab_glyph`, `pollster`, and `laika-viewer-render` to root `Cargo.toml`, write the 6-module `Stage 04` `crates/render/src/lib.rs` stub below ([Tutorial 5](tutorial-five-picking.md) expands `crates/render/src/lib.rs` with `snapshot`, `pick`, `canvas`, `visuals`, and `diagram`), and append `pub use laika_viewer_render as render;` to `src/lib.rs`:
+Append `wgpu`, `png`, `ab_glyph`, `pollster`, and `laika-viewer-render` to root `Cargo.toml`, write the 7-module `Stage 04` `crates/render/src/lib.rs` stub below ([Tutorial 5](tutorial-five-picking.md) expands `crates/render/src/lib.rs` with `snapshot`, `pick`, `canvas`, `visuals`, and `diagram`), and append `pub use laika_viewer_render as render;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
     "crates/render",
-
 # Append to [workspace.dependencies]:
 laika-viewer-render = { path = "crates/render" }
 wgpu = "29.0"
 pollster = "0.4"
 png = "0.17"
 ab_glyph = "0.2"
-
 # Append to [dependencies]:
 laika-viewer-render.workspace = true
 ```
@@ -63,6 +62,7 @@ pub mod pipelines;
 pub mod scene_gpu;
 pub mod shaders;
 pub mod ssao;
+pub mod widget_mesh;
 ```
 
 ```rust
@@ -126,111 +126,109 @@ In opaque solid modes (`ShadedEdges`, `Arctic`) with no active section cut, `vs_
 --8<-- "laika_viewer/crates/render/src/device.rs"
 ```
 
-### Step 3 · `crates/render/src/packet.rs`
+### Step 3 · `crates/render/src/widget_mesh.rs`
 
-- **What you're building:** `ScenePacket`, `GizmoDrawState`, GPU VBO/IBO/SSBO upload helpers (`upload_buffers`, `upload_rebased_translations`), and `build_gizmo_segments`.
+- **What you're building:** Procedural 3D lathed Gumball mesh (`GizmoVertex`, 24-sided `2.2 px` shafts, `5.5 px` cones, `5 px` scale spheres, `1.8 px` quarter-torus rotation arcs, `[22..38]^2 px` planar slabs, and `7 px` grey centre hub) across all `13` handles (`0..=12`).
+- **Key invariant:** Mesh coordinates are authored once in constant CSS pixels and scaled on the GPU by `mm_per_px` inside `gizmo.wgsl`.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/widget_mesh.rs"
+```
+
+### Step 4 · `crates/render/src/packet.rs`
+
+- **What you're building:** `ScenePacket`, `GizmoDrawState`, `GizmoOverlayGpu` (`4x MSAA` cropped Gumball tile + `Depth32Float` cleared to `0.0`), and GPU VBO/IBO/SSBO upload helpers.
 - **Key invariant:** Empty scenes upload a minimal non-zero dummy `InstanceRow` / VBO buffer so `wgpu` bind groups and vertex slots remain valid even on blank documents.
-- **Watch out for:** Subtract `anchor_mm` from `gizmo.origin_mm` in `f64` before building the 3 RGB Gumball axis strokes.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/packet.rs"
 ```
 
-### Step 4 · `crates/render/src/pipelines.rs`
+### Step 5 · `crates/render/src/pipelines.rs`
 
-- **What you're building:** `DEPTH_FORMAT` (`Depth32Float`), VBO attribute layouts, `build_pipeline`, `build_gizmo_pipeline`, and `begin_cad_pass`.
+- **What you're building:** `DEPTH_FORMAT` (`Depth32Float`), VBO attribute layouts, `build_pipeline`, `build_gizmo_pipelines` (`4x MSAA` 3D mesh + premultiplied tile composite), and `begin_cad_pass`.
 - **Key invariant:** `begin_cad_pass` clears `Depth32Float` to `0.0` on the base pass (`Some(clear)`) and reloads both color and depth (`None`) on the post-SSAO overlay pass!
-- **Watch out for:** `stroke_vbo_layout` and `marker_vbo_layout` set `VertexStepMode::Instance`, avoiding WGSL `vec3<f32>` storage-buffer `16`-byte alignment traps.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/pipelines.rs"
 ```
 
-### Step 5 · `crates/render/src/shaders.rs`
+### Step 6 · `crates/render/src/shaders.rs`
 
 - **What you're building:** Compile-time `include_str!` WGSL constants for all `6` core studio passes (`mesh`, `ribbon`, `point`, `grid`, `gizmo`, `ssao`) plus a `naga` front-end parser test.
 - **Key invariant:** `all_six_studio_wgsl_shaders_parse_cleanly_under_naga` catches WGSL syntax or type errors on every `cargo xtest` run even on headless runners without a GPU.
-- **Watch out for:** `pick.wgsl` is embedded in `pick.rs` in [Tutorial 5](tutorial-five-picking.md), so `Stage 04` has zero forward file references.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/shaders.rs"
 ```
 
-### Step 6 · `crates/render/src/shaders/mesh.wgsl`
+### Step 7 · `crates/render/src/shaders/mesh.wgsl`
 
 - **What you're building:** Solid surface shader with `oct32_decode`, `cofactor_normal`, section-plane discard + backface cut tint, Studio lighting, gallery-white Rhino3D `Arctic` plaster (`0.965`), and selection/hover highlights.
 - **Key invariant:** Keeping unoccluded `Arctic` surfaces bright (`~0.93`) lets `SsaoPass`'s alpha-blended GTAO and ground contact shadows sculpt concave creases and floor junctions with clean architectural contrast.
-- **Watch out for:** `FLAG_HIDDEN` (`bit 2 = 4u`) collapses hidden vertices outside the clip volume (`vec4(2.0, 2.0, 2.0, 1.0)`) without rebuilding the scene VBO!
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/mesh.wgsl"
 ```
 
-### Step 7 · `crates/render/src/shaders/ribbon.wgsl`
+### Step 8 · `crates/render/src/shaders/ribbon.wgsl`
 
 - **What you're building:** Screen-space anti-aliased quad extrusion (`corners 0..6`) + `12 px` directional arrowhead triangles (`corners 6..9`) with `oct16×2` hidden-line culling.
 - **Key invariant:** In `Arctic` mode (`style == 3.0`), solid face creases soften to `0.46` alpha so GTAO shadows take visual priority while standalone curves (`NO_FACING`) and selected objects remain `100%` crisp.
-- **Watch out for:** Disable `facing_oct` back-edge culling automatically in `Wireframe` (`2.0`), `XRay` (`4.0`), or when a section plane slices open interiors.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl"
 ```
 
-### Step 8 · `crates/render/src/shaders/point.wgsl`
+### Step 9 · `crates/render/src/shaders/point.wgsl`
 
 - **What you're building:** Dual-mode billboard shader drawing crisp `1 px`-ringed CAD reference points (`0x80008000u`) and lit spherical `PointCloud` splats (`oct32` normal).
 - **Key invariant:** Reconstructing `z = sqrt(1 - r^2)` across each circular splat gives dense `.xyz` survey scans true 3D relief even without surface triangulation.
-- **Watch out for:** Discard fragments with `r > 1.0` so square billboards clip cleanly to circles in the depth buffer.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/point.wgsl"
 ```
 
-### Step 9 · `crates/render/src/shaders/grid.wgsl`
+### Step 10 · `crates/render/src/shaders/grid.wgsl`
 
 - **What you're building:** Finite McNeel Rhino3D `CPlane` construction grid (`±30` minor `100 mm` cells, `1,000 mm` major lines + outer rectangular border, Red `X`-axis, Green `Y`-axis, and Blue `+Z` normal tick).
 - **Key invariant:** Zero radial fog fade—every grid line renders as an exact `1 px` screen-space anti-aliased physical quad right out to the crisp finite `CPlane` perimeter!
-- **Watch out for:** Keep `depth_write = false` on `grid_pipe` so solids occlude grid lines behind them while `ssao.wgsl` still sees `z == 0.0` floor pixels underneath objects.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/grid.wgsl"
 ```
 
-### Step 10 · `crates/render/src/shaders/ssao.wgsl`
+### Step 11 · `crates/render/src/shaders/ssao.wgsl`
 
-- **What you're building:** `SsaoUniform` (`128 B`), `fs_ao` (Jimenez GTAO + `16`-ray 3D `CPlane` floor contact shadow), `fs_blur_x`, and `fs_composite_y` (`9`-tap separable cross-bilateral filter).
+- **What you're building:** `SsaoUniform` (`144 B`), `fs_ao` (Jimenez GTAO + `16`-ray 3D `CPlane` floor contact shadow), `fs_blur_x`, and `fs_composite_y` (`9`-tap separable cross-bilateral filter).
 - **Key invariant:** Checking actual 3D height `h = dot(delta, n_up)` and planar reach `d_xy <= r_gnd` prevents foreground objects near the camera from casting false screen-space halos onto distant floors!
-- **Watch out for:** Reject blur taps where `(zq > 0.0) != (zc > 0.0)` so solid crease shadows never bleed across object silhouettes onto the floor.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/ssao.wgsl"
 ```
 
-### Step 11 · `crates/render/src/shaders/gizmo.wgsl`
+### Step 12 · `crates/render/src/shaders/gizmo.wgsl`
 
-- **What you're building:** Always-on-top RGB Gumball axis & arrowhead shader highlighting hovered/dragged handles (`active_flag != 0`) in warm gold.
-- **Key invariant:** `Gizmo` handle coordinates are already subtracted against `anchor_mm` on the CPU, so `gizmo.wgsl` projects `g.p0` and `g.p1` directly through `frame.view_proj`.
-- **Watch out for:** Guard zero-length axis projections (`length(d) <= 1e-3`) when looking straight down an active axis.
+- **What you're building:** Shaded 3D Gumball mesh shader (`vs_mesh`/`fs_mesh` with hemisphere view-key lighting and warm gold hover highlight `vec3(0.96, 0.68, 0.08)`) plus premultiplied tile compositor (`vs_comp`/`fs_comp`).
+- **Key invariant:** Sub-viewport projection into a depth-cleared (`LoadOp::Clear(0.0)`) `4x MSAA` tile lets the 3D Gumball self-occlude cleanly while always drawing on top of scene solids!
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/gizmo.wgsl"
 ```
 
-### Step 12 · `crates/render/src/ssao.rs`
+### Step 13 · `crates/render/src/ssao.rs`
 
 - **What you're building:** `SsaoUniform::from_camera` and `SsaoPass` managing cached `R8Unorm` ping-pong textures (`ping_tex`, `pong_tex`) and the 3-stage `ao_pipe` -> `blur_x_pipe` -> `composite_pipe` pass encoder.
 - **Key invariant:** `Depth32Float` is never bound as both a `depth_stencil_attachment` and a `TEXTURE_BINDING` in the same `wgpu::RenderPass`, satisfying strict WebGPU resource barrier rules.
-- **Watch out for:** Lazily resize `ping_tex` and `pong_tex` only when `[pw, ph]` changes so `60 fps` orbit in `Arctic` mode allocates zero GPU textures per frame!
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/ssao.rs"
 ```
 
-### Step 13 · `crates/render/src/scene_gpu.rs`
+### Step 14 · `crates/render/src/scene_gpu.rs`
 
-- **What you're building:** `SceneGpu` managing revision-tracked GPU buffer uploads, `AnchorRebase`, `translucent_pipe` (`opacity < 1.0`), `draw_base_pass`, and `draw_overlay_pass`.
-- **Key invariant:** Splitting `draw_base_pass` (`grid` + `solids`) from `draw_overlay_pass` (`ribbons` + `points` + `gizmo`) lets `SsaoPass` darken solids and floor grids without darkening foreground ink lines or the 3D Gumball!
-- **Watch out for:** Switch automatically to `translucent_pipe` (`depth_write = true, alpha_blend = true`) whenever `opacity < 0.999`.
+- **What you're building:** `SceneGpu` managing revision-tracked GPU buffer uploads, `AnchorRebase`, `translucent_pipe` (`opacity < 1.0`), `draw_base_pass`, `draw_overlay_pass`, and `draw_gizmo_pass`.
+- **Key invariant:** Running `draw_gizmo_pass` after `SsaoPass` and `draw_overlay_pass` keeps the `4x MSAA` 3D Gumball crisp and unoccluded in both interactive `ViewportTarget` and headless `snapshot` renders!
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/scene_gpu.rs"

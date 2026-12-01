@@ -12,6 +12,7 @@ pub mod keys;
 pub mod layer_actions;
 pub mod layer_widgets;
 pub mod layers_panel;
+pub mod number_box;
 pub mod picking;
 pub mod state;
 pub mod theme;
@@ -19,6 +20,7 @@ pub mod viewport;
 pub mod workbench;
 
 pub use fonts::install_fonts;
+pub use number_box::GizmoNumberBox;
 pub use state::UiState;
 pub use theme::apply_theme_tokens;
 pub use viewport::ViewportTarget;

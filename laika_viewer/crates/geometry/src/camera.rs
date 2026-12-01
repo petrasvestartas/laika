@@ -142,7 +142,10 @@ impl OrbitCamera {
     pub fn set_standard_view(&mut self, view: StandardView) {
         let (yaw, pitch) = match view {
             // the Session Viewer's isometric: from 30 degrees up, 120 degrees round from +x toward -y
-            StandardView::Isometric => (-2.0 * core::f64::consts::FRAC_PI_3, core::f64::consts::FRAC_PI_6),
+            StandardView::Isometric => (
+                -2.0 * core::f64::consts::FRAC_PI_3,
+                core::f64::consts::FRAC_PI_6,
+            ),
             StandardView::Top => (-core::f64::consts::FRAC_PI_2, MAX_PITCH_RAD),
             StandardView::Front => (-core::f64::consts::FRAC_PI_2, 0.0),
             StandardView::Right => (0.0, 0.0),

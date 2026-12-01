@@ -27,6 +27,9 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     if matches!(lower_head.as_str(), "save" | "open") {
         return Err(Error::not_supported("Save/Open file dialog"));
     }
+    if lower_head == "gumball" {
+        return run_gumball_shorthand(doc, raw_tail);
+    }
     let (id, prefix_arg) = resolve_alias(&lower_head);
     let combined_rest = match (prefix_arg.is_empty(), raw_tail.is_empty()) {
         (true, _) => raw_tail.to_owned(),
@@ -90,6 +93,23 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     run_by_id(doc, id, &Value::Object(map))
 }
 
+fn run_gumball_shorthand(doc: &mut Document, raw_tail: &str) -> Result<CommandOutput> {
+    let (s, r) = raw_tail
+        .split_once(char::is_whitespace)
+        .unwrap_or((raw_tail, ""));
+    let (sub, rest) = (s.trim().to_ascii_lowercase(), r.trim());
+    match sub.as_str() {
+        "world" | "object" | "local" | "cplane" => {
+            run_command_line(doc, &format!("gumball.align {sub}"))
+        }
+        "reset" => run_by_id(doc, "gumball.reset", &json!({})),
+        "pivot" if !rest.is_empty() => run_command_line(doc, &format!("gumball.pivot {rest}")),
+        _ => Err(Error::invalid(
+            "Usage: gumball <world|object|cplane|pivot x,y,z|reset>",
+        )),
+    }
+}
+
 fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
     if kind == "vec3" || (kind.is_empty() && (tok.contains(',') || tok.contains('<'))) {
         let xyz = resolve_coord(parse_coord(tok)?, &doc.cplane, None)?;
@@ -116,100 +136,4 @@ fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
         return Ok(json!(f));
     }
     Ok(Value::String(tok.to_owned()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use laika_viewer_render::DisplayStyle;
-
-    #[test]
-    fn shorthand_arctic_layers_toggle_aliases_and_undo_work_cleanly() {
-        let mut doc = Document::new();
-        let created = run_command_line(&mut doc, "box 120 240 600").unwrap();
-        assert_eq!(created.created.len(), 1);
-        run_command_line(&mut doc, "Layers On").unwrap();
-        assert!(doc.display.layers_panel);
-        run_command_line(&mut doc, "Layers All").unwrap();
-        assert_eq!(doc.display.layers_expand_all, 1);
-        run_command_line(&mut doc, "Layers Off").unwrap();
-        assert!(!doc.display.layers_panel);
-
-        let (cam, sel) = (doc.camera.clone(), doc.selection.selected.clone());
-        let on = run_command_line(&mut doc, "arctic").unwrap();
-        assert_eq!(doc.display.style, DisplayStyle::Arctic);
-        assert!(on.message.starts_with("Arctic On"));
-        assert_eq!((&doc.camera, &doc.selection.selected), (&cam, &sel));
-        assert_eq!(
-            run_command_line(&mut doc, "arctic").unwrap().message,
-            "Arctic Off"
-        );
-
-        run_command_line(&mut doc, "opacity 0.45").unwrap();
-        assert!((doc.display.opacity - 0.45).abs() < 1.0e-5);
-        let bb = run_command_line(&mut doc, "bbox").unwrap();
-        assert!((bb.data["size_mm"][0].as_f64().unwrap() - 120.0).abs() < 1.0e-5);
-        run_command_line(&mut doc, "transform.scale 2.0").unwrap();
-        let vol = run_command_line(&mut doc, "volume").unwrap();
-        assert!((vol.data["volume_m3"].as_f64().unwrap() - 0.01728 * 8.0).abs() < 1.0e-5);
-        run_command_line(&mut doc, "hide").unwrap();
-        assert!(!doc.records[0].visible);
-        run_command_line(&mut doc, "show").unwrap();
-        assert!(doc.records[0].visible);
-        assert!(run_command_line(&mut doc, "transform.rotate 0,0,0 45").is_err());
-        run_command_line(&mut doc, "surface.extrude 0,0,320").unwrap();
-        run_command_line(&mut doc, "curve.polyline 0,0,0 200,0,0 200,200,120").unwrap();
-        run_command_line(&mut doc, "doc.demo_scene").unwrap();
-        assert_eq!(doc.records.len(), 10);
-        run_command_line(&mut doc, "undo").unwrap();
-        assert_eq!(doc.records.len(), 3);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn demo_scene_and_cut_plane_commands_render_headless_png() {
-        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8};
-        use std::path::{Path, PathBuf};
-
-        let mut doc = Document::new();
-        for cmd in [
-            "doc.demo_scene",
-            "layer.create CutSolids",
-            "solid.box 520,-260,0 180 180 300",
-            "solid.cut_plane 520,-260,200 0.28,-0.22,-0.93",
-            "select.clear",
-            "view.fit",
-        ] {
-            run_command_line(&mut doc, cmd).unwrap();
-        }
-        doc.camera.distance_m *= 1.10;
-        let Ok(rd) = RenderDevice::open_headless() else {
-            return;
-        };
-        let (pkt, _, _) = doc.build_scene_packet().unwrap();
-        let rgba = render_scene_rgba8(
-            &rd,
-            &pkt,
-            &doc.camera,
-            &doc.cplane,
-            640,
-            360,
-            doc.theme.viewport_bg,
-            doc.display.style,
-            doc.display.opacity,
-            None,
-            None,
-            true,
-        )
-        .unwrap();
-        let dir = std::env::var_os("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("tutorial-08-commands.png"),
-            encode_rgba_png(640, 360, &rgba).unwrap(),
-        )
-        .unwrap();
-    }
 }

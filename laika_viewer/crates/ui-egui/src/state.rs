@@ -1,6 +1,7 @@
 //! Serializable pure-view `UiState` (`AGENTS.md`: only pure view state lives in the UI
 //! shell, and `UiState` is `serde` data so CLI and MCP can inspect and drive it).
 
+use crate::number_box::GizmoNumberBox;
 use laika_viewer_geometry::GizmoHandle;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,10 @@ pub struct UiState {
     #[serde(default)]
     pub active_gizmo_handle: Option<GizmoHandle>,
     #[serde(default)]
+    pub hovered_gizmo_handle: Option<GizmoHandle>,
+    #[serde(default)]
+    pub gizmo_number_box: Option<GizmoNumberBox>,
+    #[serde(default)]
     pub stage_deck: Option<String>,
     #[serde(default)]
     pub frames_rendered: u64,
@@ -61,6 +66,8 @@ impl Default for UiState {
             completion_visible: false,
             completion_index: 0,
             active_gizmo_handle: None,
+            hovered_gizmo_handle: None,
+            gizmo_number_box: None,
             stage_deck: None,
             frames_rendered: 0,
         }
@@ -83,6 +90,13 @@ impl UiState {
             self.history.remove(0);
         }
         self.history.push(entry);
+    }
+
+    /// Priority-ordered Gumball handle to highlight (`dragged` > `typing` > `hovered`).
+    pub fn highlighted_gizmo_handle(&self) -> Option<GizmoHandle> {
+        self.active_gizmo_handle
+            .or_else(|| self.gizmo_number_box.as_ref().map(|b| b.handle))
+            .or(self.hovered_gizmo_handle)
     }
 }
 

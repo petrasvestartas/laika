@@ -10,6 +10,7 @@
 pub mod canvas;
 pub mod device;
 pub mod diagram;
+pub mod gizmo_gpu;
 pub mod packet;
 pub mod pick;
 pub mod pipelines;
@@ -18,6 +19,7 @@ pub mod shaders;
 pub mod snapshot;
 pub mod ssao;
 pub mod visuals;
+pub mod widget_mesh;
 
 pub use device::{DisplayStyle, FrameUniform, RenderDevice};
 pub use diagram::{DiagramCard, DiagramVisual, TechnicalSheet, render_technical_sheet_png};
