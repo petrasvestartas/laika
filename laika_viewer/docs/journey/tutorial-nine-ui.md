@@ -49,7 +49,7 @@ Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-
 
 ### Append-only checkpoint slice (`Stage 09`)
 
-Append `"crates/ui-egui"` and `"apps/laika-viewer"` (`L6` + desktop app—the first crates permitted by `AGENTS.md` to depend on `egui`/`eframe`) to root `Cargo.toml` and append `pub use laika_viewer_ui_egui as ui;` to `src/lib.rs`:
+Append `"crates/ui-egui"` and `"apps/laika-viewer"` (`L6` + desktop app—the first crates permitted by `AGENTS.md` to depend on `egui`/`eframe`) plus `egui`/`eframe` and the `wasm32` file/clipboard web bindings to root `Cargo.toml`, and append `pub use laika_viewer_ui_egui as ui;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -61,6 +61,34 @@ laika-viewer-ui-egui = { path = "crates/ui-egui" }
 egui = { version = "=0.34.3", default-features = false }
 egui-wgpu = { version = "=0.34.3", default-features = false }
 eframe = { version = "=0.34.3", default-features = false, features = ["default_fonts", "wgpu"] }
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "Headers",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "Location",
+    "MessageEvent",
+    "Node",
+    "Request",
+    "RequestCache",
+    "RequestInit",
+    "Response",
+    "Url",
+    "UrlSearchParams",
+    "Window",
+    "console",
+] }
 
 # Append to [dependencies]:
 laika-viewer-ui-egui.workspace = true
@@ -73,18 +101,18 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### Offscreen Reverse-Z + `SsaoPass` target registered in `egui_wgpu` (`crates/ui-egui/src/viewport.rs:31:168`)
+### Dirty-cached offscreen Reverse-Z + `SsaoPass` viewport (`crates/ui-egui/src/viewport.rs:93:155`)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:31:168"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:93:155"
 ```
 
-Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `ViewportTarget::draw` reallocates `color_tex` (`Rgba8Unorm`) and `depth_tex` (`Depth32Float`) and updates `self.texture_id` in place via `update_egui_texture_from_wgpu_texture`, allowing the floating completion popup and right-side `Layers` panel to composite cleanly over the 3D CAD pass on both native desktop and WebAssembly.
+`ViewportTarget::draw` hashes camera pose, `doc.revision`, `doc.geom_revision`, `[pw, ph]`, `RenderOptions`, and active Gumball state into `frame_signature`: stationary viewports submit **`0` GPU passes**, pure `Xform` drags refresh `ScenePacket` in `O(records)` without re-tessellating solids, and `AsyncPicker::has_pending()` triggers a single pick encode on click while scheduling `12 ms` repaint checks until `map_async` resolves.
 
-### 80-line native `eframe::run_native` launcher (`apps/laika-viewer/src/main.rs:20:51`)
+### Compact native `eframe::run_native` launcher (`apps/laika-viewer/src/main.rs:19:56`)
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer/src/main.rs:20:51"
+--8<-- "laika_viewer/apps/laika-viewer/src/main.rs:19:56"
 ```
 
 ## Build
@@ -191,8 +219,8 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 11 · `crates/ui-egui/src/layers_panel.rs`
 
-- **What you're building:** Right-side hierarchical `Layers` panel (`340 px` default width, `"Layers"` + `"+ Layer"` + `"Close"` header, recursive parent/sublayer tree, and inline `Rename` `TextEdit`).
-- **Key invariant:** Hidden by default (`show_layers_panel = false`) and opened on demand via `Layers` / `Layers On` / `Layers All` or `layer.panel`.
+- **What you're building:** Minimal Session Viewer right-side hierarchical `Layers` panel (`#f5f5f5` strip with only `–`/`+` at top-left, checkmark `✓` / bulb / lock / swatch rows, full-width bright yellow selection highlight, and collapsible `Graph · N edges` table).
+- **Key invariant:** Hidden by default (`show_layers_panel = false`) and opened on demand via `layer` / `Layers` / `Layers On` / `Layers All`; ignores hidden Boolean cutters (`!r.visible`) when computing yellow group selection so clicking `quarter_0` highlights the row cleanly!
 - **Watch out for:** Bumping `doc.display.layers_expand_all` (`Layers All`) unfolds every layer and child object list in one step.
 
 ```rust
@@ -211,8 +239,8 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 13 · `crates/ui-egui/src/picking.rs`
 
-- **What you're building:** `pointer_ray`, `compute_selection_gizmo`, exact Möller–Trumbore `ScenePacket` triangle/curve/point picker (`ray_pick_packet`), and `(Rgba8Unorm, Depth32Float)` target allocation (`alloc_targets`).
-- **Key invariant:** `ray_pick_packet` skips hidden layers (`FLAG_HIDDEN`), tests exact world triangles and segments, and enforces `section_plane` half-space parity.
+- **What you're building:** `pointer_ray`, `compute_selection_gizmo` (`active_gizmo_with_packet`), AABB-culled Möller–Trumbore `ScenePacket` triangle/curve/point picker (`ray_pick_packet` + `ray_hits_aabb`), and `(Rgba8Unorm, Depth32Float)` target allocation (`alloc_targets`).
+- **Key invariant:** `ray_hits_aabb` culls non-intersected `InstanceRow`s in `9` multiplies before testing triangles, keeping ray picks instant even on `654`-object timber assemblies.
 - **Watch out for:** Scale `tol_mm` proportionally to `camera.ortho_half_height_mm() / viewport_height_px` (`9 px` screen tolerance).
 
 ```rust
@@ -221,8 +249,8 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 14 · `crates/ui-egui/src/viewport.rs`
 
-- **What you're building:** `ViewportTarget` managing offscreen `SceneGpu` + `SsaoPass` rendering, cursor-pinned scroll zoom, right-drag turntable orbit, middle-drag pan, click selection, and live 3D Gumball axis dragging.
-- **Key invariant:** `undo_recorded_for_drag` snapshots `Document::snapshot_for_undo()` once on the first mouse-move delta of a Gumball drag and resets on `drag_stopped()`.
+- **What you're building:** `ViewportTarget` managing dirty-cached `SceneGpu` + half-res `SsaoPass` rendering, cursor-pinned scroll zoom, right-drag turntable orbit, middle-drag pan, click selection, and live `80 fps` multi-element Gumball & `CPlane` dragging.
+- **Key invariant:** Stationary viewports hit the `frame_signature` cache (`0` GPU passes when idle), while active drags update `SceneGpu` in place without re-tessellating solids.
 - **Watch out for:** Multiply `avail.x` and `avail.y` by `ui.ctx().pixels_per_point()` so HiDPI displays render at full physical resolution.
 
 ```rust
@@ -306,8 +334,8 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 23 · `crates/ui-egui/src/hover.rs`
 
-- **What you're building:** `HoverState` (`50 ms` rate-limited async GPU hover pre-highlight) and `paint_osnap_badge` (`End`, `Mid`, `Center`, `Vertex`, `Near`, `Perp` viewport HUD).
-- **Key invariant:** Suppresses duplicate GPU pick requests when the cursor is stationary or within its `50 ms` cooldown window.
+- **What you're building:** `HoverState`, AABB slab test `ray_hits_aabb`, and manipulation-only `paint_osnap_badge` (`End`, `Mid`, `Center`, `Vertex`, `Near`, `Perp` HUD).
+- **Key invariant:** `paint_osnap_badge` is never drawn on an idle cursor—it renders only when `ObjectDragState` is actively translating geometry or control points!
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/hover.rs"
@@ -315,8 +343,8 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 24 · `crates/ui-egui/src/object_drag.rs`
 
-- **What you're building:** `ObjectDragState` translating selected objects or `F10` control points directly across the active `CPlane` with live `OSnap` target locking.
-- **Key invariant:** Commits **1** `UndoStack` entry on mouse release and leaves `UndoStack` untouched on zero-distance clicks.
+- **What you're building:** `ObjectDragState` translating selected objects or `F10` control points directly across the active `CPlane` with live `OSnap` target locking (`collect_ray_nearest` with `ray_hits_aabb` culling).
+- **Key invariant:** Commits **1** `UndoStack` entry on mouse release, leaves `UndoStack` untouched on zero-distance clicks, and activates `OSnap` solely while dragging.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs"
@@ -333,8 +361,8 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 26 · `crates/ui-egui/src/viewport_input.rs`
 
-- **What you're building:** Unified `ViewportTarget::handle_input` priority chain: multi-touch -> `Esc` drag cancel -> 13-handle Gumball drag/click -> `Select Lasso` -> direct `CPlane`/CV drag -> Window/Crossing box select -> camera orbit/pan/zoom -> async `Rg32Uint` click & `50 ms` hover.
-- **Key invariant:** Higher-priority manipulators (`GizmoDragSession`, `LassoState`) cleanly preempt camera orbit and box selection.
+- **What you're building:** Unified `ViewportTarget::handle_input` priority chain: multi-touch -> `Esc` drag cancel -> 13-handle Gumball drag/click -> `Select Lasso` -> direct `CPlane`/CV drag -> Window/Crossing box select -> camera orbit/pan/zoom -> async `Rg32Uint` click selection (zero passive hover pre-selection!).
+- **Key invariant:** Moving the cursor across the viewport never pre-highlights hovered objects or displays a cursor rectangle; selection happens strictly on click, Window/Crossing drag, Lasso, or `Layers` click.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"
@@ -342,7 +370,7 @@ Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `Viewport
 
 ### Step 27 · `crates/ui-egui/src/stage_ext.rs`
 
-- **What you're building:** `StageIntegration` extension trait, `ViewportTarget::draw_passive_rect` (rendering Stage `Scene3` on the LEFT half of split presentations), `harvest_pick`, and fallback 3D `Text`/`View Names` labels.
+- **What you're building:** `StageIntegration` extension trait, `frame_signature` dirty-frame hasher, `sync_packet` (`O(records)` fast path via `refresh_packet_instances`), `ViewportTarget::draw_passive_rect`, `harvest_pick`, and fallback 3D `Text`/`View Names` labels.
 - **Key invariant:** Keeps `crates/ui-egui` `100%` decoupled from peer `L6` crate `laika-viewer-stage` so `Stage 09` compiles standalone!
 
 ```rust
@@ -385,11 +413,11 @@ cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_
 cargo xtest -p laika-viewer-ui-egui
 cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown
 
-# Open the interactive 3D CAD window:
-cargo run -p laika-viewer --target x86_64-unknown-linux-gnu
+# Open the interactive 3D CAD window (with the connected 654-object Wood C++ floor):
+cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
 ```
 
-Press `A` to toggle Arctic contact shadows, `F` to fit, or start typing `Layers On` directly on the canvas without clicking the input box!
+Press `A` to toggle Arctic contact shadows, `F` to fit, or type `layer` + `Enter` directly on the canvas to open the right-side `Layers` panel and click `quarter_0` to drag an entire connected bay smoothly!
 
 ## Predict and try
 

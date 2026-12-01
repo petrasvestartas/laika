@@ -11,11 +11,11 @@ Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `
 `apps/laika-viewer-cli` drives the exact same `L0..L6` crates as `apps/laika-viewer` without linking `egui`, `eframe`, or `winit`:
 
 - **`exec` (`main.rs`):** Runs batch `--cmd` pipelines and writes `.laika`, `.obj`, and headless `1280×720` `.png` snapshots on any SSH server or CI runner.
-- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `45` command JSON Schemas.
-- **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `12` Wood-style technical diagrams (`explain-01..12.png`), and renders all `12` real `wgpu` viewport scenes (`t01..t12.png`).
-- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `96` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=12` (including a standalone zero-hook `trunk build` in `Stage 12`!).
+- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `113` command JSON Schemas.
+- **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `13` Wood-style technical diagrams (`explain-01..13.png` with anti-aliased `0.60`-aspect vector arrowheads), and renders all `13` real `wgpu` viewport scenes (`t01..t13.png`).
+- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `212` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=13` (including a standalone zero-hook `trunk build` in `Stage 13`!).
 
-![Native wgpu desktop binary, headless CLI subcommands, and automated 12-stage compiler verifier](../screenshots/tutorials/explain-11-cli.png)
+![Native wgpu desktop binary, headless CLI subcommands, and automated 13-stage compiler verifier](../screenshots/tutorials/explain-11-cli.png)
 
 ## Prerequisites and owned files
 
@@ -41,13 +41,13 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ## Core code walkthrough
 
-### `< 15 ms` retypeability and `--8<--` single-owner gate (`apps/laika-viewer-cli/src/audit.rs:27:107`)
+### `< 15 ms` retypeability and `--8<--` single-owner gate (`apps/laika-viewer-cli/src/audit.rs:29:121`)
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:27:107"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:29:121"
 ```
 
-`audit_retypeability_and_snippets` walks every `.rs`, `.wgsl`, `.toml`, and `.html` file across `src/`, `crates/`, and `apps/`, rejects any file over `280` lines, verifies every `--8<-- "laika_viewer/...:start:end"` range against the live file's line count, enforces `1 ### Step = 1 full-file snippet`, and confirms `100%` single-owner closure across Tutorials `1..=12`.
+`audit_retypeability_and_snippets` walks every `.rs`, `.wgsl`, `.toml`, and `.html` file across `src/`, `crates/`, and `apps/`, rejects any file over `280` lines, verifies every `--8<-- "laika_viewer/...:start:end"` range against the live file's line count, enforces `1 ### Step = 1 full-file snippet`, and confirms `100%` single-owner closure across Tutorials `1..=13`.
 
 ## Build
 

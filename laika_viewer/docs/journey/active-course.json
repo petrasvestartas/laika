@@ -120,7 +120,7 @@
     { "id": "09-ui", "page": "journey/tutorial-nine-ui.md", "chapters": [] },
     { "id": "10-mcp", "page": "journey/tutorial-ten-mcp.md", "chapters": [] },
     { "id": "11-cli", "page": "journey/tutorial-eleven-cli.md", "chapters": [] },
-    { "id": "12-web", "page": "journey/tutorial-twelve-web.md", "chapters": [] },
-    { "id": "13-stage", "page": "journey/tutorial-thirteen-stage.md", "chapters": [] }
+    { "id": "12-stage", "page": "journey/tutorial-thirteen-stage.md", "chapters": [] },
+    { "id": "13-web", "page": "journey/tutorial-twelve-web.md", "chapters": [] }
   ]
 }

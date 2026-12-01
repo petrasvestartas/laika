@@ -31,10 +31,10 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 
 ## Core code walkthrough
 
-### `Rg32Uint` solid + curve pick shader with section parity (`crates/render/src/shaders/pick.wgsl:41:124`)
+### `Rg32Uint` solid + curve pick shader with section parity (`crates/render/src/shaders/pick.wgsl:45:121`)
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:41:124"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:45:121"
 ```
 
 `vs_mesh` writes `(inst.entity_slot, 0u)` for solid faces while `vs_stroke` inflates thin curves to at least `4 px` half-width (`max(s.width_px, 4.0)`) so `1.4 px` NURBS curves remain effortless to click. `fs_pick` applies the exact same section-plane `discard` as `mesh.wgsl`, ensuring sliced-away geometry never intercepts clicks!
@@ -73,8 +73,8 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 
 ### Step 4 · `crates/render/src/canvas.rs`
 
-- **What you're building:** Pure-Rust anti-aliased `Canvas` and cell-local `Painter` (`ab_glyph` TrueType glyph outlines, subpixel lines, polylines, and `1 px` hairlines).
-- **Key invariant:** Coverage blending composites over opaque `#ffffff` / `#f4f4f2` `ThemeTokens` grounds with deterministic integer rounding across Linux, macOS, and Windows.
+- **What you're building:** Pure-Rust anti-aliased `Canvas` and cell-local `Painter` (`ab_glyph` TrueType glyph outlines, subpixel lines, `0.60`-aspect anti-aliased vector arrowheads via `draw_arrow`, polylines, and `1 px` hairlines).
+- **Key invariant:** `draw_arrow` trims the line shaft ahead of the triangular tip so rectangular caps never poke past sharp vector arrowheads across all `13` technical diagram sheets.
 - **Watch out for:** Apply horizontal kerning `scaled.kern(prev, gid)` between adjacent glyphs so technical formulas (`z_ndc = z_near / (-z_cam)`) read cleanly.
 
 ```rust
@@ -84,7 +84,7 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 ### Step 5 · `crates/render/src/visuals.rs`
 
 - **What you're building:** Geometric vector figure renderer (`draw_visual`) for all `14` `DiagramVisual` technical cards (`NurbsAndBrepPatch`, `ReverseZFrustum`, `CroppedPickWindow`, `McpJsonRpcSchema`, ...).
-- **Key invariant:** Every vector stroke, frame, and formula callout uses `ThemeTokens` colours (`accent_primary`, `selection_gold`, `hover_cyan`, `ink_primary`).
+- **Key invariant:** Every vector stroke, frame, directional arrow (`p.arrow`), and formula callout uses `ThemeTokens` colours (`accent_primary`, `selection_gold`, `hover_cyan`, `ink_primary`).
 - **Watch out for:** Draw the subtle `24 px` drafting grid first so vector geometry and labels sit crisply above it.
 
 ```rust
@@ -113,8 +113,8 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 
 ### Step 8 · `crates/render/src/pick_async.rs`
 
-- **What you're building:** Cross-platform `AsyncPicker` (`PickFilter::{Any, Faces, Edges}`, `PickKind::{Hover, Click}`, non-blocking `map_async` state machine) sharing the exact `19×19 px` `Rg32Uint` scissor pass across native desktop and browser WebGPU (`wasm32`).
-- **Key invariant:** Never blocks the browser main thread—`encode_if_pending` records into the frame's `CommandEncoder`, `begin_map_after_submit` triggers `slice.map_async`, and `poll_harvest` reads the `4,864 B` staging window once ready!
+- **What you're building:** Cross-platform `AsyncPicker` (`PickFilter::{Any, Faces, Edges}`, `PickKind::{Hover, Click}`, `has_pending()`, non-blocking `map_async` state machine) sharing the exact `19×19 px` `Rg32Uint` scissor pass across native desktop and browser WebGPU (`wasm32`).
+- **Key invariant:** `has_pending()` distinguishes unencoded click requests from in-flight buffer mappings (`is_busy()`), so idle viewports never submit redundant GPU passes while waiting for `map_async` to resolve!
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/pick_async.rs"

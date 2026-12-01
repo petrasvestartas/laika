@@ -26,7 +26,7 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **7 files** in `crates/io/
 
 ### Append-only checkpoint slice (`Stage 07`)
 
-Append `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and append `pub use laika_viewer_io as io;` to `src/lib.rs`:
+Append `flate2`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and append `pub use laika_viewer_io as io;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -34,6 +34,7 @@ Append `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml`
 
 # Append to [workspace.dependencies]:
 laika-viewer-io = { path = "crates/io" }
+flate2 = "1"
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
 
@@ -48,10 +49,10 @@ pub use laika_viewer_io as io;
 
 ## Core code walkthrough
 
-### Versioned `.laika` project envelope (`crates/io/src/archive.rs:11:78`)
+### Versioned `.laika` project envelope (`crates/io/src/archive.rs:13:88`)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/archive.rs:11:78"
+--8<-- "laika_viewer/crates/io/src/archive.rs:13:88"
 ```
 
 `save_laika_archive` embeds `encode_session_pb(&mut doc.session)` as hex inside `LaikaArchive`, while `load_laika_archive` checks `format == "laika-viewer-project"` and `version == 1`, decodes and validates the `Session`, and restores each entity's authored name and `LayerId` by matching its persistent `Session` GUID.
@@ -120,7 +121,7 @@ pub use laika_viewer_io as io;
 
 ### Step 7 · `crates/io/src/manifest.rs`
 
-- **What you're building:** YAML/JSON scene manifest assembly (`LoadedScene`, `ManifestItem`, `load_manifest_with`, `load_scene_manifest_path`) plus multi-format `open_document_bytes`, `import_into_document_bytes`, and `open_document_path`.
+- **What you're building:** YAML/JSON scene manifest assembly (`LoadedScene`, `ManifestItem`, `load_manifest_with`, `load_scene_manifest_path` — verified against the `654`-object connected Wood C++ `assets/scenes/view_floor.yaml` + `view_floor.pb` assembly with `quarter_0..3`, `oculus`, `#AD8D68` wedges, cross-lapped column plates, and Ø8/Ø4 pins) plus multi-format `open_document_bytes`, `import_into_document_bytes`, and `open_document_path`.
 - **Key invariant:** `load_manifest_with` resolves item `xform` (`16` affine `f64`s) or `at` (`[dx, dy, dz]`) placements onto each item's root children and grafts every `.pb`/`.pb.gz`/`.json` item into one unified `Session`, while `load_scene_manifest_path` rejects `..` and root-escaping item paths.
 - **Watch out for:** `import_into_document_bytes` appends into `doc.active_layer` via `Document::append_session` without clearing existing scene geometry!
 

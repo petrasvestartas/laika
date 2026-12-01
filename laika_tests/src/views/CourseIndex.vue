@@ -63,9 +63,9 @@ import { checkpointCount, tutorials } from 'virtual:course';
 const setupText = `rustup toolchain install stable --component rustfmt clippy
 rustup target add wasm32-unknown-unknown
 cargo install trunk --version 0.21.14 --locked
-mkdir -p laika-course && cd laika-course
+mkdir -p laika-course/laika_viewer/src && cd laika-course
 git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
-mkdir -p laika_viewer/src && cd laika_viewer`;
+git clone --depth 1 --filter=blob:none --sparse https://github.com/petrasvestartas/laika.git _r && git -C _r sparse-checkout set laika_viewer/assets laika_viewer/examples && cp -r _r/laika_viewer/assets _r/laika_viewer/examples laika_viewer/ && rm -rf _r && cd laika_viewer`;
 
 const copied = ref(false);
 const copySetup = () => {

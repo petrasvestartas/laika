@@ -1,20 +1,20 @@
-# Tutorial 12 · Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU
+# Tutorial 13 · Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU
 
 ## Goal
 
-Complete the root `laika_viewer` WebAssembly crate (`Cargo.toml`, `src/lib.rs`, `Trunk.toml`, `index.html`, `AGENTS.md`, and `ATTRIBUTION.md`) so the exact same `LaikaWorkbench` builds standalone via `trunk build` in any folder and runs in the browser over WebGPU!
+Complete the root `laika_viewer` WebAssembly crate (`Cargo.toml`, `src/lib.rs`, `src/scene.rs`, `src/live.rs`, `src/url_params.rs`, `src/text_overlay.rs`, `src/stage_fetch.rs`, `src/stage_host.rs`, `Trunk.toml`, `index.html`, `AGENTS.md`, and `ATTRIBUTION.md`) so the exact same `LaikaWorkbench` + `StageHost` builds standalone via `trunk build` in any folder and runs in the browser over WebGPU!
 
 ![Two-bay continuous colonnade with perforated BRep plinths, double-curved NURBS bay vaults, and perimeter ellipse running identically on native desktop and browser WebGPU](../screenshots/tutorials/t12.png)
 
 ## How it works
 
-In `src/lib.rs`, `#[wasm_bindgen(start)] pub fn run_web()` starts automatically as soon as Trunk's generated WebAssembly loader instantiates `laika_viewer_bg.wasm`—requiring **zero handwritten `<script>` tags, `.js` files, or external monorepo hooks** in `laika_viewer/`. `start_on_canvas` locates `<canvas id="canvas">`, populates `doc.demo_scene`, applies optional URL query parameters (`?style=arctic`, `?ortho=1`, `?cmd=solid.torus+0,0,300+240+50`), mounts `LaikaWorkbench` via `eframe::WebRunner`, marks `data-laika-ready="1"`, and exports `execute_command_json` and `ui_state_json` for automated Chrome WebGPU verification.
+In `src/lib.rs`, `#[wasm_bindgen(start)] pub fn run_web()` starts automatically as soon as Trunk's generated WebAssembly loader instantiates `laika_viewer_bg.wasm`—requiring **zero handwritten `<script>` tags, `.js` files, or external monorepo hooks** in `laika_viewer/`. `start_on_canvas` locates `<canvas id="canvas">`, loads the default connected Wood C++ `view_floor` scene (`654` objects: `quarter_0..3`, `oculus`, `#AD8D68` wedges, cross-lapped plates, and Ø8/Ø4 pins, falling back to `doc.demo_scene` when offline without assets), enables `Arctic` half-res GTAO + floor shadows, attaches `StageHost` (`?stage=`), mounts `LaikaWorkbench` via `eframe::WebRunner`, marks `data-laika-ready="1"`, and exports `execute_command_json` and `ui_state_json` for automated Chrome WebGPU verification.
 
 ![eframe::WebRunner entry point, zero-JS Trunk HTML shell, and GitHub Pages CI/CD pipeline](../screenshots/tutorials/explain-12-web.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-eleven-cli.md) and [Tutorial 13](tutorial-thirteen-stage.md). Owns **12 root files** (`212` total verified files across Tutorials `1..=13`, every file `<= 280` lines):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **12 root files** (`212` total verified files across Tutorials `1..=13`, every file `<= 280` lines):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
@@ -29,16 +29,16 @@ Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 11](tutorial-elev
 11. `AGENTS.md`
 12. `ATTRIBUTION.md`
 
-### Append-only completion (`Stage 12` — full workspace)
+### Final workspace completion (`Stage 13` — full workspace)
 
-Append the `wasm32` browser dependencies (`log`, `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys`, `[target.'cfg(target_arch = "wasm32")'.dependencies]`, and `[profile.*]`) to root `Cargo.toml` (Step 1) and append `#[cfg(target_arch = "wasm32")] mod web_app` to `src/lib.rs` (Step 2).
+Replace your incremental root `Cargo.toml` with the complete `13`-stage workspace manifest in Step 1 (adding `log = "0.4"` and `[target.'cfg(target_arch = "wasm32")'.dependencies]`) and replace `src/lib.rs` with the complete WebAssembly + `StageHost` entry point in Step 2.
 
 ## Core code walkthrough
 
-### Automatic `#[wasm_bindgen(start)]` WebGPU bootstrap (`src/lib.rs:31:80`)
+### Automatic `#[wasm_bindgen(start)]` WebGPU bootstrap (`src/lib.rs:46:111`)
 
 ```rust
---8<-- "laika_viewer/src/lib.rs:31:80"
+--8<-- "laika_viewer/src/lib.rs:46:111"
 ```
 
 If browser WebGPU adapter creation fails (for instance on an unflagged headless browser), `run_web` records the diagnostic string on `#canvas[data-laika-error]` instead of panicking; on success, `start_on_canvas` sets `data-laika-ready="1"` and stores the `WebRunner` in thread-local storage so `execute_command_json` can drive the live canvas.
@@ -161,7 +161,7 @@ If browser WebGPU adapter creation fails (for instance on an unflagged headless 
 
 ## Run and observe
 
-Verify all `12` stages end-to-end (including the isolated standalone `trunk build`), regenerate all `24` tutorial figures, and build the release WebAssembly bundle:
+Verify all `13` stages end-to-end (including the isolated standalone `trunk build`), regenerate all `26` tutorial figures, and build the release WebAssembly bundle:
 
 ```sh
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
@@ -169,24 +169,24 @@ cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- render-tutori
 trunk build --release
 ```
 
-Serve `dist/` (`trunk serve --port 8770`) and open Google Chrome with WebGPU enabled (`google-chrome --enable-unsafe-webgpu --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE http://127.0.0.1:8770/`) to orbit, pan, cursor-zoom, drag the 3D Gumball, slice section planes, and run `<area>.<thing>` commands identically in the browser and native desktop app!
+Serve `dist/` (`trunk serve --port 8770`) and open Google Chrome with WebGPU enabled (`google-chrome --enable-unsafe-webgpu --enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE http://127.0.0.1:8770/?data=off`) to orbit the `654`-object connected Wood C++ floor in `Arctic` mode, type `layer` + `Enter` to select and drag `quarter_0` at `80 fps` with the 3D Gumball, slice `Clipping Plane ZX`, or open `?stage=thrust-network_analysis_one_node&data=off`!
 
 ## Predict and try
 
-Open `http://127.0.0.1:8770/?cmd=arctic&ortho=1&cmd=solid.block_with_hole+0,0,920+220+220+60+65` in Chrome WebGPU and predict the DOM attributes on `#canvas` once `start_on_canvas` finishes:
+Open `http://127.0.0.1:8770/?data=off&ortho=1&cmd=solid.block_with_hole+0,0,920+220+220+60+65` in Chrome WebGPU and predict the DOM attributes on `#canvas` once `start_on_canvas` finishes:
 
-- `apply_url_params` executes `arctic` (toggling GTAO + ground contact shadows ON over the finite Rhino3D `CPlane` grid), enables scale-matched `Orthographic` projection, and places `solid.block_with_hole` above the vault canopy.
-- Inspect `#canvas` in Chrome DevTools Elements: `data-laika-ready="1"` and `data-laika-objects="11"` (`10` showcase pavilion objects + `1` perforated BRep block)!
+- `start_on_canvas` loads the bundled `assets/scenes/view_floor.yaml` (`654` objects), enables `Arctic` half-res GTAO + floor shadows, applies scale-matched `Orthographic` projection, and places `solid.block_with_hole` (`+1` object).
+- Inspect `#canvas` in Chrome DevTools Elements: `data-laika-ready="1"` and `data-laika-objects="655"`!
 
 ## Question and answer
 
 **How does `Laika Viewer` run identically as a native OS window, a headless CLI/MCP server, and a zero-JS WebAssembly web app from a single Rust workspace?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Trace the dependency boundary across `L0` (`model`), `L1` (`geometry`, `mesh`, `render`), `L3` (`doc`), `L4` (`io`), `L5` (`engine`), and `L6` (`ui-egui`, `mcp`).
+    **How to work it out:** Trace the dependency boundary across `L0` (`model`), `L1` (`geometry`, `mesh`, `render`), `L3` (`doc`), `L4` (`io`), `L5` (`engine`), and `L6` (`ui-egui`, `stage`, `mcp`).
 
-    **The answer:** Keeping `L0..L5` `100%` free of windowing and UI crates allows `laika-viewer-cli` and `laika-viewer-mcp` to execute every command and `wgpu` snapshot headlessly, while `L6` (`laika-viewer-ui-egui`) targets `eframe` + `egui_wgpu` abstractly—so native desktop (`eframe::run_native`) and browser WebAssembly (`eframe::WebRunner`) compile the exact same `LaikaWorkbench` struct without a single line of JavaScript glue.
+    **The answer:** Keeping `L0..L5` `100%` free of windowing and UI crates allows `laika-viewer-cli` and `laika-viewer-mcp` to execute every command and `wgpu` snapshot headlessly, while `L6` (`laika-viewer-ui-egui` + `laika-viewer-stage`) targets `eframe` + `egui_wgpu` abstractly—so native desktop (`eframe::run_native`) and browser WebAssembly (`eframe::WebRunner`) compile the exact same `LaikaWorkbench` struct without a single line of JavaScript glue.
 
 ## Validation
 
-Verified end-to-end via `laika-viewer-cli verify-stages` (`<= 280`-line retypeability cap, `100%` `--8<--` ownership across `96` files, monotonic stage manifests, and `12/12` stages passing `clippy -- -D warnings`, `cargo test`, `wasm32-unknown-unknown`, and standalone `trunk build`), `trunk build --release`, Vite documentation build in `laika_tests`, and headless Google Chrome Vulkan WebGPU execution (`#canvas[data-laika-ready="1"]`).
+Verified end-to-end via `laika-viewer-cli verify-stages` (`<= 280`-line retypeability cap, `100%` `--8<--` ownership across `212` files, monotonic stage manifests, and `13/13` stages passing `clippy -- -D warnings`, `cargo test`, `wasm32-unknown-unknown`, and standalone `trunk build`), `trunk build --release`, Vite documentation build in `laika_tests`, and Google Chrome Vulkan WebGPU execution (`#canvas[data-laika-ready="1"]`).

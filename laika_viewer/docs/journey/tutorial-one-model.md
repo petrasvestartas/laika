@@ -28,15 +28,15 @@ None — this first stage bootstraps an empty `laika_viewer/` workspace and owns
 
 ### Empty-folder workspace bootstrap (`Stage 01`)
 
-Starting from an empty parent folder (`laika-course/`), clone `laika_rs` as a sibling directory (used starting in [Tutorial 2](tutorial-two-geometry.md)) and create `laika_viewer/src`:
+Starting from an empty parent folder (`laika-course/`), clone `laika_rs` as a sibling directory (used starting in [Tutorial 2](tutorial-two-geometry.md)) and copy only the binary font/scene/deck assets (`assets/` and `examples/`) into `laika_viewer/` (leaving `laika_viewer/` with zero `.rs`, `.wgsl`, `.toml`, or `.html` source files):
 
 ```sh
-mkdir -p laika-course && cd laika-course
+mkdir -p laika-course/laika_viewer/src && cd laika-course
 git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
-mkdir -p laika_viewer/src && cd laika_viewer
+git clone --depth 1 --filter=blob:none --sparse https://github.com/petrasvestartas/laika.git _r && git -C _r sparse-checkout set laika_viewer/assets laika_viewer/examples && cp -r _r/laika_viewer/assets _r/laika_viewer/examples laika_viewer/ && rm -rf _r && cd laika_viewer
 ```
 
-Write this initial `Stage 01` root `Cargo.toml` and `src/lib.rs` inside `laika_viewer/`. Across Tutorials `2` through `12`, you will **only ever append** new workspace members, dependencies, and `pub use` lines—never deleting earlier stages:
+Write this initial `Stage 01` root `Cargo.toml` and `src/lib.rs` inside `laika_viewer/`. Across Tutorials `2` through `13`, you will **only ever append** new workspace members, dependencies, and `pub use` lines—never deleting earlier stages:
 
 ```toml
 [workspace]

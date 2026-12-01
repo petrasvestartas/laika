@@ -2,15 +2,15 @@
 
 ## Goal
 
-Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`45` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
+Build the `L6` `laika-viewer-mcp` crate (`lib.rs` and `server.rs`) serving the Model Context Protocol (`2024-11-05`) over JSON-RPC 2.0 in pure Rust, dynamically exposing all **`113` `laika-viewer-engine` commands** and `laika://` state resources without Python or JavaScript wrappers.
 
 ![Agent-authored timber portal frame — perforated steel BRep anchor plates, mortised timber Element posts & tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
 
 ## How it works
 
-`McpServer` owns a live `Document` and serializable `ui_state` JSON value. Because every `CommandSpec` in `laika-viewer-engine` already declares `id`, `label`, `summary`, and `json_schema()`, `tools/list` synthesizes the entire `38`-tool MCP catalog directly from `COMMANDS`—eliminating schema drift between the interactive UI, CLI, and AI agents. `tools/call` routes `"name"` and `"arguments"` straight into `run_by_id` (allowing an agent to build perforated steel BRep base plates, cross-lapped timber `Element` frames, and rational NURBS vaults programmatically), while `resources/read` serves live `laika://document/summary` and `laika://ui/state` snapshots.
+`McpServer` owns a live `Document` and serializable `ui_state` JSON value. Because every `CommandSpec` in `laika-viewer-engine` already declares `id`, `label`, `summary`, and `json_schema()`, `tools/list` synthesizes the entire `113`-tool MCP catalog directly from `COMMANDS`—eliminating schema drift between the interactive UI, CLI, and AI agents. `tools/call` routes `"name"` and `"arguments"` straight into `run_by_id` (allowing an agent to build perforated steel BRep base plates, cross-lapped timber `Element` frames, and rational NURBS vaults programmatically), while `resources/read` serves live `laika://document/summary` and `laika://ui/state` snapshots.
 
-![JSON-RPC 2.0 MCP dispatcher, zero-drift 38-command schemas, and laika:// document/UI resources](../screenshots/tutorials/explain-10-mcp.png)
+![JSON-RPC 2.0 MCP dispatcher, zero-drift 113-command schemas, and laika:// document/UI resources](../screenshots/tutorials/explain-10-mcp.png)
 
 ## Prerequisites and owned files
 
@@ -92,7 +92,7 @@ cargo xtest -p laika-viewer-mcp -- --nocapture
 cargo check -p laika-viewer-mcp --target wasm32-unknown-unknown
 ```
 
-`mcp_lists_dotted_engine_commands_and_executes_box_creation` verifies `tools/list` (`38` tools), stateful `solid.box` execution via `tools/call`, and live `laika://document/summary` inspection.
+`mcp_lists_dotted_engine_commands_and_executes_box_creation` verifies `tools/list` (`113` tools), stateful `solid.box` execution via `tools/call`, and live `laika://document/summary` inspection.
 
 ## Predict and try
 

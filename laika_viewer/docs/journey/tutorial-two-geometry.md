@@ -51,10 +51,10 @@ pub use laika_viewer_geometry as geometry;
 
 ## Core code walkthrough
 
-### Anchored Infinite Reverse-Z & scale-matched Ortho matrix (`crates/geometry/src/projection.rs:10:53`)
+### Anchored Infinite Reverse-Z & scale-matched Ortho matrix (`crates/geometry/src/projection.rs:10:52`)
 
 ```rust
---8<-- "laika_viewer/crates/geometry/src/projection.rs:10:53"
+--8<-- "laika_viewer/crates/geometry/src/projection.rs:10:52"
 ```
 
 `view_proj_anchored` subtracts `anchor_mm` from `self.eye_mm()` in `f64` before forming the column-major view matrix, and pairs perspective (`z_ndc = z_near / -z_cam`) with scale-matched orthographic projection (`hh = ortho_half_height_mm()`).
@@ -132,7 +132,7 @@ pub use laika_viewer_geometry as geometry;
 ### Step 7 · `crates/geometry/src/snap.rs`
 
 - **What you're building:** Priority-ordered `OSnap` resolver (`Endpoint` > `Midpoint` > `Center` > `Perpendicular` > `Nearest` > `Grid`) inside a `12 px` screen aperture.
-- **Key invariant:** Higher-priority snaps (`Endpoint`) beat lower-priority snaps (`Midpoint`) whenever both project inside `aperture_px`, breaking ties by screen-pixel distance squared.
+- **Key invariant:** Higher-priority snaps (`Endpoint`) beat lower-priority snaps (`Midpoint`) whenever both project inside `aperture_px`, breaking ties by screen-pixel distance squared; in the interactive UI (`ui-egui`), `OSnap` stays completely hidden during idle cursor motion and activates only during active object or control-point manipulation (`ObjectDragState`).
 - **Watch out for:** When no geometric candidate falls inside `12 px`, `snap_point` falls back to grid snapping on `CPlane` when `grid_snap` is active.
 
 ```rust

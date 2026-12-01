@@ -75,10 +75,10 @@ pub use laika_viewer_engine as engine;
 
 ## Core code walkthrough
 
-### Dual JSON, Session Viewer / Rhino3D alias, and `CPlane`-aware shorthand parser (`crates/engine/src/parse.rs:13:90`)
+### Dual JSON, Session Viewer / Rhino3D alias, and `CPlane`-aware shorthand parser (`crates/engine/src/parse.rs:16:147`)
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/parse.rs:13:90"
+--8<-- "laika_viewer/crates/engine/src/parse.rs:16:147"
 ```
 
 When the argument tail starts with `{`, `run_command_line` parses `serde_json::Value` directly; otherwise it resolves multi-word phrases (`Layers On`, `Layers All`, `Select All`) and single-word aliases, walks `spec.params` in order, skips optional `vec3` origin parameters when scalar dimensions are supplied (`solid.box 120 240 600`), and resolves coordinate tokens (`w`, `@`, polar `r<deg`) through `doc.cplane`.
@@ -185,8 +185,8 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ### Step 10 · `crates/engine/src/registry.rs`
 
-- **What you're building:** Declarative `commands_table!` static `COMMANDS` slice (`53` entries), fuzzy `matching_commands` autocomplete, and `run_by_id`.
-- **Key invariant:** `every_registered_command_obeys_dotted_lowercase_convention` asserts `COMMANDS.len() == 53` and validates every ID via `CommandId::parse`.
+- **What you're building:** Declarative `commands_table!` static `COMMANDS` slice (`113` entries), fuzzy `matching_commands` autocomplete, and `run_by_id`.
+- **Key invariant:** `every_registered_command_obeys_dotted_lowercase_convention` asserts `COMMANDS.len() == 113` and validates every ID via `CommandId::parse`.
 - **Watch out for:** Keep `mutates_doc: false` on pure camera/selection/panel/measurement commands so inspecting a model never wipes the `redo_stack`!
 
 ```rust
@@ -367,7 +367,7 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 
 ## Run and observe
 
-Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `53` command IDs, `"Layers On"` / `"Layers All"` / `"arctic"` toggles, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, undo round-tripping, and render `target/tutorial-08-commands.png`:
+Lint, check `wasm32`, and run the `laika-viewer-engine` tests—which verify all `113` command IDs, `"Layers On"` / `"Layers All"` / `"arctic"` toggles, SI `0.01728 m^3` box volume, `bbox`, `hide`/`show`, surfacing (`Loft`/`Sweep1`/`Sweep2`/`Network`), clipping planes, undo round-tripping, and render `target/tutorial-08-commands.png`:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings

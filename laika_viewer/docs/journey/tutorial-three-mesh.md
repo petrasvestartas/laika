@@ -64,10 +64,10 @@ pub use laika_viewer_mesh as mesh;
 
 Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` across the diagonals maps the unit sphere onto `[-1, 1]^2`: `oct32_encode` quantizes vertex normals to two `i16` snorms (`< 0.014°` max error), while `pack_facing_oct16(n0, n1)` packs *two* adjacent face normals into a single `u32` (`4 × i8`) on every solid `StrokeSegment`.
 
-### Per-face bounded `BRep` tessellation and analytic `normal_at` (`crates/mesh/src/brep_ext.rs:18:95`)
+### Per-face bounded `BRep` tessellation and analytic `normal_at` (`crates/mesh/src/brep_ext.rs:18:94`)
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:18:95"
+--8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:18:94"
 ```
 
 `face_meshes_q_bounded` tessellates trimmed BRep faces (such as `BRep::create_block_with_hole`) within a `250,000`-vertex safety budget and attaches `(u, v)` surface parameters to each vertex; `push_brep` evaluates `brep.normal_at(fi, u, v)` per face and aligns orientation against the face's geometric triangle normal so curved cylinders, spheres, and tori shade smoothly right up to razor-sharp `90°` trims.
@@ -106,7 +106,7 @@ Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` acros
 
 ### Step 4 · `crates/mesh/src/layout.rs`
 
-- **What you're building:** Exact `#[repr(C)]` `Pod` GPU records: `GpuVertex` (`24 B`), `InstanceRow` (`112 B`), `StrokeSegment` (`48 B`), and `MarkerDot` (`32 B`).
+- **What you're building:** Exact `#[repr(C)]` `Pod` GPU records (`GpuVertex` `24 B`, `InstanceRow` `112 B`, `StrokeSegment` `48 B`, `MarkerDot` `32 B`) plus per-instance bitflags (`FLAG_SELECTED`, `FLAG_HIDDEN`, `FLAG_CLOSED_SOLID`, `FLAG_NODE_COLOR = 1 << 11` for inherited `TreeNode` sRGB materials).
 - **Key invariant:** Compile-time `const _: () = assert!(size_of::<...>() == ...)` assertions guarantee Rust VBO/SSBO strides never drift from WGSL `@location` offsets.
 - **Watch out for:** `StrokeSegment.facing_oct` sits at `@location(7)` (`offset 44`), completing the `16`-byte-aligned `48 B` instance record.
 
@@ -127,7 +127,7 @@ Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` acros
 ### Step 6 · `crates/mesh/src/curves.rs`
 
 - **What you're building:** Extraction of `Point`, `Line`, `Polyline`, rational `NurbsCurve`, `PointCloud`, stroke colour inheritance, and `ElementFeature` Newell polygon facing.
-- **Key invariant:** `Arrowhead::{START, END, BOTH}` emits `head_kind = 1` on the terminal segment (and reversed start segment for `START`/`BOTH`) so `ribbon.wgsl` draws crisp `11 px` vector arrows.
+- **Key invariant:** `Arrowhead::{START, END, BOTH}` sets `STROKE_ARROWHEAD` (`head_kind & 1 != 0`) on the terminal segment (and reversed start segment for `START`/`BOTH`) so `ribbon.wgsl` draws crisp Session Viewer `12 px` (`0.60` aspect) SDF vector arrows.
 - **Watch out for:** `feature_outline_facing` packs the Newell loop normal `(u, u)` into `oct16×2` so timber joinery pockets on the back face of a beam cull cleanly in opaque views.
 
 ```rust

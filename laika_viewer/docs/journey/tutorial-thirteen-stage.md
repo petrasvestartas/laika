@@ -1,4 +1,4 @@
-# Tutorial 13 · Interactive Stage presentations, OpenType MATH TeX typesetter and BRG form-finding decks
+# Tutorial 12 · Interactive Stage presentations, OpenType MATH TeX typesetter and BRG form-finding decks
 
 ## Goal
 
@@ -41,17 +41,17 @@ Build the `L6` `laika-viewer-stage` presentation crate (`61` files, every file `
 
 Given branch-node incidence sub-matrices $C_N$ (free nodes) and $C_F$ (fixed anchors) with `+1` at branch tails and `-1` at branch tips, `Net::density` accumulates $D_{NF} = C_N^T Q C_F$ and $D_N = C_N^T Q C_N$ directly over non-zero cable incidences, `Net::rhs` forms $\mathbf{b} = \mathbf{p}_N - D_F \mathbf{x}_F$ across all three Cartesian axes simultaneously, and `Net::solve` factors $D_N \mathbf{x}_N = \mathbf{b}$ into upper-triangular $U$ (`eliminate`) to recover exact 3D equilibrium positions. `net_matrices.rs` turns every intermediate quantity (`C`, `CN`, `CF`, `Q`, `q`, `L`, `l`, `f`, `DN`, `DF`, `U`, `xF`, `xN`, `p`, `b`) into a live `MatrixSpec`, while `eval.rs` (`{=len(A,B):.2}`, `mid`, `lerp`, `unit`) updates dynamic TeX formulas and Thrust Network Analysis force-polygon closures ($\Gamma \leftrightarrow \Gamma^*$) at `60 fps`.
 
-### Orthographic `Scene3` `Lens` & collision-avoiding 3D labels (`crates/stage/src/spatial.rs:41:109`)
+### Orthographic `Scene3` `Lens` & collision-avoiding 3D labels (`crates/stage/src/spatial.rs:41:111`)
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/spatial.rs:41:109"
+--8<-- "laika_viewer/crates/stage/src/spatial.rs:41:111"
 ```
 
 `Scene3::sync_camera` locks `doc.camera` into orthographic projection, converts slide-space zoom (`cam.zoom * scene_side.k`) into physical camera distance in metres, offsets `doc.camera.target_m` along the camera's `(right, up)` basis so `stage.origin()` lands cleanly inside `rect_3d`, and returns the exact `2 × 4` affine `Lens` mapping 3D world coordinates `[x, y, z]` into `1600 × 900` slide coordinates—even while the user orbits or zooms the 3D viewport! `view.rs` (`View::project`) feeds that `Lens` into `labels.rs` (`Stage::place_labels`), which tests `32` candidate slots (`16` angles × `9 px` inner / `22 px` outer rings, pushed clear of attached cable normals) and penalizes label-label overlaps, Liang–Barsky cable crossings (`clip_len`), node-disc collisions, and viewport boundary overruns while granting the previous frame's winner a `-15` hysteresis bonus so labels never jitter during camera orbit.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md), [Tutorial 2](tutorial-two-geometry.md), [Tutorial 6](tutorial-six-document.md), [Tutorial 9](tutorial-nine-ui.md), and [Tutorial 12](tutorial-twelve-web.md). Owns **61 files** in `crates/stage/` in bottom-up dependency order (every file `<= 278` lines):
+Requires [Tutorial 1](tutorial-one-model.md), [Tutorial 2](tutorial-two-geometry.md), [Tutorial 6](tutorial-six-document.md), and [Tutorial 9](tutorial-nine-ui.md). Owns **61 files** in `crates/stage/` in bottom-up dependency order (every file `<= 278` lines):
 
 1. `crates/stage/Cargo.toml`
 2. `crates/stage/src/lib.rs`
@@ -115,9 +115,9 @@ Requires [Tutorial 1](tutorial-one-model.md), [Tutorial 2](tutorial-two-geometry
 60. `crates/stage/src/tests.rs`
 61. `crates/stage/src/deck_tests.rs`
 
-### Append-only checkpoint slice (Stage 13)
+### Append-only checkpoint slice (`Stage 12`)
 
-Append `"crates/stage"` plus `laika-viewer-stage`, `ttf-parser`, `swash`, and `serde_yaml_ng` to root `Cargo.toml`, and append `pub use laika_viewer_stage as stage;` to `src/lib.rs`:
+Append `"crates/stage"` plus `laika-viewer-stage`, `ttf-parser`, and `swash` to root `Cargo.toml` (`serde_yaml_ng` is already present from [Tutorial 7](tutorial-seven-formats.md)), and append `pub use laika_viewer_stage as stage;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -127,7 +127,6 @@ Append `"crates/stage"` plus `laika-viewer-stage`, `ttf-parser`, `swash`, and `s
 laika-viewer-stage = { path = "crates/stage" }
 ttf-parser = { version = "0.25", default-features = false, features = ["opentype-layout"] }
 swash = "=0.2.10"
-serde_yaml_ng = "0.10"
 
 # Append to [dependencies]:
 laika-viewer-stage.workspace = true
@@ -478,7 +477,7 @@ Implements `apply_derive` and `apply_fly`, matching source primitives from equat
 
 ### Step 43 · `crates/stage/src/flat.rs`
 
-Materializes 2D orthographic `drawing:` constructions (`Stage::flat_draws`)—growing lines, elongated `24.0 × 0.30` solid arrowheads, filled polygons, `48`-segment circles, paper-cored open-ring vertices, and offset TeX labels for Monge projections and force polygons.
+Materializes 2D orthographic `drawing:` constructions (`Stage::flat_draws`)—growing lines, Session Viewer `24.0 × 0.60` full-width solid arrowheads trimmed cleanly to node circle rims, filled polygons, `48`-segment circles, paper-cored open-ring vertices, and offset TeX labels for Monge projections and force polygons.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/flat.rs"
@@ -566,7 +565,7 @@ Batches textured `swash` glyph quads and `4.5 px` Euclidean background halos int
 
 ### Step 54 · `crates/stage/src/paint_logos.rs`
 
-Paints the bottom-right ETH Zurich | Block Research Group institutional marks (`logos`, tinting white silhouettes to `ink`) and exposes `paint_expr_at` so external 3D CAD views can stamp haloed OpenType `MATH` TeX labels directly onto any `egui::Painter`.
+Paints the bottom-right ETH Zurich | Block Research Group institutional marks (`logos`), trims 3D projected arrow tips to open-node circle rims (`paint_spatial_markers`, `ARROWHEAD_ASPECT = 0.60`), and exposes `paint_expr_at` so external 3D CAD views can stamp haloed OpenType `MATH` TeX labels directly onto any `egui::Painter`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/paint_logos.rs"
@@ -574,7 +573,7 @@ Paints the bottom-right ETH Zurich | Block Research Group institutional marks (`
 
 ### Step 55 · `crates/stage/src/paint_slide.rs`
 
-Renders a full `Stage` frame (`paint_with_options`): painting the 2D paper column and hairline divider, overlaying paper-cored 3D open-ring nodes, `24.0 × 0.30` vector arrowheads, and haloed 3D TeX labels clipped to `rect_3d`, and drawing chapter/slide headers, `say` narration, error banners, and the progress bar.
+Renders a full `Stage` frame (`paint_with_options`) with 4-layer spatial compositing (`3D WebGPU lines` -> `Draw::Label halos` -> `paint_spatial_markers` (`0.60`-aspect arrowheads + open-ring nodes) -> `Draw::Label glyph ink`) so adjacent node label halos (`i (0, 0, z_i)`) never clip incoming arrowheads (`P_i`), followed by the 2D paper column, headers, `say` narration, and progress bar.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/paint_slide.rs"
@@ -598,7 +597,7 @@ Provides 3D geometry helpers for `Scene3`: alpha-over-ground colour premultiplic
 
 ### Step 58 · `crates/stage/src/spatial.rs`
 
-Implements `Scene3`, synchronizing `Stage`'s orthographic camera and `objects3` list (`Point`, `Line`, `Arrow` shafts shortened cleanly behind `24 px` heads, dashed segments, and `Polyline`s scaled by `MM_PER_METRE`) into a dedicated `laika_viewer_doc::Document` and returning the live `2 × 4` `Lens`.
+Implements `Scene3`, synchronizing `Stage`'s orthographic camera and `objects3` list (`Point`, `Line`, `Arrow` shafts trimmed cleanly behind node rims and `24 px` `0.60`-aspect heads via `trim_arrow_endpoints`, dashed segments, and `Polyline`s scaled by `MM_PER_METRE`) into a dedicated `laika_viewer_doc::Document` and returning the live `2 × 4` `Lens`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/spatial.rs"

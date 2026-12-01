@@ -21,8 +21,8 @@ pub const TUTORIAL_FILES: &[&str] = &[
     "docs/journey/tutorial-nine-ui.md",
     "docs/journey/tutorial-ten-mcp.md",
     "docs/journey/tutorial-eleven-cli.md",
-    "docs/journey/tutorial-twelve-web.md",
     "docs/journey/tutorial-thirteen-stage.md",
+    "docs/journey/tutorial-twelve-web.md",
 ];
 
 /// Fast static audit verifying `<= 280`-line caps, 100% `--8<--` ownership, and `1 Step = 1 File`.
