@@ -13,8 +13,8 @@ use serde_json::json;
 pub struct LaikaWorkbench {
     pub doc: Document,
     pub ui_state: UiState,
-    ctx: Option<egui::Context>,
-    viewport: Option<ViewportTarget>,
+    pub(crate) ctx: Option<egui::Context>,
+    pub(crate) viewport: Option<ViewportTarget>,
     theme_applied: bool,
 }
 
@@ -36,6 +36,7 @@ impl LaikaWorkbench {
             Ok(out) => {
                 let entry = format!("{} -> {}", out.command_id, out.message);
                 self.ui_state.push_log(entry.clone());
+                self.handle_command_io(&out);
                 Ok(entry)
             }
             Err(err) => {
@@ -52,7 +53,10 @@ impl LaikaWorkbench {
 
     pub(crate) fn invoke(&mut self, id: &str, params: serde_json::Value) {
         match run_by_id(&mut self.doc, id, &params) {
-            Ok(out) => self.ui_state.push_log(format!("{id} -> {}", out.message)),
+            Ok(out) => {
+                self.ui_state.push_log(format!("{id} -> {}", out.message));
+                self.handle_command_io(&out);
+            }
             Err(err) => self.ui_state.push_log(format!("{id} failed: {err}")),
         }
     }
@@ -109,6 +113,7 @@ impl eframe::App for LaikaWorkbench {
             self.theme_applied = true;
         }
         self.handle_shortcuts(ui);
+        self.poll_file_io(ui);
 
         if self.ui_state.show_toolbar {
             Panel::top("laika_top_bar")

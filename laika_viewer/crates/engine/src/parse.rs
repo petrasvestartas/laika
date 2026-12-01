@@ -135,6 +135,11 @@ fn resolve_alias(verb: &str) -> (&str, &'static str) {
         "redo" => ("doc.redo", ""),
         "clear" => ("doc.clear", ""),
         "demo" => ("doc.demo_scene", ""),
+        "save" => ("file.save", ""),
+        "open" => ("file.open", ""),
+        "import" => ("file.import", ""),
+        "export" | "export_obj" => ("file.export_obj", ""),
+        "screenshot" | "snap_png" => ("view.screenshot", ""),
         other => (other, ""),
     }
 }

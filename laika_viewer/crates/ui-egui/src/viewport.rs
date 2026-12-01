@@ -14,13 +14,13 @@ use laika_viewer_render::{
 
 /// Live GPU target and pointer-drag state for the central 3D viewport.
 pub struct ViewportTarget {
-    rd: RenderDevice,
+    pub(crate) rd: RenderDevice,
     scene_gpu: SceneGpu,
     ssao: SsaoPass,
     color_tex: wgpu::Texture,
     depth_tex: wgpu::Texture,
     texture_id: egui::TextureId,
-    size_px: [u32; 2],
+    pub(crate) size_px: [u32; 2],
     cached_packet: ScenePacket,
     cached_revision: u64,
     drag_start_ray: Option<([f64; 3], [f64; 3])>,

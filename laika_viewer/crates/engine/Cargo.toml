@@ -13,6 +13,7 @@ laika-viewer-model.workspace = true
 laika-viewer-geometry.workspace = true
 laika-viewer-render.workspace = true
 laika-viewer-doc.workspace = true
+laika-viewer-io.workspace = true
 laika_rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true

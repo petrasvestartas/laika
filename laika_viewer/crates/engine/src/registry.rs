@@ -1,6 +1,7 @@
-//! Authoritative table of all `45` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `50` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_edit as ce;
+use crate::commands_file as cf;
 use crate::commands_nurbs as cn;
 use crate::commands_scene as sc;
 use crate::commands_solids as cs;
@@ -62,6 +63,11 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "doc.redo" | "Redo" | "Reapply an undone document snapshot" | &[] => false, sc::cmd_doc_redo;
     "doc.clear" | "Clear Document" | "Remove all objects from the active document" | &[] => true, sc::cmd_doc_clear;
     "doc.demo_scene" | "Load Showcase Scene" | "Populate columns, jointed elements, NURBS vault, and annotations" | &[] => true, sc::cmd_doc_demo_scene;
+    "file.save" | "Save Project" | "Save or download the complete .laika project archive" | cf::P_FILE_SAVE => false, cf::cmd_file_save;
+    "file.open" | "Open Scene" | "Open a .laika, .pb, .pb.gz, .json, .obj, .xyz, or .yaml scene" | cf::P_FILE_IO => false, cf::cmd_file_open;
+    "file.import" | "Import Geometry" | "Append .pb, .json, .obj, or .xyz into the active layer" | cf::P_FILE_IO => false, cf::cmd_file_import;
+    "file.export_obj" | "Export OBJ" | "Export all surface/mesh/BRep geometry to Wavefront .obj" | cf::P_EXPORT_OBJ => false, cf::cmd_file_export_obj;
+    "view.screenshot" | "Viewport Screenshot" | "Capture or render a PNG snapshot of the 3D CAD viewport" | cf::P_SCREENSHOT => false, cf::cmd_view_screenshot;
 };
 
 pub fn find_command(id: &str) -> Option<&'static CommandSpec> {
@@ -110,7 +116,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 45);
+        assert_eq!(COMMANDS.len(), 50);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

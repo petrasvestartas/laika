@@ -159,7 +159,11 @@ fn materialize_stage(
         );
     if num == 12 {
         std::fs::write(dir.join("Cargo.toml"), base_toml).map_err(|e| e.to_string())?;
-        for f in ["src/lib.rs", "Trunk.toml", "index.html"] {
+        copy_tree(&root.join("src"), &dir.join("src"))?;
+        if root.join("assets/scenes").exists() {
+            copy_tree(&root.join("assets/scenes"), &dir.join("assets/scenes"))?;
+        }
+        for f in ["Trunk.toml", "index.html"] {
             copy_file(root.join(f), dir.join(f))?;
         }
         return Ok(());

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_view`, `registry`, and `parse`) registering **`45` dotted lowercase `<area>.<thing>` commands** plus Rhino3D single-word command aliases (`arctic`, `shadows`, `opacity`, `bbox`, `hide`, `show`, `box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
+Create the `L5` `laika-viewer-engine` crate (`spec`, `commands_solids`, `commands_nurbs`, `commands_scene`, `commands_edit`, `commands_view`, `commands_file`, `registry`, and `parse`) registering **`50` dotted lowercase `<area>.<thing>` commands** plus Rhino3D/Session Viewer single-word command aliases (`arctic`, `shadows`, `opacity`, `bbox`, `save`, `open`, `import`, `export`, `screenshot`, `box`, ...), backed by `laika_rs` `BRep`, rational `NURBS`, and `Element` kernels.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -21,7 +21,7 @@ Programmatic calls never open modal dialogs, `run_by_id` automatically snapshots
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **10 files** in `crates/engine/` (every file `<= 280` lines):
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **11 files** in `crates/engine/` (every file `<= 280` lines):
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -31,8 +31,9 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 6. `crates/engine/src/commands_scene.rs`
 7. `crates/engine/src/commands_edit.rs`
 8. `crates/engine/src/commands_view.rs`
-9. `crates/engine/src/registry.rs`
-10. `crates/engine/src/parse.rs`
+9. `crates/engine/src/commands_file.rs`
+10. `crates/engine/src/registry.rs`
+11. `crates/engine/src/parse.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -154,17 +155,27 @@ When the argument tail starts with `{`, `run_command_line` parses `serde_json::V
 --8<-- "laika_viewer/crates/engine/src/commands_view.rs"
 ```
 
-### Step 9 · `crates/engine/src/registry.rs`
+### Step 9 · `crates/engine/src/commands_file.rs`
 
-- **What you're building:** Declarative `commands_table!` static `COMMANDS` slice (`38` entries), fuzzy `matching_commands` autocomplete, and `run_by_id`.
-- **Key invariant:** `every_registered_command_obeys_dotted_lowercase_convention` asserts `COMMANDS.len() == 38` and validates every ID via `CommandId::parse`.
-- **Watch out for:** Keep `mutates_doc: false` on pure camera/selection/measurement commands (`view.*`, `select.*`, `measure.*`, `doc.undo`, `doc.redo`) so inspecting a model never wipes the `redo_stack`!
+- **What you're building:** `file.{save,open,import,export_obj}` and `view.screenshot` handlers working headlessly with `path`/`content` arguments in CLI & MCP while emitting structured `ui_action` descriptors for browser file pickers and Blob downloads when invoked without `path`.
+- **Key invariant:** `file.import` grafts `.pb`/`.pb.gz`/`.json`/`.obj`/`.xyz` payloads into `doc.active_layer` after a single `doc.snapshot_for_undo()` without clearing existing objects.
+- **Watch out for:** Validate file existence and payload syntax before mutating `doc` so failed opens never corrupt the current scene.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_file.rs"
+```
+
+### Step 10 · `crates/engine/src/registry.rs`
+
+- **What you're building:** Declarative `commands_table!` static `COMMANDS` slice (`50` entries), fuzzy `matching_commands` autocomplete, and `run_by_id`.
+- **Key invariant:** `every_registered_command_obeys_dotted_lowercase_convention` asserts `COMMANDS.len() == 50` and validates every ID via `CommandId::parse`.
+- **Watch out for:** Keep `mutates_doc: false` on pure camera/selection/measurement/save commands (`view.*`, `select.*`, `measure.*`, `file.save`, `file.export_obj`, `doc.undo`, `doc.redo`) so inspecting or saving a model never wipes the `redo_stack`!
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/registry.rs"
 ```
 
-### Step 10 · `crates/engine/src/parse.rs`
+### Step 11 · `crates/engine/src/parse.rs`
 
 - **What you're building:** `run_command_line` parser plus unit & headless PNG tests (`target/tutorial-08-commands.png`).
 - **Key invariant:** Optional `vec3` origin parameters are skipped automatically when a token lacks `,`, so both `solid.box 120 240 600` and `solid.box 0,0,0 120 240 600` work identically.

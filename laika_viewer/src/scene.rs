@@ -1,15 +1,10 @@
-//! Opening a scene the way the Session Viewer did: the YAML or JSON manifest a URL names (`?scene=` under `?data=` or the
-//! public bucket, the bucket's live scene with `?live=1`), else the vaulted floor served with the page; its `.pb` files
-//! fetched and joined into one session, each placed by its `at` or `xform`.
+//! Scene URL routing (`?scene=`, short `/laika/view_*` path segments, `?data=`, `?live=1`,
+//! `#session=<base64>` Python bridge) and browser YAML/JSON `.pb`/`.pb.gz` manifest loading.
 
-use laika_rs::session::Session;
-use laika_rs::xform::Xform;
-use laika_viewer_io::decode_session_pb;
-use serde_yaml_ng::Value;
-use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::JsFuture;
+pub use laika_viewer_io::LoadedScene as Scene;
+use laika_viewer_io::decode_hash_session;
 
-/// The public bucket scenes come from.
+/// The public R2 bucket scenes come from (`laika-viewer` / Session Viewer parity).
 pub const DATA_BASE: &str = "https://pub-dfd304db921140a09a9ad44c30e0aceb.r2.dev/";
 
 /// The bucket's live scene, opened with `?live=1`.
@@ -18,49 +13,80 @@ pub const LIVE_SCENE: &str = "scenes/view_live.yaml";
 /// The scene the page opens when its URL names none, served with the page: the vaulted floor.
 pub const DEFAULT_SCENE: &str = "scenes/view_floor.yaml";
 
-/// A scene read: its name, the session its files make, how many files it has, and whether it shows the grid.
-pub struct Scene {
-    pub name: String,
-    pub session: Session,
-    pub items: usize,
-    pub grid: Option<bool>,
+/// True for a localhost URL.
+pub fn is_local_url(url: &str) -> bool {
+    url.starts_with("http://localhost:")
+        || url.starts_with("http://127.0.0.1:")
+        || url.starts_with("http://[::1]:")
 }
 
-/// True for a URL on this machine.
-fn is_local_url(url: &str) -> bool {
-    url.starts_with("http://localhost:") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://[::1]:")
-}
-
-/// The base a relative path joins, ending in a slash: `?data=` when it is https or local, else the bucket; none for `off`.
-fn data_base(data: Option<&str>) -> String {
+/// The base a relative path joins, ending in `/`: `?data=`, `off` for this origin, else `DATA_BASE`.
+pub fn data_base(data: Option<&str>) -> String {
     let base = match data {
         None => DATA_BASE.to_owned(),
         Some("off") | Some("") => String::new(),
         Some(url) if url.starts_with("https://") || is_local_url(url) => url.to_owned(),
         Some(_) => DATA_BASE.to_owned(),
     };
-    if base.is_empty() || base.ends_with('/') { base } else { format!("{base}/") }
+    if base.is_empty() || base.ends_with('/') {
+        base
+    } else {
+        format!("{base}/")
+    }
 }
 
-/// A `?scene=` value that stays inside the tree, else none.
-fn safe_scene(scene: Option<String>) -> Option<String> {
-    let scene = scene?;
-    let escapes = scene.is_empty()
-        || scene.starts_with('/')
-        || scene.contains("//")
-        || scene.contains(':')
-        || scene.split('/').any(|segment| segment == "..");
-    (!escapes).then_some(scene)
+/// A `?scene=` value that stays inside the tree, else `None`.
+pub fn safe_scene(scene: Option<String>) -> Option<String> {
+    let s = scene?;
+    let escapes = s.is_empty()
+        || s.starts_with('/')
+        || s.contains("//")
+        || s.contains(':')
+        || s.split('/').any(|seg| seg == "..");
+    (!escapes).then_some(s)
 }
 
-/// The manifest to open and the base its files are under: `?scene=` (`scenes/<name>.yaml`) under the data base, the bucket's
-/// live scene with `?live=1`, else the vaulted floor served with the page.
-pub fn route(scene: Option<String>, data: Option<&str>, live: bool) -> (String, String) {
+/// Scene named by a short URL path segment (e.g. `/laika/view_lines` or `/view_floor`),
+/// rejecting `.html`, `.`, `..`, `:`, `//`, and bare mount roots (`""`, `"laika"`).
+pub fn path_scene(pathname: &str) -> Option<String> {
+    if pathname.contains("//") || pathname.split('/').any(|seg| seg == "..") {
+        return None;
+    }
+    let last = pathname.rsplit('/').next()?;
+    let safe = !last.is_empty()
+        && last != "laika"
+        && !last.ends_with(".html")
+        && !last.contains(':')
+        && !last.contains('.');
+    safe.then(|| last.to_owned())
+}
+
+/// Route `(manifest_url, item_base)` from `?scene=`, `location.pathname`, `?data=`, and `?live=`.
+pub fn route_with_path(
+    scene: Option<String>,
+    pathname: &str,
+    data: Option<&str>,
+    live: bool,
+) -> (String, String) {
     let base = data_base(data);
-    if let Some(scene) = safe_scene(scene) {
-        let path = if scene.contains('.') { scene } else { format!("{scene}.yaml") };
-        let path = if path.contains('/') { path } else { format!("scenes/{path}") };
-        return (format!("{base}{path}"), base);
+    if let Some(name) = safe_scene(scene).or_else(|| path_scene(pathname)) {
+        let path = if name.contains('.') {
+            name
+        } else {
+            format!("{name}.yaml")
+        };
+        let path = if path.contains('/') {
+            path
+        } else {
+            format!("scenes/{path}")
+        };
+        let manifest = format!("{base}{path}");
+        let item_base = if base.is_empty() {
+            dir_of(&manifest)
+        } else {
+            base
+        };
+        return (manifest, item_base);
     }
     if live {
         return (format!("{DATA_BASE}{LIVE_SCENE}"), DATA_BASE.to_owned());
@@ -68,83 +94,132 @@ pub fn route(scene: Option<String>, data: Option<&str>, live: bool) -> (String, 
     (DEFAULT_SCENE.to_owned(), "scenes/".to_owned())
 }
 
-/// The bytes at url; an error names the URL and the HTTP status.
-async fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    let window = web_sys::window().ok_or("no window")?;
-    let reply = JsFuture::from(window.fetch_with_str(url)).await.map_err(|e| format!("{url}: {e:?}"))?;
-    let reply: web_sys::Response = reply.dyn_into().map_err(|_| format!("{url}: not a response"))?;
+/// Shorthand route without `pathname` override.
+pub fn route(scene: Option<String>, data: Option<&str>, live: bool) -> (String, String) {
+    route_with_path(scene, "", data, live)
+}
+
+/// Resolve an item `file` entry against `base` without duplicating relative folder prefixes.
+pub fn resolve_item_url(base: &str, file: &str) -> String {
+    let trimmed = file.trim_start_matches("./");
+    if trimmed.starts_with("https://")
+        || is_local_url(trimmed)
+        || (!base.is_empty() && !base.contains("://") && trimmed.starts_with(base))
+    {
+        trimmed.to_owned()
+    } else {
+        format!("{base}{trimmed}")
+    }
+}
+
+/// Decode a `#session=<base64_or_url_safe_base64>` hash fragment (`laika_py.viewer`) if present.
+pub fn decode_hash(hash: &str) -> Result<Option<Scene>, String> {
+    let Some(session) = decode_hash_session(hash).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    Ok(Some(Scene {
+        name: "python-session".to_owned(),
+        session,
+        items: 1,
+        grid: None,
+    }))
+}
+
+pub(crate) fn dir_of(url: &str) -> String {
+    url.rfind('/')
+        .map_or_else(String::new, |i| url[..=i].to_owned())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+    let win = web_sys::window().ok_or("no window")?;
+    let reply = JsFuture::from(win.fetch_with_str(url))
+        .await
+        .map_err(|e| format!("{url}: {e:?}"))?;
+    let reply: web_sys::Response = reply.dyn_into().map_err(|_| format!("{url}: bad reply"))?;
     if !reply.ok() {
         return Err(format!("{url}: HTTP {}", reply.status()));
     }
-    let buffer = JsFuture::from(reply.array_buffer().map_err(|e| format!("{url}: {e:?}"))?)
+    let buf = JsFuture::from(reply.array_buffer().map_err(|e| format!("{url}: {e:?}"))?)
         .await
         .map_err(|e| format!("{url}: {e:?}"))?;
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+    Ok(js_sys::Uint8Array::new(&buf).to_vec())
 }
 
-/// The bytes unpacked when they are gzip (a file stored compressed, read from a server that does not say so), else as they are.
-fn unpacked(bytes: Vec<u8>, url: &str) -> Result<Vec<u8>, String> {
-    if !bytes.starts_with(&[0x1f, 0x8b]) {
-        return Ok(bytes);
-    }
-    let mut out = Vec::new();
-    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes.as_slice()), &mut out).map_err(|e| format!("{url}: {e}"))?;
-    Ok(out)
-}
-
-/// Numbers of a YAML sequence, none when it is not one of exactly `count` numbers.
-fn numbers(value: Option<&Value>, count: usize) -> Option<Vec<f64>> {
-    let list = value?.as_sequence()?;
-    let numbers: Vec<f64> = list.iter().filter_map(Value::as_f64).collect();
-    (numbers.len() == count && list.len() == count).then_some(numbers)
-}
-
-/// The placement of an item: its 16-number column-major `xform`, else its `at` translation, else none.
-fn placement(item: &Value) -> Option<Xform> {
-    if let Some(m) = numbers(item.get("xform"), 16) {
-        let mut matrix = [0.0; 16];
-        matrix.copy_from_slice(&m);
-        return Some(Xform::from_matrix(matrix));
-    }
-    let at = numbers(item.get("at"), 3)?;
-    (at.iter().any(|v| *v != 0.0)).then(|| Xform::translation(at[0], at[1], at[2]))
-}
-
-/// The scene the manifest at url names, its files under base.
+#[cfg(target_arch = "wasm32")]
 pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
-    let text = String::from_utf8(fetch(manifest).await?).map_err(|e| format!("{manifest}: {e}"))?;
-    let value: Value = serde_yaml_ng::from_str(&text).map_err(|e| format!("{manifest}: not a YAML or JSON scene: {e}"))?;
-    let name = value.get("name").and_then(Value::as_str).unwrap_or("scene").to_owned();
-    let grid = value.get("grid").and_then(Value::as_bool);
-    let items = value.get("items").and_then(Value::as_sequence).cloned().unwrap_or_default();
-
-    let mut session: Option<Session> = None;
-    let mut read = 0;
-    for item in &items {
-        let Some(file) = item.get("file").and_then(Value::as_str) else {
-            continue;
-        };
-        let url = if file.starts_with("https://") || is_local_url(file) { file.to_owned() } else { format!("{base}{file}") };
-        let mut part = decode_session_pb(&unpacked(fetch(&url).await?, &url)?).map_err(|e| format!("{url}: {e}"))?;
-
-        // the item placed by its own transform on every top node of its session
-        if let Some(xform) = placement(item)
-            && let Some(root) = part.tree.root()
-        {
-            let tops: Vec<String> = root.borrow().children().iter().map(|child| child.borrow().name.clone()).collect();
-            for top in tops {
-                let placed = xform.clone() * part.xform(&top);
-                part.set_xform(&top, placed);
+    use serde_yaml_ng::Value;
+    use std::collections::BTreeMap;
+    let text =
+        String::from_utf8(fetch_bytes(manifest).await?).map_err(|e| format!("{manifest}: {e}"))?;
+    let val: Value =
+        serde_yaml_ng::from_str(&text).map_err(|e| format!("{manifest}: invalid YAML: {e}"))?;
+    let mut payloads = BTreeMap::new();
+    for key in ["items", "files"] {
+        if let Some(seq) = val.get(key).and_then(Value::as_sequence) {
+            for entry in seq {
+                if let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim)
+                    && !f.is_empty()
+                    && !payloads.contains_key(f)
+                {
+                    let url = resolve_item_url(base, f);
+                    payloads.insert(f.to_owned(), fetch_bytes(&url).await?);
+                }
             }
         }
-
-        match session.as_mut() {
-            None => session = Some(part),
-            Some(whole) => whole.graft(&part, None).map_err(|e| format!("{url}: {e}"))?,
-        }
-        read += 1;
     }
+    laika_viewer_io::load_manifest_with(&text, manifest, |f| {
+        payloads
+            .remove(f)
+            .ok_or_else(|| laika_viewer_model::Error::not_found(f))
+    })
+    .map_err(|e| e.to_string())
+}
 
-    let session = session.ok_or_else(|| format!("{manifest}: no file to open"))?;
-    Ok(Scene { name, session, items: read, grid })
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use laika_viewer_geometry::laika_rs::{BRep, Session};
+    use laika_viewer_io::{encode_base64, encode_session_pb};
+
+    #[test]
+    fn short_path_routing_and_hash_session_bridge_obey_safety_invariants() {
+        assert_eq!(
+            path_scene("/laika/view_lines").as_deref(),
+            Some("view_lines")
+        );
+        assert_eq!(path_scene("/view_floor").as_deref(), Some("view_floor"));
+        for bad in [
+            "/",
+            "/laika/",
+            "/laika",
+            "/laika/index.html",
+            "/laika/..",
+            "/a//b",
+            "/x:y",
+            "/.env",
+        ] {
+            assert_eq!(path_scene(bad), None, "must reject `{bad}`");
+        }
+        assert_eq!(safe_scene(Some("../x".into())), None);
+        assert_eq!(
+            route_with_path(None, "/laika/view_lines", None, false),
+            (
+                format!("{DATA_BASE}scenes/view_lines.yaml"),
+                DATA_BASE.to_owned()
+            )
+        );
+        assert_eq!(
+            route_with_path(Some("view_floor".into()), "/", Some("off"), false),
+            ("scenes/view_floor.yaml".to_owned(), "scenes/".to_owned())
+        );
+
+        let mut s = Session::new("py_bridge");
+        s.add_brep(BRep::create_box(80.0, 90.0, 120.0), None);
+        let hash = format!("#session={}", encode_base64(&encode_session_pb(&mut s)));
+        let loaded = decode_hash(&hash).unwrap().unwrap();
+        assert_eq!(loaded.session.order().len(), 1);
+    }
 }

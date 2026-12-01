@@ -1,18 +1,38 @@
-//! Bounded `laika_proto` binary (`.pb`) and canonical JSON encoders/decoders.
+//! Bounded `laika_proto` binary (`.pb` / `.pb.gz`), canonical JSON (`.json`), and
+//! pure-Rust `#session=<base64>` hash encoders/decoders.
 
-use crate::limits::{validate_bytes_len, validate_session};
+use crate::limits::{MAX_FILE_BYTES, validate_bytes_len, validate_session};
+use flate2::read::GzDecoder;
 use laika_rs::Session;
 use laika_viewer_model::{Error, Result};
+use std::borrow::Cow;
+use std::io::Read;
 
 /// Encode a `Session` into `laika_proto` binary protobuf bytes.
 pub fn encode_session_pb(session: &mut Session) -> Vec<u8> {
     session.pb_dumps()
 }
 
-/// Decode and validate a `laika_proto` binary `.pb` buffer.
+/// Unpack gzip (`0x1f 0x8b`) payloads with a strict `MAX_FILE_BYTES` ceiling against zip bombs.
+pub fn unpack_gzip_if_needed<'a>(bytes: &'a [u8], label: &str) -> Result<Cow<'a, [u8]>> {
+    validate_bytes_len(bytes.len(), label)?;
+    if !bytes.starts_with(&[0x1f, 0x8b]) {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let cap = (MAX_FILE_BYTES as u64).saturating_add(1);
+    let mut out = Vec::new();
+    GzDecoder::new(bytes)
+        .take(cap)
+        .read_to_end(&mut out)
+        .map_err(|e| Error::io(format!("{label}: invalid gzip stream: {e}")))?;
+    validate_bytes_len(out.len(), label)?;
+    Ok(Cow::Owned(out))
+}
+
+/// Decode and validate a `laika_proto` binary `.pb` (or gzip-compressed `.pb.gz`) buffer.
 pub fn decode_session_pb(bytes: &[u8]) -> Result<Session> {
-    validate_bytes_len(bytes.len(), "protobuf .pb")?;
-    let session = Session::pb_loads(bytes)
+    let raw = unpack_gzip_if_needed(bytes, "protobuf .pb")?;
+    let session = Session::pb_loads(&raw)
         .map_err(|e| Error::io(format!("invalid laika protobuf payload: {e}")))?;
     validate_session(&session)?;
     Ok(session)
@@ -34,21 +54,162 @@ pub fn decode_session_json(json_text: &str) -> Result<Session> {
     Ok(session)
 }
 
+/// Pure-Rust RFC 4648 standard Base64 encoder (used by tests and `#session=` round-trips).
+pub fn encode_base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            ALPHABET[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Pure-Rust bounded Base64 / URL-safe Base64 decoder (`<= MAX_FILE_BYTES`), handling `%XX` escapes.
+pub fn decode_base64_bounded(raw: &str) -> Result<Vec<u8>> {
+    validate_bytes_len(raw.len().saturating_mul(3) / 4, "base64 session")?;
+    let unescaped = percent_unescape(raw)?;
+    let mut sextets = Vec::with_capacity(unescaped.len());
+    let mut saw_pad = false;
+    for &b in unescaped.as_bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            saw_pad = true;
+            continue;
+        }
+        if saw_pad {
+            return Err(Error::io("base64 data after '=' padding"));
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err(Error::io(format!("invalid base64 byte 0x{b:02x}"))),
+        };
+        sextets.push(val);
+    }
+    if sextets.len() % 4 == 1 {
+        return Err(Error::io("truncated base64 quantum"));
+    }
+    let mut out = Vec::with_capacity(sextets.len() * 3 / 4);
+    for grp in sextets.chunks(4) {
+        let a = u32::from(grp[0]);
+        let b = u32::from(grp[1]);
+        out.push(((a << 2) | (b >> 4)) as u8);
+        if let Some(&c_raw) = grp.get(2) {
+            let c = u32::from(c_raw);
+            out.push((((b & 0x0f) << 4) | (c >> 2)) as u8);
+            if let Some(&d_raw) = grp.get(3) {
+                out.push((((c & 0x03) << 6) | u32::from(d_raw)) as u8);
+            }
+        }
+    }
+    validate_bytes_len(out.len(), "decoded base64 session")?;
+    Ok(out)
+}
+
+/// Extract `#session=<base64_or_url_safe_base64>` from a URL hash fragment and decode its `Session`.
+pub fn decode_hash_session(hash: &str) -> Result<Option<Session>> {
+    let trimmed = hash.trim().strip_prefix('#').unwrap_or(hash.trim());
+    let payload = trimmed
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("session="))
+        .filter(|s| !s.is_empty());
+    let Some(b64) = payload else {
+        return Ok(None);
+    };
+    let bytes = decode_base64_bounded(b64)?;
+    decode_session_pb(&bytes).map(Some)
+}
+
+fn percent_unescape(s: &str) -> Result<Cow<'_, str>> {
+    if !s.contains('%') {
+        return Ok(Cow::Borrowed(s));
+    }
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let Some(hex) = bytes
+                .get(i + 1..i + 3)
+                .and_then(|h| core::str::from_utf8(h).ok())
+            else {
+                return Err(Error::io("incomplete percent escape in #session="));
+            };
+            let decoded = u8::from_str_radix(hex, 16)
+                .map_err(|_| Error::io("bad hex in #session= escape"))?;
+            out.push(decoded);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out)
+        .map(Cow::Owned)
+        .map_err(|_| Error::io("non-UTF-8 #session= fragment"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
     use laika_rs::BRep;
+    use std::io::Write;
 
     #[test]
-    fn protobuf_and_json_round_trip_laika_session_losslessly() {
+    fn protobuf_gzip_json_and_hash_session_round_trip_losslessly() {
         let mut s = Session::new("roundtrip");
         s.add_brep(BRep::create_box(150.0, 250.0, 400.0), None);
         let pb = encode_session_pb(&mut s);
         let s_pb = decode_session_pb(&pb).unwrap();
         assert_eq!(s_pb.order().len(), 1);
 
+        // .pb.gz transparent gzip decompression
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+        gz.write_all(&pb).unwrap();
+        let gz_bytes = gz.finish().unwrap();
+        assert!(gz_bytes.starts_with(&[0x1f, 0x8b]));
+        assert_eq!(decode_session_pb(&gz_bytes).unwrap().order().len(), 1);
+
+        // #session=<base64> standard + URL-safe unpadded + gzipped round-trip
+        let b64 = encode_base64(&pb);
+        let from_std = decode_hash_session(&format!("#session={b64}"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(from_std.order().len(), 1);
+        let url_safe = encode_base64(&gz_bytes)
+            .replace('+', "-")
+            .replace('/', "_")
+            .trim_end_matches('=')
+            .to_owned();
+        let from_url = decode_hash_session(&format!("#foo=1&session={url_safe}"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(from_url.order().len(), 1);
+        assert!(decode_hash_session("#other=1").unwrap().is_none());
+
         let js = encode_session_json(&s_pb).unwrap();
-        let s_js = decode_session_json(&js).unwrap();
-        assert_eq!(s_js.order().len(), 1);
+        assert_eq!(decode_session_json(&js).unwrap().order().len(), 1);
     }
 }

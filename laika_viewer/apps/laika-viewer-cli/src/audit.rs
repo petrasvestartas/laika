@@ -33,13 +33,12 @@ pub fn audit_retypeability_and_snippets(viewer_root: &Path) -> Result<(), String
         "Cargo.toml",
         "Trunk.toml",
         "index.html",
-        "src/lib.rs",
     ]
     .into_iter()
     .map(str::to_owned)
     .collect();
 
-    for top in ["crates", "apps"] {
+    for top in ["src", "crates", "apps"] {
         collect_workspace_files(&viewer_root.join(top), viewer_root, &mut expected)?;
     }
 

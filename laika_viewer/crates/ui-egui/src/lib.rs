@@ -9,6 +9,8 @@ pub mod picking;
 pub mod state;
 pub mod theme;
 pub mod viewport;
+pub mod web_capture;
+pub mod web_io;
 pub mod workbench;
 
 pub use state::UiState;
