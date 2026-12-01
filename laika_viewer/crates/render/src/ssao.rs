@@ -48,7 +48,11 @@ impl SsaoUniform {
         };
         // Arctic: the Session Viewer's faint occlusion in creases only, a small radius at under half strength
         let arctic = style == DisplayStyle::Arctic;
-        let ao_r = if arctic { (dist_mm * 0.04).clamp(10.0, 200.0) } else { (dist_mm * 0.16).clamp(35.0, 900.0) } as f32;
+        let ao_r = if arctic {
+            (dist_mm * 0.04).clamp(10.0, 200.0)
+        } else {
+            (dist_mm * 0.16).clamp(35.0, 900.0)
+        } as f32;
         let gnd_r = (dist_mm * 0.42).clamp(90.0, 2_400.0) as f32;
         let strength = if arctic { 0.45 } else { 0.78 };
         let v4 = |v: [f64; 3], w_f: f64| [v[0] as f32, v[1] as f32, v[2] as f32, w_f as f32];
@@ -155,10 +159,11 @@ impl SsaoPass {
             self.pong_tex = alloc_r8(&rd.device, pw, ph);
             self.size_px = [pw, ph];
         }
-        let outline = [self.outline_px.max(0.0), 0.0, 0.0, 0.0];
-        let mut ubo = SsaoUniform { outline, ..SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style) };
+        let mut ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], style);
+        ubo.outline = [self.outline_px.max(0.0), 0.0, 0.0, 0.0];
         ubo.light_dir[3] = if self.ground { 1.0 } else { 0.0 };
-        rd.queue.write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
+        rd.queue
+            .write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 
         let ping_v = self.ping_tex.create_view(&Default::default());
         let pong_v = self.pong_tex.create_view(&Default::default());
@@ -171,34 +176,32 @@ impl SsaoPass {
         run_fs(enc, "ssao-cy", color_v, false, &self.composite_pipe, &bg_cy);
     }
 
-    fn make_bg(&self, dev: &wgpu::Device, depth_v: &wgpu::TextureView, src_v: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn make_bg(&self, dev: &wgpu::Device, dv: &wgpu::TextureView, sv: &wgpu::TextureView) -> wgpu::BindGroup {
         let tex = |b, v| wgpu::BindGroupEntry {
             binding: b,
             resource: wgpu::BindingResource::TextureView(v),
         };
+        let ubo = wgpu::BindGroupEntry {
+            binding: 1,
+            resource: self.ubo_buf.as_entire_binding(),
+        };
         dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ssao-bg"),
             layout: &self.bgl,
-            entries: &[
-                tex(0, depth_v),
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.ubo_buf.as_entire_binding(),
-                },
-                tex(2, src_v),
-            ],
+            entries: &[tex(0, dv), ubo, tex(2, sv)],
         })
     }
 }
 
 fn alloc_r8(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
     dev.create_texture(&wgpu::TextureDescriptor {
         label: Some("ssao-r8"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
+        size,
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -216,6 +219,11 @@ fn fs_pipe(
     format: wgpu::TextureFormat,
     blend: bool,
 ) -> wgpu::RenderPipeline {
+    let targets = [Some(wgpu::ColorTargetState {
+        format,
+        blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(fs_entry),
         layout: Some(layout),
@@ -228,11 +236,7 @@ fn fs_pipe(
         fragment: Some(wgpu::FragmentState {
             module: shader,
             entry_point: Some(fs_entry),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &targets,
             compilation_options: Default::default(),
         }),
         primitive: Default::default(),
@@ -246,7 +250,7 @@ fn fs_pipe(
 fn run_fs(
     enc: &mut wgpu::CommandEncoder,
     label: &str,
-    target: &wgpu::TextureView,
+    view: &wgpu::TextureView,
     clear_zero: bool,
     pipe: &wgpu::RenderPipeline,
     bg: &wgpu::BindGroup,
@@ -256,21 +260,17 @@ fn run_fs(
     } else {
         wgpu::LoadOp::Load
     };
+    let ops = wgpu::Operations { load, store: wgpu::StoreOp::Store };
+    let ca = [Some(wgpu::RenderPassColorAttachment {
+        view,
+        resolve_target: None,
+        depth_slice: None,
+        ops,
+    })];
     let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            resolve_target: None,
-            depth_slice: None,
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
-            },
-        })],
-        depth_stencil_attachment: None,
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
+        color_attachments: &ca,
+        ..Default::default()
     });
     pass.set_pipeline(pipe);
     pass.set_bind_group(0, bg, &[]);

@@ -4,7 +4,10 @@
 
 use crate::document::Document;
 use laika_rs::{AABB, Geometry, Point, Xform};
-use laika_viewer_geometry::{SnapCandidate, SnapKind};
+use laika_viewer_geometry::{
+    ARM, Gizmo, GizmoAlign, SnapCandidate, SnapKind, basis_from_xform, orthonormal_basis,
+    world_axes,
+};
 use laika_viewer_mesh::{
     ExtractLimits, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, InstanceRow, extract_geometry,
     split_world_xform,
@@ -157,6 +160,42 @@ impl Document {
                 .map(|(_, b, _)| b)
                 .unwrap_or_else(|_| AABB::empty())
         }
+    }
+
+    /// Resolve the active 13-handle `Gizmo` for the current selection, `GizmoAlign`, and `custom_pivot_mm`.
+    pub fn active_gizmo(&self) -> Option<Gizmo> {
+        if self.selection.selected.is_empty() {
+            return None;
+        }
+        let origin_mm = match self.gizmo.custom_pivot_mm {
+            Some(p) => p,
+            None => {
+                let b = self.selection_or_scene_bounds();
+                if !b.is_valid() {
+                    return None;
+                }
+                let c = b.center();
+                [c[0], c[1], c[2]]
+            }
+        };
+        let axes = match self.gizmo.align {
+            GizmoAlign::World => world_axes(),
+            GizmoAlign::Object => self
+                .selection
+                .primary()
+                .and_then(|id| self.record(id))
+                .and_then(|rec| self.session.world_xforms().get(&rec.guid).cloned())
+                .map(|xf| basis_from_xform(&xf))
+                .unwrap_or_else(world_axes),
+            GizmoAlign::CPlane => orthonormal_basis(self.cplane.x_axis, self.cplane.y_axis),
+        };
+        Some(Gizmo {
+            origin_mm,
+            axes,
+            arm_px: ARM,
+            align: self.gizmo.align,
+            custom_pivot: self.gizmo.custom_pivot_mm,
+        })
     }
 }
 

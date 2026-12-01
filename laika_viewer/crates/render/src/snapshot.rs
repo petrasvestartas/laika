@@ -117,6 +117,7 @@ pub fn render_scene_rgba8_ao(
         let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, None);
         gpu.draw_overlay_pass(&mut pass, style);
     }
+    gpu.draw_gizmo_pass(&mut enc, &color_v);
     enc.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: &color_tex,

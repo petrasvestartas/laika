@@ -14,18 +14,19 @@ Build the `L6` `laika-viewer-ui-egui` crate (`state`, `theme`, `picking`, `viewp
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **10 files** across `crates/ui-egui/` and `apps/laika-viewer/` (every file `<= 280` lines):
+Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **11 files** across `crates/ui-egui/` and `apps/laika-viewer/` (every file `<= 280` lines):
 
 1. `crates/ui-egui/Cargo.toml`
 2. `crates/ui-egui/src/lib.rs`
 3. `crates/ui-egui/src/state.rs`
 4. `crates/ui-egui/src/theme.rs`
-5. `crates/ui-egui/src/picking.rs`
-6. `crates/ui-egui/src/viewport.rs`
-7. `crates/ui-egui/src/panels.rs`
-8. `crates/ui-egui/src/workbench.rs`
-9. `apps/laika-viewer/Cargo.toml`
-10. `apps/laika-viewer/src/main.rs`
+5. `crates/ui-egui/src/number_box.rs`
+6. `crates/ui-egui/src/picking.rs`
+7. `crates/ui-egui/src/viewport.rs`
+8. `crates/ui-egui/src/panels.rs`
+9. `crates/ui-egui/src/workbench.rs`
+10. `apps/laika-viewer/Cargo.toml`
+11. `apps/laika-viewer/src/main.rs`
 
 ### Append-only checkpoint slice (`Stage 09`)
 
@@ -53,13 +54,13 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### Offscreen Reverse-Z + `SsaoPass` target registered in `egui_wgpu` (`crates/ui-egui/src/viewport.rs:31:168`)
+### Offscreen Reverse-Z + `SsaoPass` + `4x MSAA` Gumball target (`crates/ui-egui/src/viewport.rs:30:130`)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:31:168"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:30:130"
 ```
 
-Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `ViewportTarget::draw` reallocates `color_tex` (`Rgba8Unorm`) and `depth_tex` (`Depth32Float`) and updates `self.texture_id` in place via `update_egui_texture_from_wgpu_texture`, allowing `egui` tooltips, resize splitters, and popups to composite cleanly over the 3D CAD pass on both native desktop and WebAssembly.
+Whenever the central `egui` panel changes pixel dimensions `[pw, ph]`, `ViewportTarget::draw` reallocates `color_tex` (`Rgba8Unorm`) and `depth_tex` (`Depth32Float`) and updates `self.texture_id` in place via `update_egui_texture_from_wgpu_texture`, encoding `draw_base_pass`, `SsaoPass`, `draw_overlay_pass`, and `draw_gizmo_pass` before rendering any active floating `number_box` over the viewport.
 
 ### 80-line native `eframe::run_native` launcher (`apps/laika-viewer/src/main.rs:20:51`)
 
@@ -111,7 +112,17 @@ Notice how `desktop::run()` contains zero custom UI or shader code—it construc
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"
 ```
 
-### Step 5 · `crates/ui-egui/src/picking.rs`
+### Step 5 · `crates/ui-egui/src/number_box.rs`
+
+- **What you're building:** `GizmoDragSession` (`begin`, `update`, `cancel`) for 1-undo-per-drag and `Esc` cancel restoration, plus floating `GizmoNumberBox` (`show_number_box`, `Move X (mm): [____]`, `Enter` commits, `Esc` closes).
+- **Key invariant:** Drag updates apply `GizmoDrag::solve` against pre-drag entity `Xform` placements and call `snapshot_for_undo` at most once per gesture, while `Esc` restores the pre-drag state via `cancel_last_undo` without touching `redo_stack`.
+- **Watch out for:** Clamp the floating `egui::Area` inside `viewport_rect` so clicking handles near screen edges never clips the input field!
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/number_box.rs"
+```
+
+### Step 6 · `crates/ui-egui/src/picking.rs`
 
 - **What you're building:** `pointer_ray`, `compute_selection_gizmo`, exact Möller–Trumbore `ScenePacket` triangle/curve/point picker (`ray_pick_packet`), and `(Rgba8Unorm, Depth32Float)` target allocation (`alloc_targets`).
 - **Key invariant:** `ray_pick_packet` skips hidden layers (`FLAG_HIDDEN`), tests exact world triangles and segments rather than coarse AABBs (so clicking through the cylindrical bore of `BRep::create_block_with_hole` passes cleanly through!), and enforces `section_plane` half-space parity on both desktop and WebAssembly.
@@ -121,27 +132,27 @@ Notice how `desktop::run()` contains zero custom UI or shader code—it construc
 --8<-- "laika_viewer/crates/ui-egui/src/picking.rs"
 ```
 
-### Step 6 · `crates/ui-egui/src/viewport.rs`
+### Step 7 · `crates/ui-egui/src/viewport.rs`
 
-- **What you're building:** `ViewportTarget` managing offscreen `SceneGpu` rendering, cursor-pinned scroll zoom, right-drag turntable orbit, middle-drag pan, click selection, and live 3D Gumball axis dragging.
-- **Key invariant:** `undo_recorded_for_drag` snapshots `Document::snapshot_for_undo()` once on the first mouse-move delta of a Gumball drag and resets on `drag_stopped()`, collapsing a 60-frame drag into **1** clean undo step!
-- **Watch out for:** Multiply `avail.x` and `avail.y` by `ui.ctx().pixels_per_point()` so HiDPI Retina / 4K monitors render at full native physical resolution.
+- **What you're building:** `ViewportTarget` managing offscreen `SceneGpu` + `4x MSAA` 3D Gumball rendering, pointer hover highlighting (`hovered_gizmo_handle`), 13-handle drags, `Esc` drag cancellation, click-to-type `number_box`, orbit/pan/zoom, and click selection.
+- **Key invariant:** Passing `ppp = ui.ctx().pixels_per_point()` to `scene_gpu.set_pixels_per_point(ppp)` keeps the `90 CSS px` 3D Gumball mesh aligned `1:1` with `hit_handle` rays at every HiDPI scale!
+- **Watch out for:** Suppress click-picking and hover hit-testing when the pointer is over `last_nb_rect` so interacting with the floating number box never deselects the active object.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport.rs"
 ```
 
-### Step 7 · `crates/ui-egui/src/panels.rs`
+### Step 8 · `crates/ui-egui/src/panels.rs`
 
-- **What you're building:** `top_toolbar` (with highlighted `Persp`/`Ortho` and display-mode toggles), `left_layers_panel`, `right_inspector_panel` (`+ Box`, `+ Perf Block`, `+ Cylinder`, `+ Sphere`, `+ Wave NURBS`, `+ Element`, and highlighted `XY`/`XZ`/`YZ` `CPlane` toggles), and `bottom_command_dock` (with live `matching_commands` autocomplete pills).
-- **Key invariant:** Every UI button (`Demo Scene`, `Arctic`, `Section Cut`, `+ Perf Block`, `+ Wave NURBS`, `Volume`) invokes `self.invoke("<area>.<thing>", json!(...))`—zero duplicated CAD logic in widgets!
+- **What you're building:** `top_toolbar` (with highlighted `Persp`/`Ortho`, display-mode, and `Gumball`), `left_layers_panel`, `right_inspector_panel` (primitives, `XY`/`XZ`/`YZ` `CPlane`, and `World`/`Object`/`CPlane`/`Reset` Gumball alignment toggles), and `bottom_command_dock`.
+- **Key invariant:** Every UI button (`Demo Scene`, `Arctic`, `World`, `Object`, `CPlane`, `Volume`) invokes `self.invoke("<area>.<thing>", json!(...))`—zero duplicated CAD logic in widgets!
 - **Watch out for:** Keep focus inside the Command Dock `TextEdit` (`resp.request_focus()`) when pressing `Enter` so users can type rapid command sequences hands-free.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/panels.rs"
 ```
 
-### Step 8 · `crates/ui-egui/src/workbench.rs`
+### Step 9 · `crates/ui-egui/src/workbench.rs`
 
 - **What you're building:** `LaikaWorkbench` (`eframe::App::ui`) orchestrating keyboard shortcuts (`Ctrl+Z`, `Ctrl+Y`, `F`, `Delete`, `Ctrl+A`), side panels, and the central 3D viewport.
 - **Key invariant:** Guard keyboard shortcuts behind `!ui.ctx().egui_wants_keyboard_input()` so typing `f` inside the Command Dock never triggers `view.fit`.
@@ -151,7 +162,7 @@ Notice how `desktop::run()` contains zero custom UI or shader code—it construc
 --8<-- "laika_viewer/crates/ui-egui/src/workbench.rs"
 ```
 
-### Step 9 · `apps/laika-viewer/Cargo.toml`
+### Step 10 · `apps/laika-viewer/Cargo.toml`
 
 - **What you're building:** Native desktop binary manifest enabling `eframe`'s `wayland` and `x11` display backends on non-`wasm32` targets.
 - **Key invariant:** Keeping `wayland`/`x11` confined to `apps/laika-viewer` prevents Linux windowing crates from breaking `wasm32` builds of `crates/ui-egui`.
@@ -161,7 +172,7 @@ Notice how `desktop::run()` contains zero custom UI or shader code—it construc
 --8<-- "laika_viewer/apps/laika-viewer/Cargo.toml"
 ```
 
-### Step 10 · `apps/laika-viewer/src/main.rs`
+### Step 11 · `apps/laika-viewer/src/main.rs`
 
 - **What you're building:** `80`-line native desktop entry point opening `.laika`, `.pb`, `.json`, `.obj`, or `.xyz` files into `LaikaWorkbench`.
 - **Key invariant:** Includes a `#[cfg(target_arch = "wasm32")] fn main() {}` stub so `cargo check --workspace --target wasm32-unknown-unknown` succeeds across the whole workspace without `--exclude` flags.

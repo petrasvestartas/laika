@@ -1,7 +1,7 @@
 //! `Document`: authoritative CAD state wrapping `laika_rs::Session`, `Layer`s,
 //! `SelectionState`, `OrbitCamera`, `CPlane`, `DisplaySettings`, and `ThemeTokens`.
 
-use crate::display::DisplaySettings;
+use crate::display::{DisplaySettings, GizmoSettings};
 use crate::layer::Layer;
 use crate::selection::SelectionState;
 use crate::undo::UndoEntry;
@@ -39,6 +39,7 @@ pub struct Document {
     pub camera: OrbitCamera,
     pub cplane: CPlane,
     pub snap: SnapConfig,
+    pub gizmo: GizmoSettings,
     pub display: DisplaySettings,
     pub theme: ThemeTokens,
     pub revision: u64,
@@ -57,16 +58,16 @@ impl Default for Document {
 impl Document {
     pub fn new() -> Self {
         let theme = ThemeTokens::wood_light();
-        let root_layer = Layer::default_root(&theme);
         Self {
             session: Session::new("laika_document"),
             records: Vec::new(),
-            layers: vec![root_layer],
+            layers: vec![Layer::default_root(&theme)],
             active_layer: LayerId::DEFAULT,
             selection: SelectionState::default(),
             camera: OrbitCamera::default(),
             cplane: CPlane::world_xy(),
             snap: SnapConfig::default(),
+            gizmo: GizmoSettings::default(),
             display: DisplaySettings::default(),
             theme,
             revision: 1,

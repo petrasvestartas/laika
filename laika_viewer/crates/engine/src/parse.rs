@@ -20,6 +20,9 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
         None => (trimmed, ""),
     };
     let lower_head = raw_head.to_ascii_lowercase();
+    if lower_head == "gumball" {
+        return run_gumball_shorthand(doc, raw_tail);
+    }
     let (id, prefix_arg) = resolve_alias(&lower_head);
     let combined_rest = match (prefix_arg.is_empty(), raw_tail.is_empty()) {
         (true, _) => raw_tail.to_owned(),
@@ -84,6 +87,23 @@ pub fn run_command_line(doc: &mut Document, raw_line: &str) -> Result<CommandOut
     run_by_id(doc, id, &Value::Object(map))
 }
 
+fn run_gumball_shorthand(doc: &mut Document, raw_tail: &str) -> Result<CommandOutput> {
+    let (s, r) = raw_tail
+        .split_once(char::is_whitespace)
+        .unwrap_or((raw_tail, ""));
+    let (sub, rest) = (s.trim().to_ascii_lowercase(), r.trim());
+    match sub.as_str() {
+        "world" | "object" | "local" | "cplane" => {
+            run_command_line(doc, &format!("gumball.align {sub}"))
+        }
+        "reset" => run_by_id(doc, "gumball.reset", &json!({})),
+        "pivot" if !rest.is_empty() => run_command_line(doc, &format!("gumball.pivot {rest}")),
+        _ => Err(Error::invalid(
+            "Usage: gumball <world|object|cplane|pivot x,y,z|reset>",
+        )),
+    }
+}
+
 fn resolve_alias(verb: &str) -> (&str, &'static str) {
     match verb {
         "arctic" => ("view.arctic", ""),
@@ -141,22 +161,16 @@ fn resolve_alias(verb: &str) -> (&str, &'static str) {
 
 fn coerce_token(tok: &str, kind: &str, doc: &Document) -> Result<Value> {
     if kind == "vec3" || (kind.is_empty() && (tok.contains(',') || tok.contains('<'))) {
-        let parsed = parse_coord(tok)?;
-        let xyz = resolve_coord(parsed, &doc.cplane, None)?;
+        let xyz = resolve_coord(parse_coord(tok)?, &doc.cplane, None)?;
         return Ok(json!([xyz[0], xyz[1], xyz[2]]));
     }
-    if kind == "bool"
-        || tok.eq_ignore_ascii_case("true")
-        || tok.eq_ignore_ascii_case("false")
-        || tok.eq_ignore_ascii_case("on")
-        || tok.eq_ignore_ascii_case("off")
-    {
-        let b = match tok.to_ascii_lowercase().as_str() {
-            "true" | "on" | "1" => true,
-            "false" | "off" | "0" => false,
-            _ => return Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
+    let low = tok.to_ascii_lowercase();
+    if kind == "bool" || matches!(low.as_str(), "true" | "false" | "on" | "off") {
+        return match low.as_str() {
+            "true" | "on" | "1" => Ok(Value::Bool(true)),
+            "false" | "off" | "0" => Ok(Value::Bool(false)),
+            _ => Err(Error::invalid(format!("expected boolean, got `{tok}`"))),
         };
-        return Ok(Value::Bool(b));
     }
     if kind == "u64"
         && let Ok(n) = tok.parse::<u64>()
@@ -211,6 +225,15 @@ mod tests {
         assert!(run_command_line(&mut doc, "transform.rotate 0,0,0 45").is_err());
         run_command_line(&mut doc, "surface.extrude 0,0,320").unwrap();
         run_command_line(&mut doc, "curve.polyline 0,0,0 200,0,0 200,200,120").unwrap();
+        use laika_viewer_geometry::GizmoAlign::{CPlane as GCp, Object as GObj, World as GWld};
+        for (cmd, expected) in [("gumball object", GObj), ("gumball cplane", GCp)] {
+            run_command_line(&mut doc, cmd).unwrap();
+            assert_eq!(doc.gizmo.align, expected);
+        }
+        run_command_line(&mut doc, "gumball pivot 10,20,30").unwrap();
+        assert_eq!(doc.gizmo.custom_pivot_mm, Some([10.0, 20.0, 30.0]));
+        run_command_line(&mut doc, "gumball reset").unwrap();
+        assert_eq!((doc.gizmo.align, doc.gizmo.custom_pivot_mm), (GWld, None));
         run_command_line(&mut doc, "doc.demo_scene").unwrap();
         assert_eq!(doc.records.len(), 10);
         run_command_line(&mut doc, "undo").unwrap();
@@ -236,29 +259,19 @@ mod tests {
             return;
         };
         let (pkt, _, _) = doc.build_scene_packet().unwrap();
-        let rgba = render_scene_rgba8(
-            &rd,
-            &pkt,
-            &doc.camera,
-            &doc.cplane,
-            640,
-            360,
+        let (bg, st, op) = (
             doc.theme.viewport_bg,
             doc.display.style,
             doc.display.opacity,
-            None,
-            None,
-            true,
-        )
-        .unwrap();
+        );
+        let (cam, cp) = (&doc.camera, &doc.cplane);
+        let rgba =
+            render_scene_rgba8(&rd, &pkt, cam, cp, 640, 360, bg, st, op, None, None, true).unwrap();
         let out_dir = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
         std::fs::create_dir_all(&out_dir).unwrap();
-        std::fs::write(
-            out_dir.join("tutorial-08-commands.png"),
-            encode_rgba_png(640, 360, &rgba).unwrap(),
-        )
-        .unwrap();
+        let png = encode_rgba_png(640, 360, &rgba).unwrap();
+        std::fs::write(out_dir.join("tutorial-08-commands.png"), png).unwrap();
     }
 }

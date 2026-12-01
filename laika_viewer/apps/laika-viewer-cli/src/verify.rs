@@ -128,6 +128,7 @@ fn materialize_stage(
                 "shaders.rs",
                 "ssao.rs",
                 "scene_gpu.rs",
+                "widget_mesh.rs",
             ] {
                 copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
             }
@@ -144,7 +145,7 @@ fn materialize_stage(
                     r_dir.join("shaders").join(f),
                 )?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod device;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;

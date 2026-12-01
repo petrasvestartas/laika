@@ -18,6 +18,7 @@ pub mod shaders;
 pub mod snapshot;
 pub mod ssao;
 pub mod visuals;
+pub mod widget_mesh;
 
 pub use device::{DisplayStyle, FrameUniform, RenderDevice};
 pub use diagram::{DiagramCard, DiagramVisual, TechnicalSheet, render_technical_sheet_png};

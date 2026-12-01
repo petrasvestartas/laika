@@ -6,6 +6,7 @@ use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Key, RichText, ScrollArea};
 use laika_viewer_engine::matching_commands;
+use laika_viewer_geometry::GizmoAlign;
 use laika_viewer_render::DisplayStyle;
 use serde_json::json;
 
@@ -189,6 +190,24 @@ impl LaikaWorkbench {
             }
             if ui.button("Delete").clicked() {
                 self.invoke("transform.delete", json!({}));
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Gumball:");
+            for (lbl, mode, al) in [
+                ("World", "world", GizmoAlign::World),
+                ("Object", "object", GizmoAlign::Object),
+                ("CPlane", "cplane", GizmoAlign::CPlane),
+            ] {
+                if ui
+                    .selectable_label(self.doc.gizmo.align == al, lbl)
+                    .clicked()
+                {
+                    self.invoke("gumball.align", json!({ "mode": mode }));
+                }
+            }
+            if ui.button("Reset").clicked() {
+                self.invoke("gumball.reset", json!({}));
             }
         });
         ui.separator();

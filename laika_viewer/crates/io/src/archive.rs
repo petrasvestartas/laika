@@ -3,7 +3,7 @@
 
 use crate::laika_pb::{decode_session_pb, encode_session_pb};
 use crate::limits::validate_bytes_len;
-use laika_viewer_doc::{DisplaySettings, Document, EntityRecord, Layer};
+use laika_viewer_doc::{DisplaySettings, Document, EntityRecord, GizmoSettings, Layer};
 use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{Error, LayerId, Result};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,8 @@ pub struct LaikaArchive {
     pub camera: OrbitCamera,
     pub cplane: CPlane,
     pub snap: SnapConfig,
+    #[serde(default)]
+    pub gizmo: GizmoSettings,
     pub display: DisplaySettings,
     pub layers: Vec<Layer>,
     pub active_layer: LayerId,
@@ -32,6 +34,7 @@ pub fn save_laika_archive(doc: &mut Document) -> Result<Vec<u8>> {
         camera: doc.camera.clone(),
         cplane: doc.cplane.clone(),
         snap: doc.snap,
+        gizmo: doc.gizmo,
         display: doc.display.clone(),
         layers: doc.layers.clone(),
         active_layer: doc.active_layer,
@@ -64,6 +67,7 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
     doc.camera = archive.camera;
     doc.cplane = archive.cplane;
     doc.snap = archive.snap;
+    doc.gizmo = archive.gizmo;
     doc.display = archive.display;
     // Preserve saved layer assignments & entity names by GUID.
     for rec in &mut doc.records {

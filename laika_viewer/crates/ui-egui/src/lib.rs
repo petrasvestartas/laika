@@ -4,6 +4,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod number_box;
 pub mod panels;
 pub mod picking;
 pub mod state;
@@ -11,6 +12,7 @@ pub mod theme;
 pub mod viewport;
 pub mod workbench;
 
+pub use number_box::GizmoNumberBox;
 pub use state::UiState;
 pub use theme::apply_theme_tokens;
 pub use viewport::ViewportTarget;

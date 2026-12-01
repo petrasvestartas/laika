@@ -1,4 +1,4 @@
-//! Authoritative table of all `45` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `48` dotted lowercase `<area>.<thing>` engine commands.
 
 use crate::commands_edit as ce;
 use crate::commands_nurbs as cn;
@@ -37,6 +37,9 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "transform.rotate" | "Rotate Selection" | "Rotate selected objects around their bounding centroid" | ce::P_ROTATE => true, ce::cmd_transform_rotate;
     "transform.scale" | "Scale Selection" | "Uniformly scale selected objects around their centroid" | ce::P_SCALE => true, ce::cmd_transform_scale;
     "transform.delete" | "Delete Selection" | "Remove selected unlocked objects from the document" | &[] => true, ce::cmd_transform_delete;
+    "gumball.align" | "Gumball Align" | "Set Gumball frame alignment (world | object | cplane)" | sc::P_GUMBALL_ALIGN => false, sc::cmd_gumball_align;
+    "gumball.pivot" | "Gumball Pivot" | "Relocate Gumball pivot to [x, y, z] mm" | sc::P_GUMBALL_PIVOT => false, sc::cmd_gumball_pivot;
+    "gumball.reset" | "Gumball Reset" | "Reset Gumball alignment to World and pivot to centroid" | &[] => false, sc::cmd_gumball_reset;
     "select.all" | "Select All" | "Select all visible unlocked objects" | &[] => false, ce::cmd_select_all;
     "select.by_id" | "Select By ID" | "Select a single object by its 1-based EntityId" | ce::P_BY_ID => false, ce::cmd_select_by_id;
     "select.clear" | "Clear Selection" | "Deselect all objects" | &[] => false, ce::cmd_select_clear;
@@ -110,7 +113,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 45);
+        assert_eq!(COMMANDS.len(), 48);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

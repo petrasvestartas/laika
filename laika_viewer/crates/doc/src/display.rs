@@ -1,7 +1,15 @@
-//! Serializable viewport `DisplaySettings` (`DisplayStyle`, opacity, grid, section plane).
+//! Serializable viewport `DisplaySettings` and 3D Gumball `GizmoSettings`.
 
+use laika_viewer_geometry::GizmoAlign;
 use laika_viewer_render::DisplayStyle;
 use serde::{Deserialize, Serialize};
+
+/// Alignment mode and optional relocated pivot for the 3D Gumball manipulator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GizmoSettings {
+    pub align: GizmoAlign,
+    pub custom_pivot_mm: Option<[f64; 3]>,
+}
 
 /// Pure document display settings persisted in `.laika` project files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

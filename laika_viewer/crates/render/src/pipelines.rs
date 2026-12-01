@@ -1,10 +1,11 @@
 //! `wgpu` vertex-buffer descriptors, bind-group builders, and Reverse-Z render pipeline
-//! constructors (`GreaterEqual` depth test on `Depth32Float`, always-on-top Gumball pass).
+//! constructors (`GreaterEqual` depth test on `Depth32Float`, `4x MSAA` 3D Gumball pass).
 
 use crate::shaders::GIZMO_WGSL;
 use wgpu::util::DeviceExt;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub const GIZMO_MSAA_SAMPLES: u32 = 4;
 
 pub(crate) fn bgl_entry(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -21,14 +22,14 @@ pub(crate) fn bgl_entry(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::Bind
 
 pub(crate) fn empty_buf(
     dev: &wgpu::Device,
-    label: &str,
-    usage: wgpu::BufferUsages,
-    size: u64,
+    lbl: &str,
+    u: wgpu::BufferUsages,
+    sz: u64,
 ) -> wgpu::Buffer {
     dev.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size,
-        usage: usage | wgpu::BufferUsages::COPY_DST,
+        label: Some(lbl),
+        size: sz,
+        usage: u | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }
@@ -78,145 +79,173 @@ pub(crate) fn make_bind_group(
     })
 }
 
-pub(crate) fn mesh_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
-    const ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
-        0 => Float32x3,
-        1 => Uint32,
-        2 => Uint32,
-        3 => Uint32,
-    ];
+const fn vbo_desc(
+    array_stride: u64,
+    step_mode: wgpu::VertexStepMode,
+    attributes: &'static [wgpu::VertexAttribute],
+) -> wgpu::VertexBufferLayout<'static> {
     wgpu::VertexBufferLayout {
-        array_stride: 24,
-        step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &ATTRS,
+        array_stride,
+        step_mode,
+        attributes,
     }
+}
+
+pub(crate) fn mesh_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
+    const A: [wgpu::VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Uint32, 3 => Uint32];
+    vbo_desc(24, wgpu::VertexStepMode::Vertex, &A)
 }
 
 pub(crate) fn stroke_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
-    const ATTRS: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
-        0 => Float32x3,
-        1 => Float32,
-        2 => Float32x3,
-        3 => Uint32,
-        4 => Uint32,
-        5 => Uint32,
-        6 => Uint32,
-        7 => Uint32,
+    const A: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32, 2 => Float32x3, 3 => Uint32,
+        4 => Uint32, 5 => Uint32, 6 => Uint32, 7 => Uint32
     ];
-    wgpu::VertexBufferLayout {
-        array_stride: 48,
-        step_mode: wgpu::VertexStepMode::Instance,
-        attributes: &ATTRS,
-    }
+    vbo_desc(48, wgpu::VertexStepMode::Instance, &A)
 }
 
 pub(crate) fn marker_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
-    const ATTRS: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
-        0 => Float32x3,
-        1 => Float32,
-        2 => Uint32,
-        3 => Uint32,
-        4 => Uint32,
-        5 => Uint32,
+    const A: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+        0 => Float32x3, 1 => Float32, 2 => Uint32, 3 => Uint32, 4 => Uint32, 5 => Uint32
     ];
-    wgpu::VertexBufferLayout {
-        array_stride: 32,
-        step_mode: wgpu::VertexStepMode::Instance,
-        attributes: &ATTRS,
-    }
+    vbo_desc(32, wgpu::VertexStepMode::Instance, &A)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_pipeline(
+pub(crate) fn gizmo_vbo_layout() -> wgpu::VertexBufferLayout<'static> {
+    const A: [wgpu::VertexAttribute; 4] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32, 3 => Uint32];
+    vbo_desc(32, wgpu::VertexStepMode::Vertex, &A)
+}
+
+fn create_rp(
     dev: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    label: &str,
-    wgsl: &str,
-    buffers: &[wgpu::VertexBufferLayout<'_>],
-    format: wgpu::TextureFormat,
-    depth_write: bool,
-    alpha_blend: bool,
+    (lbl, pl, sh): (&str, &wgpu::PipelineLayout, &wgpu::ShaderModule),
+    (vs, fs): (&str, &str),
+    vbo: &[wgpu::VertexBufferLayout<'_>],
+    (tgt, depth, msaa): (wgpu::ColorTargetState, Option<bool>, u32),
 ) -> wgpu::RenderPipeline {
-    let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    let targets = [Some(tgt)];
+    let depth_stencil = depth.map(|w| wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(w),
+        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+        stencil: Default::default(),
+        bias: Default::default(),
     });
+    let copts = wgpu::PipelineCompilationOptions::default();
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
+        label: Some(lbl),
+        layout: Some(pl),
         vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers,
-            compilation_options: Default::default(),
+            module: sh,
+            entry_point: Some(vs),
+            buffers: vbo,
+            compilation_options: copts.clone(),
         },
         fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
+            module: sh,
+            entry_point: Some(fs),
+            targets: &targets,
+            compilation_options: copts,
         }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
+        primitive: Default::default(),
+        depth_stencil,
+        multisample: wgpu::MultisampleState {
+            count: msaa,
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(depth_write),
-            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
         multiview_mask: None,
         cache: None,
     })
 }
 
-pub(crate) fn build_gizmo_pipeline(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_pipeline(
     dev: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
+    pl: &wgpu::PipelineLayout,
+    lbl: &str,
+    wgsl: &str,
+    vbo: &[wgpu::VertexBufferLayout<'_>],
     format: wgpu::TextureFormat,
+    depth_write: bool,
+    alpha_blend: bool,
 ) -> wgpu::RenderPipeline {
-    let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let sh = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(lbl),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    let tgt = wgpu::ColorTargetState {
+        format,
+        blend: alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    };
+    create_rp(
+        dev,
+        (lbl, pl, &sh),
+        ("vs_main", "fs_main"),
+        vbo,
+        (tgt, Some(depth_write), 1),
+    )
+}
+
+pub(crate) fn build_gizmo_pipelines(
+    dev: &wgpu::Device,
+    frame_bgl: &wgpu::BindGroupLayout,
+    ubo_bgl: &wgpu::BindGroupLayout,
+    tex_bgl: &wgpu::BindGroupLayout,
+    canvas_fmt: wgpu::TextureFormat,
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    let sh = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("gizmo"),
         source: wgpu::ShaderSource::Wgsl(GIZMO_WGSL.into()),
     });
-    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("gizmo"),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[stroke_vbo_layout()],
-            compilation_options: Default::default(),
+    let m_pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("gizmo-mesh-pl"),
+        bind_group_layouts: &[Some(frame_bgl), Some(ubo_bgl)],
+        immediate_size: 0,
+    });
+    let c_pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("gizmo-comp-pl"),
+        bind_group_layouts: &[Some(frame_bgl), Some(ubo_bgl), Some(tex_bgl)],
+        immediate_size: 0,
+    });
+    let c_tgt = wgpu::ColorTargetState {
+        format: canvas_fmt,
+        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    };
+    let (m_tgt, vbo) = (wgpu::TextureFormat::Rgba8Unorm.into(), [gizmo_vbo_layout()]);
+    let mp = create_rp(
+        dev,
+        ("gizmo-mesh", &m_pl, &sh),
+        ("vs_main", "fs_main"),
+        &vbo,
+        (m_tgt, Some(true), GIZMO_MSAA_SAMPLES),
+    );
+    let cp = create_rp(
+        dev,
+        ("gizmo-comp", &c_pl, &sh),
+        ("vs_composite", "fs_composite"),
+        &[],
+        (c_tgt, None, 1),
+    );
+    (mp, cp)
+}
+
+pub(crate) fn color_att<'a>(
+    view: &'a wgpu::TextureView,
+    resolve_target: Option<&'a wgpu::TextureView>,
+    load: wgpu::LoadOp<wgpu::Color>,
+) -> Option<wgpu::RenderPassColorAttachment<'a>> {
+    Some(wgpu::RenderPassColorAttachment {
+        view,
+        resolve_target,
+        depth_slice: None,
+        ops: wgpu::Operations {
+            load,
+            store: wgpu::StoreOp::Store,
         },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
     })
 }
 
@@ -231,27 +260,18 @@ pub fn begin_cad_pass<'a>(
         Some(c) => (wgpu::LoadOp::Clear(c), wgpu::LoadOp::Clear(0.0)),
         None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
     };
+    let d_ops = wgpu::Operations {
+        load: d_load,
+        store: wgpu::StoreOp::Store,
+    };
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("laika-cad-pass"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: color_view,
-            resolve_target: None,
-            depth_slice: None,
-            ops: wgpu::Operations {
-                load: c_load,
-                store: wgpu::StoreOp::Store,
-            },
-        })],
+        color_attachments: &[color_att(color_view, None, c_load)],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: depth_view,
-            depth_ops: Some(wgpu::Operations {
-                load: d_load,
-                store: wgpu::StoreOp::Store,
-            }),
+            depth_ops: Some(d_ops),
             stencil_ops: None,
         }),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
+        ..Default::default()
     })
 }
