@@ -1,0 +1,95 @@
+//! ETH Zurich | BRG bottom-right marks and reusable `paint_expr_at` 3D viewport overlay helper.
+
+use crate::paint_atlas::Atlas;
+use crate::paint_frame::{Frame, c32};
+use crate::paint_prims::{Out, halo_prim, prim};
+use crate::run_types::{DPrim, H, W};
+use crate::tex::{Expr, Rgba};
+use egui::{Pos2, Rect, Stroke, TextureOptions};
+
+pub(crate) fn logos(out: &mut Out, atlas: &mut Atlas, f: &Frame, ink: Rgba) {
+    const HIGH: f32 = 21.0;
+    const GAP: f32 = 13.0;
+    const RIGHT: f32 = 40.0;
+    const BASE: f32 = H - 30.0;
+    if atlas.logos.len() < 2 {
+        return;
+    }
+    if atlas.logo_tex.is_empty() {
+        let ctx = out.painter.ctx().clone();
+        let options = TextureOptions {
+            mipmap_mode: Some(egui::TextureFilter::Linear),
+            ..TextureOptions::LINEAR
+        };
+        for (i, p) in atlas.logos.iter().enumerate() {
+            let image = egui::ColorImage::from_rgba_unmultiplied(p.size, &p.rgba);
+            atlas
+                .logo_tex
+                .push(ctx.load_texture(format!("stage-logo-{i}"), image, options));
+        }
+    }
+    let heights = [HIGH, HIGH * 0.82];
+    let widths: Vec<f32> = atlas
+        .logos
+        .iter()
+        .zip(heights)
+        .map(|(p, h)| h * p.size[0] as f32 / p.size[1].max(1) as f32)
+        .collect();
+    let mut x = W - RIGHT - widths[0] - 2.0 * GAP - widths[1];
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    out.flush();
+    let tint = c32(ink);
+    for i in 0..2 {
+        let rect = Rect::from_min_max(f.pt([x, BASE - heights[i]]), f.pt([x + widths[i], BASE]));
+        out.painter.image(atlas.logo_tex[i].id(), rect, uv, tint);
+        x += widths[i] + GAP;
+        if i == 0 {
+            out.painter.line_segment(
+                [f.pt([x, BASE - HIGH - 2.0]), f.pt([x, BASE + 2.0])],
+                Stroke::new((1.2 * f.k).max(1.0 / f.ppp), tint),
+            );
+            x += GAP;
+        }
+    }
+}
+
+/// Paint a laid-out `Expr` centered at `center_pt` in logical `egui` points (`size` pts/em).
+pub fn paint_expr_at(
+    painter: &egui::Painter,
+    atlas: &mut Atlas,
+    expr: &Expr,
+    center_pt: Pos2,
+    size: f32,
+    color: Rgba,
+    halo_bg: Option<Rgba>,
+) {
+    let ppp = painter.ctx().pixels_per_point().clamp(1.0, 5.0);
+    let f = Frame {
+        k: 1.0,
+        ox: 0.0,
+        oy: 0.0,
+        ppp,
+        below: None,
+    };
+    let (w, h) = (expr.w * size, (expr.h + expr.d) * size);
+    let ox = center_pt.x - w * 0.5;
+    let oy = center_pt.y - h * 0.5 + expr.h * size;
+    let dprims: Vec<DPrim> = expr
+        .prims
+        .iter()
+        .map(|p| crate::morph::scaled(p, size, ox, oy, p.color.unwrap_or(color)))
+        .collect();
+    let mut out = Out {
+        painter,
+        mesh: None,
+    };
+    if let Some(bg) = halo_bg {
+        for dp in &dprims {
+            halo_prim(&mut out, atlas, &f, dp, bg, true);
+        }
+    }
+    for dp in &dprims {
+        prim(&mut out, atlas, &f, dp, true);
+    }
+    out.flush();
+}
