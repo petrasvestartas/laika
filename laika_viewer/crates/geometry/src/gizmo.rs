@@ -11,6 +11,7 @@ pub const BALL_AT: f64 = 48.0;
 pub const PLANE_MIN: f64 = 22.0;
 pub const PLANE_MAX: f64 = 34.0;
 pub const GRAB_PX: f64 = 8.0;
+pub const TOUCH_GRAB_PX: f64 = 18.0;
 type V3 = [f64; 3];
 pub type RayMm = (V3, V3);
 
@@ -86,11 +87,7 @@ impl GizmoHandle {
 
     pub fn title(self) -> String {
         let (v, a, _) = self.labels();
-        if a.is_empty() {
-            v.to_owned()
-        } else {
-            format!("{v} {a}")
-        }
+        [v, if a.is_empty() { "" } else { " " }, a].concat()
     }
 }
 
@@ -104,12 +101,12 @@ fn unit_or(v: [f64; 3]) -> Option<[f64; 3]> {
 }
 
 pub fn orthonormal_basis(x: [f64; 3], y: [f64; 3]) -> [[f64; 3]; 3] {
-    let build = || {
+    (|| {
         let ux = unit_or(x)?;
         let uy = unit_or(add_scaled(y, ux, -dot3(ux, y)))?;
         Some([ux, uy, unit_or(cross3(ux, uy))?])
-    };
-    build().unwrap_or_else(world_axes)
+    })()
+    .unwrap_or_else(world_axes)
 }
 
 pub fn basis_from_xform(place: &Xform) -> [[f64; 3]; 3] {
@@ -197,9 +194,13 @@ impl Gizmo {
         self.hit_with_scale(r, self.mm_per_px(c, vh), GRAB_PX)
     }
 
+    pub fn hit_handle_touch(&self, r: RayMm, c: &OrbitCamera, vh: f64) -> Option<GizmoHandle> {
+        self.hit_with_scale(r, self.mm_per_px(c, vh), TOUCH_GRAB_PX)
+    }
+
     pub fn hit_with_scale(&self, (f, d): RayMm, s: f64, r_px: f64) -> Option<GizmoHandle> {
         let (o, g) = (self.origin_mm, r_px.max(GRAB_PX) * s);
-        if ray_within(f, d, o, HUB * s) {
+        if ray_within(f, d, o, HUB.max(r_px * 0.65) * s) {
             return Some(GizmoHandle::ScaleUniform);
         }
         for a in GizmoAxis::ALL {
@@ -219,7 +220,8 @@ impl Gizmo {
                 return Some(GizmoHandle::Translate(a));
             }
         }
-        let pl_rng = PLANE_MIN * s..=PLANE_MAX * s;
+        let pad = (r_px - GRAB_PX).max(0.0) * 0.45;
+        let pl_rng = (PLANE_MIN - pad) * s..=(PLANE_MAX + pad) * s;
         for a in GizmoAxis::ALL {
             let n = self.axes[a.index()];
             if dot3(d, n).abs() >= 0.12
@@ -261,12 +263,9 @@ fn ray_within(from: V3, dir: V3, at: V3, radius: f64) -> bool {
 
 pub fn line_line_parameters(p: V3, u: V3, q: V3, v: V3) -> Option<(f64, f64)> {
     let (w0, a, b, c) = (sub3(p, q), dot3(u, u), dot3(u, v), dot3(v, v));
-    let denom = a * c - b * b;
+    let (denom, d, e) = (a * c - b * b, dot3(u, w0), dot3(v, w0));
     (denom.is_finite() && denom > 1.0e-8)
-        .then(|| {
-            let (d, e) = (dot3(u, w0), dot3(v, w0));
-            ((b * e - c * d) / denom, (a * e - b * d) / denom)
-        })
+        .then(|| ((b * e - c * d) / denom, (a * e - b * d) / denom))
         .filter(|(s, t)| s.is_finite() && t.is_finite())
 }
 

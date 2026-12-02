@@ -65,3 +65,94 @@ fn direct_object_drag_translates_along_cplane_and_records_single_undo_step() {
     assert!(drag.end(&mut doc).is_some());
     assert!(doc.undo().unwrap() && !doc.undo().unwrap());
 }
+
+#[test]
+fn mobile_touch_gizmo_drags_handle_taps_number_box_and_cancels_on_pinch() {
+    use crate::number_box::{GizmoDragSession, GizmoNumberBox, commit_number_box};
+    use crate::picking::pointer_ray;
+    use crate::state::UiState;
+    use crate::touch::{TouchAction, TouchState};
+    use eframe::egui::TouchPhase::{End, Move, Start};
+    use laika_viewer_geometry::{GizmoAxis, GizmoHandle};
+
+    let mut doc = Document::new();
+    doc.camera.set_standard_view(StandardView::Top);
+    (
+        doc.camera.orthographic,
+        doc.camera.target_m,
+        doc.camera.distance_m,
+    ) = (true, [0.0; 3], 1.0);
+    let id = doc
+        .add_brep(BRep::create_box(100.0, 100.0, 100.0), "Box")
+        .unwrap();
+    doc.selection.select_single(id, None);
+    let vp = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(390.0, 844.0));
+    let (vw, vh) = (f64::from(vp.width()), f64::from(vp.height()));
+    let g = doc.active_gizmo().unwrap();
+
+    // 14 CSS px off the +X shaft misses desktop 8 px `hit_handle`, but hits 18 px `hit_handle_touch`!
+    let p_down = egui::pos2(195.0 + 60.0, 422.0 + 14.0);
+    let p_move = egui::pos2(195.0 + 135.0, 422.0 + 14.0);
+    let r0 = pointer_ray(&doc, &vp, p_down, vw, vh);
+    assert_eq!(g.hit_handle(r0, &doc.camera, vh), None);
+    let hx = GizmoHandle::Translate(GizmoAxis::X);
+    assert_eq!(g.hit_handle_touch(r0, &doc.camera, vh), Some(hx));
+
+    let (mut ts, yaw0) = (TouchState::default(), doc.camera.yaw_rad);
+    assert_eq!(
+        ts.step_gizmo(&mut doc.camera, 1, Start, p_down, vp, 0.0, |_| Some(hx)),
+        TouchAction::GizmoDown(p_down, hx)
+    );
+    assert_eq!(
+        ts.step_gizmo(&mut doc.camera, 1, Move, p_move, vp, 16.0, |_| None),
+        TouchAction::GizmoMove {
+            down: p_down,
+            pos: p_move
+        }
+    );
+    assert_eq!(doc.camera.yaw_rad, yaw0);
+    let r1 = pointer_ray(&doc, &vp, p_move, vw, vh);
+    let mut sess = GizmoDragSession::begin(&doc, &g, hx, r0, vh).unwrap();
+    assert!(sess.update(&mut doc, r1, false));
+    assert_eq!(
+        ts.step_gizmo(&mut doc.camera, 1, End, p_move, vp, 32.0, |_| None),
+        TouchAction::GizmoEnd
+    );
+    assert!(doc.active_gizmo().unwrap().origin_mm[0] > 50.0);
+    assert!(doc.undo().unwrap() && doc.active_gizmo().unwrap().origin_mm[0].abs() < 1e-6);
+
+    // Single-tap on handle opens GizmoNumberBox; 2nd finger mid-gesture cancels Gizmo into pinch.
+    let mut state = UiState::default();
+    let _ = ts.step_gizmo(&mut doc.camera, 2, Start, p_down, vp, 100.0, |_| Some(hx));
+    assert_eq!(
+        ts.step_gizmo(&mut doc.camera, 2, End, p_down, vp, 140.0, |_| None),
+        TouchAction::GizmoTap(p_down)
+    );
+    state.gizmo_number_box = Some(GizmoNumberBox::open(hx, [p_down.x, p_down.y]));
+    state.gizmo_number_box.as_mut().unwrap().input = "75".into();
+    assert!(commit_number_box(&mut doc, &mut state).unwrap().is_some());
+    assert!((doc.active_gizmo().unwrap().origin_mm[0] - 75.0).abs() < 1e-6);
+
+    let g2 = doc.active_gizmo().unwrap();
+    let _ = ts.step_gizmo(&mut doc.camera, 3, Start, p_down, vp, 300.0, |_| Some(hx));
+    let (r2a, r2b) = (
+        pointer_ray(&doc, &vp, p_down, vw, vh),
+        pointer_ray(&doc, &vp, p_move, vw, vh),
+    );
+    let mut s2 = GizmoDragSession::begin(&doc, &g2, hx, r2a, vh).unwrap();
+    s2.update(&mut doc, r2b, false);
+    assert_eq!(
+        ts.step_gizmo(
+            &mut doc.camera,
+            4,
+            Start,
+            egui::pos2(100.0, 422.0),
+            vp,
+            312.0,
+            |_| None
+        ),
+        TouchAction::GizmoCancel
+    );
+    s2.cancel(&mut doc);
+    assert!((doc.active_gizmo().unwrap().origin_mm[0] - 75.0).abs() < 1e-6);
+}

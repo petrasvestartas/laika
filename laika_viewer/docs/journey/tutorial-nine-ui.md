@@ -69,6 +69,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Blob",
     "Document",
+    "DomRect",
     "Element",
     "Event",
     "EventTarget",
@@ -189,7 +190,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 - **What you're building:** Canvas keyboard shortcuts (`F` Fit, `A` Arctic, `H` Hide, `S` Show, `F10` Controls, `Delete`/`Backspace` Delete, `Esc` step-down/clear, `Enter` repeat `last_command`, `Ctrl/Cmd+Z` Undo, `Ctrl+Y`/`Ctrl+Shift+Z` Redo, `Ctrl/Cmd+A` Select All) plus Rhino-style type-anywhere handoff to `Command:`.
 - **Key invariant:** Calling `ui.memory_mut(|m| m.request_focus(cmd_id))` *before* `show_bottom_command_dock` runs in the same frame lets `egui::TextEdit` consume the very first typed character cleanly.
-- **Watch out for:** Keep `F`, `A`, `H`, and `S` as instant canvas shortcuts when `command_input` is empty, while suppressing shortcuts whenever inline layer renaming or a popup is open.
+- **Watch out for:** Return immediately whenever `self.ui_state.gizmo_number_box.is_some()`, inline layer renaming, or a popup is open so typing digits, pressing `Backspace`, or pressing `Escape` inside `GizmoNumberBox` is never hijacked by `Command:` or `transform.delete`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/keys.rs"
@@ -323,9 +324,9 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 19 · `crates/ui-egui/src/number_box.rs`
 
-- **What you're building:** `GizmoDragSession` (13-handle translate, planar translate, rotate with `Shift` `15°` snap, 1D scale, and uniform scale) plus the floating typed `GizmoNumberBox` (`Move X (mm):`) opened when clicking a Gumball handle without dragging.
-- **Key invariant:** Records **one** undo snapshot for an entire multi-frame Gumball drag and rolls back cleanly via `cancel_last_undo()` if `Escape` is pressed mid-drag!
-- **Watch out for:** Always compose `delta * base_xf` against the pre-drag `initial_xforms` captured in `begin` so floating-point rounding never accumulates across drag frames.
+- **What you're building:** `GizmoDragSession` (13-handle translate, planar translate, rotate with `Shift` `15°` snap, 1D scale, and uniform scale) plus the floating typed `GizmoNumberBox` (`Move X (mm): [____] [OK] [×]`) opened when clicking or tapping a Gumball handle without dragging.
+- **Key invariant:** Records **one** undo snapshot for an entire multi-frame Gumball drag and rolls back cleanly via `cancel_last_undo()` if `Escape` is pressed or a second finger starts a pinch gesture mid-drag!
+- **Watch out for:** Always compose `delta * base_xf` against the pre-drag `initial_xforms` captured in `begin` so floating-point rounding never accumulates across drag frames, and include explicit touch-friendly `OK` / `×` buttons clamped within `vp_rect.right() - 276.0` so `390 px` mobile phone viewports commit or dismiss values without needing a physical `Enter`/`Esc` key.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/number_box.rs"
@@ -333,9 +334,9 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 20 · `crates/ui-egui/src/touch.rs`
 
-- **What you're building:** Multi-touch viewport gesture recognizer (`1`-finger turntable orbit, `2`-finger pinch-zoom + pan, single-tap pick, and double-tap `view.fit`).
-- **Key invariant:** Tracks active touch IDs in a bounded state machine so tablet and mobile WebGPU sessions orbit and pinch-zoom smoothly without triggering accidental box-select rectangles.
-- **Watch out for:** Short-circuit mouse drag handlers whenever `self.touch.has_fingers()` is true so synthesized pointer events never double-apply orbit deltas.
+- **What you're building:** Multi-touch viewport gesture recognizer (`1`-finger 3D Gumball handle drag & tap, `1`-finger turntable orbit off-Gumball, `2`-finger midpoint pan + clamped `0.5..=2.0` pinch-zoom, single-tap pick, and double-tap `view.fit`).
+- **Key invariant:** `handle_ui_touches_gizmo` tests `gizmo_hit` (`hit_handle_touch` with `18 px` fingertip aperture) on the first finger `TouchPhase::Start`—capturing 1-finger drags as `GizmoDown` -> `GizmoMove` -> `GizmoEnd` (or `GizmoTap` to open `GizmoNumberBox`) without orbiting the camera, while automatically emitting `GizmoCancel` if a second finger lands for pinch-zoom!
+- **Watch out for:** Skip touches starting on foreground UI popups (`over_ui`), return chronological `Vec<TouchAction>` so same-frame `[Start, End]` mobile tap bursts never drop transitions, and short-circuit pointer handlers whenever `saw_touch || self.touch.has_fingers()` so synthesized mobile mouse events never double-fire.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs"
@@ -343,9 +344,9 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 21 · `crates/ui-egui/src/viewport_input.rs`
 
-- **What you're building:** Unified `ViewportTarget::handle_input` priority chain: `Esc` drag cancel -> multi-touch -> 13-handle Gumball drag/click -> `Select Lasso` -> direct `CPlane`/CV drag -> Window/Crossing box select -> cursor-pinned scroll zoom & orbit/pan -> async `Rg32Uint` click selection.
-- **Key invariant:** Zero passive hover pre-selection—moving an idle pointer only checks 13-handle Gumball cursor feedback (`PointingHand`) and immediately clears any stale `hovered` or `active_osnap` state!
-- **Watch out for:** Guard pointer presses over `self.last_nb_rect` (`over_nb`) so clicking inside an open `GizmoNumberBox` never triggers a background viewport pick.
+- **What you're building:** Unified `ViewportTarget::handle_input` priority chain: `Esc` drag cancel -> multi-touch (`1`-finger Gumball drag/tap + `2`-finger pinch/pan + `1`-finger orbit/tap) -> desktop 13-handle Gumball drag/click -> `Select Lasso` -> direct `CPlane`/CV drag -> Window/Crossing box select -> cursor-pinned scroll zoom & orbit/pan -> async `Rg32Uint` click selection.
+- **Key invariant:** Zero passive hover pre-selection—moving an idle pointer only checks 13-handle Gumball cursor feedback (`PointingHand`) and immediately clears any stale `hovered` or `active_osnap` state, while mobile 1-finger touches hit-test Gumball handles via `hit_handle_touch` (`TOUCH_GRAB_PX = 18.0`) before falling back to camera orbit!
+- **Watch out for:** Guard both touch and mouse presses over `self.last_nb_rect` and `Order::Foreground` layers (`over_ui`) so tapping `OK`, `×`, or the text field inside an open `GizmoNumberBox` never triggers a background viewport pick.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"
@@ -396,9 +397,9 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 26 · `crates/ui-egui/src/workbench.rs`
 
-- **What you're building:** `LaikaWorkbench` (`eframe::App::ui`) synchronizing `doc.display.layers_panel` with `ui_state.show_layers_panel`, dispatching `Stage` commands, and orchestrating `keys`, `command_dock`, `layers_panel`, and the full-window `CentralPanel`.
+- **What you're building:** `LaikaWorkbench` (`eframe::App::ui` + `raw_input_hook`) synchronizing `doc.display.layers_panel` with `ui_state.show_layers_panel`, dispatching `Stage` commands, and orchestrating `keys`, `command_dock`, `layers_panel`, and the full-window `CentralPanel`.
 - **Key invariant:** Zero top toolbar, zero left panel, and zero right inspector clutter—only the 3D canvas, thin `32 px` bottom `Command:` bar, and on-demand `Layers` panel!
-- **Watch out for:** Implement `#[cfg(target_arch = "wasm32")] fn as_any_mut` so `eframe::WebRunner::app_mut::<LaikaWorkbench>()` can drive live commands in [Tutorial 13](tutorial-twelve-web.md).
+- **Watch out for:** Implement both `#[cfg(target_arch = "wasm32")] fn as_any_mut` (for `WebRunner::app_mut::<LaikaWorkbench>()`) and `#[cfg(target_arch = "wasm32")] fn raw_input_hook` syncing `screen_rect` and `native_pixels_per_point` with `canvas.width() / get_bounding_client_rect().width()` so mobile touch coordinates and `Rg32Uint` pick pixels align `1:1` even when `ResizeObserver` `devicePixelContentBoxSize` differs from `window.devicePixelRatio`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/workbench.rs"
@@ -416,9 +417,9 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 28 · `crates/ui-egui/src/tests_select_drag.rs`
 
-- **What you're building:** Headless unit tests locking left-to-right Window vs right-to-left Crossing Liang–Barsky selection and single-undo `CPlane` direct object dragging.
-- **Key invariant:** Exercises `select_entities_in_box` and `ObjectDragState` directly against `ScenePacket` in orthographic `Top` view without requiring a GPU adapter.
-- **Watch out for:** Verify `doc.undo().unwrap() && !doc.undo().unwrap()` after a multi-step drag so regressions that push per-frame undo snapshots fail immediately.
+- **What you're building:** Headless unit tests locking left-to-right Window vs right-to-left Crossing Liang–Barsky selection, single-undo `CPlane` direct object dragging, and mobile phone 1-finger 3D Gumball touch drag, tap-to-`GizmoNumberBox`, and 2-finger pinch cancellation.
+- **Key invariant:** Exercises `select_entities_in_box`, `ObjectDragState`, and `TouchState::step_gizmo` (`hit_handle_touch` `18 px` fingertip tolerance) directly against `ScenePacket` without requiring a GPU adapter.
+- **Watch out for:** Verify `doc.undo().unwrap() && !doc.undo().unwrap()` after multi-step drags and verify `GizmoCancel` rolls back uncommitted transforms when a second finger lands for pinch-zoom.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/tests_select_drag.rs"
@@ -449,7 +450,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ## Run and observe
 
-Lint, run all `14` `laika-viewer-ui-egui` unit tests plus the `laika-viewer` desktop flag test, verify `wasm32` compilation, and **launch your live standalone 3D desktop CAD window**:
+Lint, run all `15` `laika-viewer-ui-egui` unit tests plus the `laika-viewer` desktop flag test, verify `wasm32` compilation, and **launch your live standalone 3D desktop CAD window**:
 
 ```sh
 cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -466,19 +467,20 @@ cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/vie
 # cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml --capture target/desktop-floor.png
 ```
 
-Notice how the standalone desktop viewer opens with the exact same minimal full-window 3D canvas and `32 px` bottom `Command:` bar as the browser WebGPU build (`Layers` hidden at startup, flat unlit CAD colour by default!). Press `A` to toggle Arctic contact shadows, type `view.lighting` for headlight Lambert, `F` to fit, drag any `.laika` / `.yaml` / `.pb` / `.ply` / `.xyz` / Potree 2.0 directory directly onto the window, or type `layer` + `Enter` to open the right-side `Layers` panel, click `quarter_0`, and drag an entire connected bay with live `7-tier` `OSnap`!
+Notice how the standalone desktop viewer opens with the exact same minimal full-window 3D canvas and `32 px` bottom `Command:` bar as the browser WebGPU build (`Layers` hidden at startup, flat unlit CAD colour by default!). Press `A` to toggle Arctic contact shadows, type `view.lighting` for headlight Lambert, `F` to fit, drag any `.laika` / `.yaml` / `.pb` / `.ply` / `.xyz` / Potree 2.0 directory directly onto the window, or type `layer` + `Enter` to open the right-side `Layers` panel, click `quarter_0`, and drag an entire connected bay with live `7-tier` `OSnap`! On mobile phones and touchscreens, single-tapping an object displays the 13-handle 3D Gumball, 1-finger dragging any handle transforms the selection smoothly without spinning the camera, single-tapping a handle opens `Move X/Y/Z (mm): [____] [OK] [×]`, and landing a second finger mid-gesture cleanly cancels the grab into 2-finger pinch-zoom.
 
 ## Predict and try
 
-Run the keyboard & type-anywhere handoff test, the manipulation-only `OSnap` test, and the multi-file Potree 2.0 drag-and-drop test (shared between Web and Desktop):
+Run the keyboard & type-anywhere handoff test, the manipulation-only `OSnap` test, the mobile 1-finger Gumball touch test, and the multi-file Potree 2.0 drag-and-drop test (shared between Web and Desktop):
 
 ```sh
 cargo xtest -p laika-viewer-ui-egui -- canvas_shortcuts_and_type_anywhere --nocapture
 cargo xtest -p laika-viewer-ui-egui -- drag_only_osnap_collects_unselected_targets --nocapture
+cargo xtest -p laika-viewer-ui-egui -- mobile_touch_gizmo_drags_handle --nocapture
 cargo xtest -p laika-viewer-ui-egui -- dropped_potree2_trio_decodes_octree_and_fits_camera --nocapture
 ```
 
-Pressing `A` on the focused canvas toggles `DisplayStyle::Arctic` while keeping `command_input` empty, whereas typing `"L"` focuses `Command:` and populates `"L"` with `completion_visible == true` in the very same frame—and `HoverState::default().active_osnap` stays `None` until an active drag queries unselected snap targets!
+Pressing `A` on the focused canvas toggles `DisplayStyle::Arctic` while keeping `command_input` empty, whereas typing `"L"` focuses `Command:` and populates `"L"` with `completion_visible == true` in the very same frame (unless `GizmoNumberBox` is open, in which case digits stay inside the handle prompt!)—and on mobile touchscreens, a fingertip landing `14 CSS px` from the `+X` shaft misses desktop `hit_handle` (`8 px`) yet engages `hit_handle_touch` (`18 px`), translating the solid with `0.0 rad` camera yaw drift and rolling back cleanly if a second finger initiates pinch-zoom!
 
 ## Question and answer
 
@@ -491,4 +493,4 @@ Pressing `A` on the focused canvas toggles `DisplayStyle::Arctic` while keeping 
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-ui-egui` (`13/13` passed), `cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown`, and desktop + Chrome WebGPU visual verification.
+Verified via `cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-ui-egui` (`15/15` passed), `cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown`, and desktop + mobile Chrome WebGPU (`390×844` touch) visual verification.

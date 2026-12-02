@@ -232,7 +232,9 @@ impl ViewportTarget {
         self.picker
             .encode_if_pending(&self.rd, &mut enc, &self.scene_gpu, [pw, ph]);
         self.rd.queue.submit(Some(enc.finish()));
-        self.picker.begin_map_after_submit(&self.rd);
+        let ctx = ui.ctx().clone();
+        self.picker
+            .begin_map_after_submit(&self.rd, move || ctx.request_repaint());
         if self.picker.is_busy() {
             ui.ctx().request_repaint();
             ui.ctx()

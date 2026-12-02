@@ -179,7 +179,11 @@ impl AsyncPicker {
     }
 
     /// Call immediately after `queue.submit(...)` to start non-blocking `map_async`.
-    pub fn begin_map_after_submit(&mut self, rd: &RenderDevice) {
+    pub fn begin_map_after_submit(
+        &mut self,
+        rd: &RenderDevice,
+        wake: impl FnOnce() + Send + 'static,
+    ) {
         if !self.copied {
             return;
         }
@@ -189,6 +193,7 @@ impl AsyncPicker {
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |res| {
                 flag.store(if res.is_ok() { 1 } else { 2 }, Ordering::Release);
+                wake();
             });
         let _ = rd.device.poll(wgpu::PollType::Poll);
     }

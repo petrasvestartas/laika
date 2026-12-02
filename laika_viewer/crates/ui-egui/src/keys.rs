@@ -74,6 +74,10 @@ pub(crate) fn key_to_command_char(key: Key, shift: bool) -> Option<char> {
 impl LaikaWorkbench {
     pub(crate) fn handle_canvas_keys(&mut self, ui: &mut egui::Ui) {
         let cmd_id = command_input_egui_id();
+        if self.ui_state.gizmo_number_box.is_some() {
+            ui.memory_mut(|m| m.surrender_focus(cmd_id));
+            return;
+        }
         let cmd_focused = ui.memory(|m| m.has_focus(cmd_id));
         let any_popup = Popup::is_any_open(ui.ctx());
         let text_busy = cmd_focused || self.is_renaming_layer() || any_popup;
@@ -232,5 +236,15 @@ mod tests {
         let _ = ctx.run_ui(in_l, |ui| app.run_panels_and_keys(ui));
         assert_eq!(app.ui_state.command_input, "L");
         assert!(app.ui_state.completion_visible);
+
+        app.ui_state.command_input.clear();
+        app.ui_state.gizmo_number_box = Some(crate::GizmoNumberBox::open(
+            laika_viewer_geometry::GizmoHandle::Translate(laika_viewer_geometry::GizmoAxis::Z),
+            [100.0, 100.0],
+        ));
+        let mut in_nb = egui::RawInput::default();
+        in_nb.events.push(Event::Text("250".to_owned()));
+        let _ = ctx.run_ui(in_nb, |ui| app.run_panels_and_keys(ui));
+        assert!(app.ui_state.command_input.is_empty());
     }
 }

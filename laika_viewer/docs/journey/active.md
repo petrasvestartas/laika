@@ -16,7 +16,7 @@ Build **Laika Viewer** across **13 strictly additive, individually compiled tuto
 | `06` | `L3` | `crates/doc` | `11` | [Document, Layer tree & Undo ring](tutorial-six-document.md) | Flat `DisplaySettings`, `FLAG_POINT_CLOUD`, `tutorial-06-section.png` |
 | `07` | `L4` | `crates/io` | `9` | [Hostile-input gates, Potree 2.0 & `.laika`](tutorial-seven-formats.md) | `128 MiB` firewall, Potree `hierarchy.bin`/`octree.bin`, `.ply`/`.xyz` |
 | `08` | `L5` | `crates/engine` | `29` | [114 dotted `<area>.<thing>` engine commands](tutorial-eight-commands.md) | `114` commands + `EDL`/`Lighting`/`Arctic` aliases, `7/7` engine tests |
-| `09` | `L6` + `app` | `ui-egui` + `laika-viewer` | `30` | [Minimal `egui` workbench & live 3D window](tutorial-nine-ui.md) | `Command:` + hidden `Layers`, drag-only `OSnap`, desktop `wgpu` app |
+| `09` | `L6` + `app` | `ui-egui` + `laika-viewer` | `30` | [Minimal `egui` workbench & live 3D window](tutorial-nine-ui.md) | `Command:` + hidden `Layers`, drag-only `OSnap`, touch Gumball, desktop `wgpu` app |
 | `10` | `L6` | `crates/mcp` | `3` | [Pure-Rust MCP JSON-RPC 2.0 server](tutorial-ten-mcp.md) | Zero-drift `114`-tool `tools/list`, `tools/call`, `laika://` resources |
 | `11` | `apps` | `apps/laika-viewer-cli` | `8` | [Headless CLI, gallery & stage verifier](tutorial-eleven-cli.md) | `exec --render`, `render-pb`, `26`-PNG gallery, `13`-stage `verify-stages` |
 | `12` | `L6` | `crates/stage` | `61` | [Stage math presentations, TeX, FD & TNA](tutorial-thirteen-stage.md) | `NewCM` OpenType `MATH`, `compas_fd`/`compas_tna`, `14` split decks |

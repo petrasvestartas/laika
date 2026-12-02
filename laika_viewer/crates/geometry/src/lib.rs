@@ -26,8 +26,8 @@ pub use coords::{CoordInput, parse_coord, resolve_coord};
 pub use cplane::CPlane;
 pub use gizmo::{
     ARM, BALL_AT, GRAB_PX, Gizmo, GizmoAlign, GizmoAxis, GizmoHandle, HUB, PLANE_MAX, PLANE_MIN,
-    RayMm, basis_from_xform, basis_rotation, line_line_parameters, orthonormal_basis, plane_hit,
-    world_axes,
+    RayMm, TOUCH_GRAB_PX, basis_from_xform, basis_rotation, line_line_parameters,
+    orthonormal_basis, plane_hit, world_axes,
 };
 pub use gizmo_drag::{GizmoDrag, MIN_SCALE, typed_value};
 pub use laika_rs;

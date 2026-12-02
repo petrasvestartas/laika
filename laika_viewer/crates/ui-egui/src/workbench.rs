@@ -184,6 +184,33 @@ impl eframe::App for LaikaWorkbench {
         Some(self)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        use wasm_bindgen::JsCast;
+        if let Some(c) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("canvas"))
+            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        {
+            let (bw, bh, r) = (
+                c.width() as f32,
+                c.height() as f32,
+                c.get_bounding_client_rect(),
+            );
+            let (cw, ch) = (r.width() as f32, r.height() as f32);
+            if bw > 0.0 && bh > 0.0 && cw > 0.0 && ch > 0.0 {
+                let (dpr, zoom) = ((bw / cw).clamp(0.5, 8.0), ctx.zoom_factor().max(0.25));
+                raw_input.screen_rect = Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(cw / zoom, ch / zoom),
+                ));
+                if let Some(vp) = raw_input.viewports.get_mut(&egui::ViewportId::ROOT) {
+                    vp.native_pixels_per_point = Some(dpr);
+                }
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if self.ctx.is_none() {
             self.ctx = Some(ui.ctx().clone());

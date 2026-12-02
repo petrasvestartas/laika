@@ -170,7 +170,7 @@ pub fn show_number_box(
     let pos = egui::pos2(
         (pin.x + 12.0).clamp(
             vp_rect.left() + 8.0,
-            (vp_rect.right() - 210.0).max(vp_rect.left() + 8.0),
+            (vp_rect.right() - 276.0).max(vp_rect.left() + 8.0),
         ),
         (pin.y - 12.0).clamp(vp_rect.top() + 44.0, vp_rect.bottom() - 8.0),
     );
@@ -179,7 +179,8 @@ pub fn show_number_box(
         close_number_box(state);
         return None;
     }
-    let enter = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let mut apply = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let mut dismiss = false;
     let (_, _, unit) = nb.handle.labels();
     let (hint, label) = (
         if unit == "factor" { "1" } else { "0" },
@@ -207,10 +208,14 @@ pub fn show_number_box(
                         .id(edit_id)
                         .hint_text(hint)
                         .char_limit(64);
-                    let r = ui.add_sized([76.0, 22.0], te);
+                    let r = ui.add_sized([72.0, 24.0], te);
                     if std::mem::replace(&mut focus, false) {
                         r.request_focus();
                     }
+                    apply |= ui
+                        .add_sized([32.0, 24.0], egui::Button::new("OK"))
+                        .clicked();
+                    dismiss |= ui.add_sized([24.0, 24.0], egui::Button::new("×")).clicked();
                 });
                 if !nb.error.is_empty() {
                     ui.colored_label(Color32::from_rgb(175, 32, 32), &nb.error);
@@ -218,14 +223,18 @@ pub fn show_number_box(
             });
         });
     let rect = area.response.rect;
-    if enter
+    if dismiss {
+        close_number_box(state);
+        return None;
+    }
+    if apply
         && let Err(err) = commit_number_box(doc, state)
         && let Some(nb) = state.gizmo_number_box.as_mut()
     {
         nb.error = err;
         ctx.memory_mut(|m| m.request_focus(edit_id));
     }
-    Some(rect)
+    state.gizmo_number_box.is_some().then_some(rect)
 }
 
 #[cfg(test)]

@@ -59,13 +59,13 @@ pub use laika_viewer_geometry as geometry;
 
 `view_proj_anchored` subtracts `anchor_mm` from `self.eye_mm()` in `f64` before forming the column-major view matrix, and pairs perspective (`z_ndc = z_near / -z_cam`) with scale-matched orthographic projection (`hh = ortho_half_height_mm()`).
 
-### 13-handle constant-screen-size Gumball ray hit-tester (`crates/geometry/src/gizmo.rs:196:247`)
+### 13-handle constant-screen-size Gumball ray hit-tester (`crates/geometry/src/gizmo.rs:193:248`)
 
 ```rust
---8<-- "laika_viewer/crates/geometry/src/gizmo.rs:196:247"
+--8<-- "laika_viewer/crates/geometry/src/gizmo.rs:193:248"
 ```
 
-`hit_with_scale` converts CSS-pixel proportions (`ARM = 96 px`, `BALL_AT = 48 px`, `HUB = 6 px`, `PLANE_MIN..=PLANE_MAX = 22..=34 px`, `GRAB_PX = 8 px`) into millimetres via `mm_per_px`, testing the centre hub sphere, scale balls, skew-ray translation shafts, planar squares, and `-u, -v` quarter-circle rotation arcs in priority order while guarding grazing rays (`|dot(d, u)| <= 0.97`, `|dot(d, n)| >= 0.12`).
+`hit_with_scale` converts CSS-pixel proportions (`ARM = 96 px`, `BALL_AT = 48 px`, `HUB = 6 px`, `PLANE_MIN..=PLANE_MAX = 22..=34 px`) into millimetres via `mm_per_px`, exposing both `hit_handle` (`GRAB_PX = 8 px` desktop mouse aperture) and `hit_handle_touch` (`TOUCH_GRAB_PX = 18 px` mobile fingertip aperture with expanded centre-hub and planar-slab padding), testing the centre hub sphere, scale balls, skew-ray translation shafts, planar squares, and `-u, -v` quarter-circle rotation arcs in priority order while guarding grazing rays (`|dot(d, u)| <= 0.97`, `|dot(d, n)| >= 0.12`).
 
 ## Build
 
@@ -141,9 +141,9 @@ pub use laika_viewer_geometry as geometry;
 
 ### Step 8 · `crates/geometry/src/gizmo.rs`
 
-- **What you're building:** 13-handle 3D Gumball (`Translate X/Y/Z`, `Rotate X/Y/Z`, `Scale X/Y/Z`, `ScaleUniform`, `TranslatePlane X/Y/Z`), `GizmoAlign` (`World`, `Object`, `CPlane`), Gram-Schmidt `orthonormal_basis` / `basis_from_xform`, and constant-`96 px` ray hit-testing (`hit_handle`).
+- **What you're building:** 13-handle 3D Gumball (`Translate X/Y/Z`, `Rotate X/Y/Z`, `Scale X/Y/Z`, `ScaleUniform`, `TranslatePlane X/Y/Z`), `GizmoAlign` (`World`, `Object`, `CPlane`), Gram-Schmidt `orthonormal_basis` / `basis_from_xform`, and constant-`96 px` ray hit-testing (`hit_handle` at `GRAB_PX = 8 px` for desktop pointers plus `hit_handle_touch` at `TOUCH_GRAB_PX = 18 px` for mobile touchscreens).
 - **Key invariant:** `GizmoHandle::shader_id` and `from_shader_id` form a total bijection over `0..=12` matching the procedural GPU Gumball mesh handle IDs `1:1`.
-- **Watch out for:** `mm_per_px` scales linearly with target depth or `ortho_half_height_mm() / vh_px` so all `13` handles stay effortlessly clickable at any zoom scale.
+- **Watch out for:** `mm_per_px` scales linearly with target depth or `ortho_half_height_mm() / vh_px` so all `13` handles stay effortlessly clickable on desktop mice and mobile fingertips at any zoom scale.
 
 ```rust
 --8<-- "laika_viewer/crates/geometry/src/gizmo.rs"

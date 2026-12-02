@@ -67,6 +67,7 @@ flate2 = "1"
 web-sys = { version = "0.3", features = [
     "Blob",
     "Document",
+    "DomRect",
     "Element",
     "Event",
     "EventTarget",

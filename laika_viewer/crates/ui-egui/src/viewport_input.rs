@@ -20,7 +20,8 @@ impl ViewportTarget {
         state: &mut UiState,
         gizmo: Option<&Gizmo>,
     ) {
-        let over_nb = |p: egui::Pos2| self.last_nb_rect.is_some_and(|r| r.contains(p));
+        let nb_rect = self.last_nb_rect;
+        let over_nb = move |p: egui::Pos2| nb_rect.is_some_and(|r| r.contains(p));
         if ui.input(|i| i.key_pressed(Key::Escape)) {
             if let Some(drag) = self.gizmo_drag.take() {
                 drag.cancel(doc);
@@ -39,17 +40,75 @@ impl ViewportTarget {
         let (aspect, mods, prim) = (vw / vh, ui.input(|i| i.modifiers), PointerButton::Primary);
         let ctrl = mods.ctrl || mods.command;
 
-        match self.touch.handle_ui_touches(ui, rect, &mut doc.camera) {
-            TouchAction::Moved => return self.clear_hover(doc),
-            TouchAction::DoubleTapFit(_) => {
-                let _ = run_by_id(doc, "view.fit", &json!({}));
-                return;
+        let over_ui = |p: egui::Pos2| {
+            over_nb(p)
+                || ui.ctx().layer_id_at(p).is_some_and(|l| {
+                    matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip)
+                })
+        };
+        let cam = doc.camera.clone();
+        let g_touch = |p: egui::Pos2| {
+            let nx = (f64::from(p.x - rect.left()) / vw) * 2.0 - 1.0;
+            let ny = 1.0 - (f64::from(p.y - rect.top()) / vh) * 2.0;
+            gizmo.and_then(|g| g.hit_handle_touch(cam.screen_ray_mm(nx, ny, aspect), &cam, vh))
+        };
+        let (saw_touch, touch_acts) =
+            self.touch
+                .handle_ui_touches_gizmo(ui, rect, &mut doc.camera, over_ui, g_touch);
+        for act in touch_acts {
+            match act {
+                TouchAction::Moved => self.clear_hover(doc),
+                TouchAction::DoubleTapFit(_) => {
+                    close_number_box(state);
+                    let _ = run_by_id(doc, "view.fit", &json!({}));
+                }
+                TouchAction::SingleTap(pos) => {
+                    close_number_box(state);
+                    self.queue_click(pos, rect, ppp, doc, false, false);
+                }
+                TouchAction::GizmoDown(_, h) => {
+                    self.clear_hover(doc);
+                    close_number_box(state);
+                    state.active_gizmo_handle = Some(h);
+                    (self.gizmo_drag, self.drag_cancelled) = (None, false);
+                }
+                TouchAction::GizmoMove { down, pos } => {
+                    if self.gizmo_drag.is_none()
+                        && pos.distance(down) > 4.0
+                        && let (Some(g), Some(h)) = (gizmo, state.active_gizmo_handle)
+                    {
+                        let ray0 = pointer_ray(doc, &rect, down, vw, vh);
+                        self.gizmo_drag = GizmoDragSession::begin(doc, g, h, ray0, vh);
+                    }
+                    if let Some(sess) = &mut self.gizmo_drag {
+                        let _ = sess.update(doc, pointer_ray(doc, &rect, pos, vw, vh), mods.shift);
+                    }
+                }
+                TouchAction::GizmoTap(pos) => {
+                    if let Some(drag) = self.gizmo_drag.take() {
+                        drag.cancel(doc);
+                    }
+                    if let Some(h) = state.active_gizmo_handle {
+                        state.gizmo_number_box = Some(GizmoNumberBox::open(h, [pos.x, pos.y]));
+                    }
+                }
+                TouchAction::GizmoEnd => {
+                    self.gizmo_drag = None;
+                    if state.gizmo_number_box.is_none() {
+                        state.active_gizmo_handle = None;
+                    }
+                }
+                TouchAction::GizmoCancel => {
+                    if let Some(drag) = self.gizmo_drag.take() {
+                        drag.cancel(doc);
+                    }
+                    state.active_gizmo_handle = None;
+                }
+                TouchAction::None => {}
             }
-            TouchAction::SingleTap(pos) => {
-                return self.queue_click(pos, rect, ppp, doc, false, false);
-            }
-            TouchAction::None if self.touch.has_fingers() => return,
-            TouchAction::None => {}
+        }
+        if saw_touch || self.touch.has_fingers() {
+            return;
         }
 
         if self.gizmo_drag.is_some() || self.drag_cancelled {
