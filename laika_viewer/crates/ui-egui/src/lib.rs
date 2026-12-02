@@ -34,7 +34,9 @@ pub mod workbench;
 
 pub use fonts::install_fonts;
 pub use number_box::GizmoNumberBox;
-pub use stage_ext::{StageIntegration, entity_label_anchor_mm, project_mm_to_rect};
+pub use stage_ext::{
+    StageIntegration, entity_label_anchor_mm, paint_fallback_cad_text, project_mm_to_rect,
+};
 pub use state::UiState;
 pub use theme::apply_theme_tokens;
 pub use viewport::ViewportTarget;

@@ -76,3 +76,31 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     style.visuals = vis;
     ctx.set_global_style(style);
 }
+
+/// Paint a crisp `ThemeTokens`-styled loading pill over the live WebGPU viewport while a scene streams.
+pub fn paint_loading_badge(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    tokens: &ThemeTokens,
+    label: &str,
+) {
+    let text = label.trim();
+    if text.is_empty() {
+        return;
+    }
+    let ink = to_color32(tokens.ink_primary);
+    let fill = to_color32(tokens.panel_bg);
+    let font = FontId::proportional(13.5);
+    let galley = painter.layout_no_wrap(text.to_owned(), font, ink);
+    let pad = Vec2::new(tokens.panel_padding_px * 1.6, tokens.panel_padding_px * 0.8);
+    let box_rect = egui::Rect::from_center_size(rect.center(), galley.size() + pad * 2.0);
+    let r = (tokens.corner_radius_px.round().clamp(0.0, 16.0) as u8).max(4);
+    painter.rect(
+        box_rect,
+        CornerRadius::same(r),
+        fill,
+        Stroke::new(1.0_f32, ink),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(box_rect.min + pad, galley, ink);
+}

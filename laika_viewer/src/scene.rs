@@ -131,21 +131,43 @@ pub(crate) fn dir_of(url: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+pub async fn fetch_all(urls: &[String]) -> Result<Vec<Vec<u8>>, String> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
     let win = web_sys::window().ok_or("no window")?;
-    let reply = JsFuture::from(win.fetch_with_str(url))
-        .await
-        .map_err(|e| format!("{url}: {e:?}"))?;
-    let reply: web_sys::Response = reply.dyn_into().map_err(|_| format!("{url}: bad reply"))?;
-    if !reply.ok() {
-        return Err(format!("{url}: HTTP {}", reply.status()));
+    let pending: Vec<(&str, js_sys::Promise)> = urls
+        .iter()
+        .map(|u| (u.as_str(), win.fetch_with_str(u)))
+        .collect();
+    let mut bodies = Vec::with_capacity(pending.len());
+    for (url, prom) in pending {
+        let reply = JsFuture::from(prom)
+            .await
+            .map_err(|e| format!("{url}: {e:?}"))?;
+        let resp: web_sys::Response = reply.dyn_into().map_err(|_| format!("{url}: bad reply"))?;
+        if !resp.ok() {
+            return Err(format!("{url}: HTTP {}", resp.status()));
+        }
+        let ab = resp.array_buffer().map_err(|e| format!("{url}: {e:?}"))?;
+        bodies.push((url, ab));
     }
-    let buf = JsFuture::from(reply.array_buffer().map_err(|e| format!("{url}: {e:?}"))?)
-        .await
-        .map_err(|e| format!("{url}: {e:?}"))?;
-    Ok(js_sys::Uint8Array::new(&buf).to_vec())
+    let mut out = Vec::with_capacity(bodies.len());
+    for (url, ab) in bodies {
+        let buf = JsFuture::from(ab)
+            .await
+            .map_err(|e| format!("{url}: {e:?}"))?;
+        out.push(js_sys::Uint8Array::new(&buf).to_vec());
+    }
+    Ok(out)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    fetch_all(&[url.to_owned()])
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("{url}: empty batch"))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -156,21 +178,22 @@ pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
         String::from_utf8(fetch_bytes(manifest).await?).map_err(|e| format!("{manifest}: {e}"))?;
     let val: Value =
         serde_yaml_ng::from_str(&text).map_err(|e| format!("{manifest}: invalid YAML: {e}"))?;
-    let mut payloads = BTreeMap::new();
+    let mut keys = Vec::new();
+    let mut urls = Vec::new();
     for key in ["items", "files"] {
         if let Some(seq) = val.get(key).and_then(Value::as_sequence) {
             for entry in seq {
                 if let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim)
                     && !f.is_empty()
-                    && !payloads.contains_key(f)
+                    && !keys.iter().any(|k: &String| k == f)
                 {
-                    let url = resolve_item_url(base, f);
-                    payloads.insert(f.to_owned(), fetch_bytes(&url).await?);
+                    keys.push(f.to_owned());
+                    urls.push(resolve_item_url(base, f));
                     if let Some((hier, oct)) = laika_viewer_io::potree2_sibling_paths(f) {
                         for sib in [hier, oct] {
-                            if !payloads.contains_key(&sib) {
-                                let sib_url = resolve_item_url(base, &sib);
-                                payloads.insert(sib, fetch_bytes(&sib_url).await?);
+                            if !keys.contains(&sib) {
+                                urls.push(resolve_item_url(base, &sib));
+                                keys.push(sib);
                             }
                         }
                     }
@@ -178,6 +201,8 @@ pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
             }
         }
     }
+    let mut payloads: BTreeMap<String, Vec<u8>> =
+        keys.into_iter().zip(fetch_all(&urls).await?).collect();
     laika_viewer_io::load_manifest_with(&text, manifest, |f| {
         payloads
             .remove(f)

@@ -193,7 +193,7 @@ Pin `egui`, `egui-wgpu`, and `eframe` (`=0.34.3` with `default-features = false`
 
 ### Step 2 · `crates/ui-egui/src/state.rs`
 
-`UiState` stores pure `#[derive(Serialize, Deserialize)]` view state—defaulting to a full-bleed canvas (`show_toolbar = false`, `show_layers_panel = false`, `show_inspector_panel = false`, `show_command_dock = true`), capping `history` at `MAX_HISTORY_LINES = 64`, and resolving Gumball highlight precedence (`active_gizmo_handle` > `gizmo_number_box` > `hovered_gizmo_handle`) in `highlighted_gizmo_handle`.
+`UiState` stores pure `#[derive(Serialize, Deserialize)]` view state—defaulting to a full-bleed canvas (`show_toolbar = false`, `show_layers_panel = false`, `show_inspector_panel = false`, `show_command_dock = true`), tracking `loading_scene` for streamed startup feedback, capping `history` at `MAX_HISTORY_LINES = 64`, and resolving Gumball highlight precedence (`active_gizmo_handle` > `gizmo_number_box` > `hovered_gizmo_handle`) in `highlighted_gizmo_handle`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/state.rs"
@@ -201,7 +201,7 @@ Pin `egui`, `egui-wgpu`, and `eframe` (`=0.34.3` with `default-features = false`
 
 ### Step 3 · `crates/ui-egui/src/fonts.rs`
 
-Embed `NotoSans-Regular.subset.ttf`, `NotoSansSymbols2-Regular.subset.ttf`, and `NotoSansSymbols-Regular.subset.ttf` via `include_bytes!` at the head of both `Proportional` and `Monospace` `FontDefinitions` families while keeping `eframe`'s built-in fallback faces at the tail.
+Embed `NotoSans-Regular.subset.ttf` (`51 KB`), `NotoSansSymbols2-Regular.subset.ttf` (`2.5 KB`), and `NotoSansSymbols-Regular.subset.ttf` (`6.2 KB`) via `include_bytes!` across both `Proportional` and `Monospace` `FontDefinitions` families—supplying complete Latin, European, and CAD symbol typography (`60 KB` total) so `eframe`'s `default_fonts` feature can stay disabled across desktop and WebAssembly builds.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/fonts.rs"
@@ -209,7 +209,7 @@ Embed `NotoSans-Regular.subset.ttf`, `NotoSansSymbols2-Regular.subset.ttf`, and 
 
 ### Step 4 · `crates/ui-egui/src/theme.rs`
 
-`apply_theme_tokens` installs `Noto Sans` and maps every `ThemeTokens` ink, surface, border, and selection colour into `Visuals::light()`, disabling `text_cursor.blink` so on-demand repaints and automated screenshots render a deterministic `1.5 px` caret.
+`apply_theme_tokens` installs `Noto Sans` and maps every `ThemeTokens` ink, surface, border, and selection colour into `Visuals::light()`, disabling `text_cursor.blink` so on-demand repaints and automated screenshots render a deterministic `1.5 px` caret, while `paint_loading_badge` draws the `ThemeTokens`-styled viewport badge shown while an initial scene streams.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"

@@ -71,6 +71,10 @@ mod wasm {
     }
 
     pub fn apply_url_params(doc: &mut Document, search: &str) -> bool {
+        apply_url_options(doc, search, true)
+    }
+
+    pub fn apply_url_options(doc: &mut Document, search: &str, run_cmds: bool) -> bool {
         let mut chrome = true;
         let Ok(params) = web_sys::UrlSearchParams::new_with_str(search) else {
             return chrome;
@@ -132,10 +136,86 @@ mod wasm {
         }
         for val in params.get_all("cmd").iter().filter_map(|v| v.as_string()) {
             for line in val.split(';').map(str::trim).filter(|l| !l.is_empty()) {
-                chrome &= run_session_viewer_command(doc, line);
+                if line.eq_ignore_ascii_case("layers off") {
+                    chrome = false;
+                } else if run_cmds {
+                    chrome &= run_session_viewer_command(doc, line);
+                }
             }
         }
         chrome
+    }
+
+    pub fn apply_boot_scene(
+        doc: &mut Document,
+        res: Result<crate::scene::Scene, String>,
+        search: &str,
+        window: &web_sys::Window,
+        allow_demo: bool,
+    ) -> bool {
+        let opened = match res {
+            Ok(sc) => {
+                if let Some(grid) = sc.grid {
+                    doc.display.show_grid = grid;
+                }
+                doc.load_session(sc.session, laika_viewer_model::LayerId::DEFAULT);
+                web_sys::console::log_1(&format!("scene '{}': {} items", sc.name, sc.items).into());
+                true
+            }
+            Err(err) => {
+                web_sys::console::warn_1(&format!("no scene opened: {err}").into());
+                if allow_demo {
+                    let _ = run_by_id(doc, "doc.demo_scene", &json!({}));
+                }
+                false
+            }
+        };
+        let _ = apply_url_options(doc, search, true);
+        if opened {
+            let bounds = doc.selection_or_scene_bounds();
+            let _ = doc.camera.fit_bounds(&bounds, window_aspect(window));
+        }
+        opened
+    }
+
+    pub async fn fetch_reload_scene(
+        win: &web_sys::Window,
+        url: Option<String>,
+    ) -> Result<crate::scene::Scene, String> {
+        let loc = win.location();
+        let search = loc.search().unwrap_or_default();
+        let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
+        let data = params.as_ref().and_then(|p| p.get("data"));
+        match url.filter(|s| !s.trim().is_empty()) {
+            Some(u) if u.starts_with("https://") || crate::scene::is_local_url(&u) => {
+                crate::scene::load(&u, &crate::scene::dir_of(&u)).await
+            }
+            Some(name) => {
+                let (m, b) = crate::scene::route_with_path(Some(name), "", data.as_deref(), false);
+                crate::scene::load(&m, &b).await
+            }
+            None => match crate::scene::decode_hash(&loc.hash().unwrap_or_default()) {
+                Ok(Some(s)) => Ok(s),
+                _ => {
+                    let sq = params.as_ref().and_then(|p| p.get("scene"));
+                    let path = loc.pathname().unwrap_or_default();
+                    let (m, b) = crate::scene::route_with_path(sq, &path, data.as_deref(), false);
+                    crate::scene::load(&m, &b).await
+                }
+            },
+        }
+    }
+
+    pub fn set_canvas_attrs(objects: usize, ready: bool) {
+        if let Some(el) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("canvas"))
+        {
+            let _ = el.set_attribute("data-laika-objects", &objects.to_string());
+            if ready {
+                let _ = el.set_attribute("data-laika-ready", "1");
+            }
+        }
     }
 
     fn run_session_viewer_command(doc: &mut Document, line: &str) -> bool {
@@ -179,4 +259,7 @@ mod wasm {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use wasm::{apply_url_params, install_message_listener, window_aspect};
+pub use wasm::{
+    apply_boot_scene, apply_url_options, apply_url_params, fetch_reload_scene,
+    install_message_listener, set_canvas_attrs, window_aspect,
+};

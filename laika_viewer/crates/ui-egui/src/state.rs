@@ -56,6 +56,8 @@ pub struct UiState {
     pub active_osnap: Option<String>,
     #[serde(default)]
     pub active_box_mode: Option<String>,
+    #[serde(default)]
+    pub loading_scene: Option<String>,
     pub frames_rendered: u64,
 }
 
@@ -83,6 +85,7 @@ impl Default for UiState {
             stage_theme: None,
             active_osnap: None,
             active_box_mode: None,
+            loading_scene: None,
             frames_rendered: 0,
         }
     }

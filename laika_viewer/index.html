@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
     <title>Laika Viewer</title>
     <link rel="icon" href="data:,">
+    <link rel="preload" href="scenes/view_floor.yaml" as="fetch" crossorigin/>
+    <link rel="preload" href="scenes/view_floor.pb" as="fetch" crossorigin/>
     <style>
       * {
         margin: 0;
@@ -50,8 +52,9 @@
     </style>
   </head>
   <body>
-    <link data-trunk rel="rust" data-target-name="laika_viewer" data-wasm-opt="0"/>
+    <link data-trunk rel="rust" data-target-name="laika_viewer" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-mutable-globals"/>
     <link data-trunk rel="copy-dir" href="assets/scenes"/>
+    <link data-trunk rel="copy-dir" href="assets/stage" data-target-path="fonts"/>
     <link data-trunk rel="copy-dir" href="examples/stage" data-target-path="decks"/>
     <canvas id="canvas" tabindex="0" aria-label="Laika Viewer 3D CAD Canvas"></canvas>
     <a id="viewer-docs" href="docs/" target="_blank" rel="noopener" title="Open Laika Documentation & Tutorials" aria-label="Open Laika Documentation & Tutorials"></a>

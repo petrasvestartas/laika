@@ -122,6 +122,23 @@ impl CadTextPainter {
     }
 }
 
+/// Paint the dark single-selection nameplate pill using `Noto Sans` (zero `NewCM` dependency).
+pub fn paint_selection_pill(painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+    if doc.display.view_names || doc.selection.selected.len() != 1 {
+        return;
+    }
+    let id = doc.selection.selected[0];
+    let Some(rec) = doc.record(id) else { return };
+    if !rec.visible || !doc.is_layer_visible(rec.layer) || rec.text.is_some() {
+        return;
+    }
+    if let Some(anc) = entity_label_anchor_mm(doc, id)
+        && let Some(pt) = project_mm_to_rect(doc, rect, anc)
+    {
+        paint_nameplate_pill(&painter.with_clip_rect(rect), pt, &rec.name);
+    }
+}
+
 fn paint_nameplate_pill(painter: &egui::Painter, at: egui::Pos2, name: &str) {
     let label = name.trim();
     if label.is_empty() {

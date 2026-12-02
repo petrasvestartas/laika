@@ -4,7 +4,10 @@
 #[cfg(target_arch = "wasm32")]
 use laika_viewer_stage::Presentation;
 #[cfg(target_arch = "wasm32")]
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) type AsyncSlot = Rc<RefCell<Option<(String, Result<Presentation, String>)>>>;
@@ -62,13 +65,49 @@ pub(crate) fn spawn_deck_fetch(
 }
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) async fn ensure_web_fonts(data_base: &str) -> Result<(), String> {
+    use laika_viewer_stage::font::{FILES, Fonts};
+    if Fonts::is_available() {
+        return Ok(());
+    }
+    let r2_prefix = format!("{data_base}stage/fonts/");
+    for prefix in ["fonts/", r2_prefix.as_str()] {
+        let urls: Vec<String> = FILES.iter().map(|f| format!("{prefix}{f}")).collect();
+        if let Ok(mut vecs) = crate::scene::fetch_all(&urls).await
+            && vecs.len() == 4
+        {
+            let [f3, f2, f1, f0] = [
+                vecs.pop().unwrap_or_default(),
+                vecs.pop().unwrap_or_default(),
+                vecs.pop().unwrap_or_default(),
+                vecs.pop().unwrap_or_default(),
+            ];
+            Fonts::install_web_fonts([f0, f1, f2, f3])?;
+            return Ok(());
+        }
+    }
+    Err("Stage NewCM fonts (`fonts/NewCM*.otf`) could not be fetched".to_owned())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn spawn_font_warmup(data_base: String, ctx: egui::Context, in_flight: Rc<Cell<bool>>) {
+    wasm_bindgen_futures::spawn_local(async move {
+        if ensure_web_fonts(&data_base).await.is_err() {
+            in_flight.set(false);
+        }
+        ctx.request_repaint();
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn fetch_presentation(
     slug: &str,
     data_base: &str,
     now_ms: f64,
 ) -> Result<Presentation, String> {
-    use crate::scene::fetch_bytes;
+    use crate::scene::{fetch_all, fetch_bytes};
     use laika_viewer_stage::deck;
+    ensure_web_fonts(data_base).await?;
     let bases = [
         format!("decks/{slug}/"),
         format!("{data_base}stage/{slug}/"),
@@ -84,10 +123,11 @@ async fn fetch_presentation(
     }
     let (base, index_yaml) = found.ok_or_else(|| format!("Stage deck `{slug}` not found"))?;
     let idx = deck::index(&index_yaml)?;
+    let ch_urls: Vec<String> = idx.chapters.iter().map(|c| format!("{base}{c}")).collect();
+    let ch_bytes = fetch_all(&ch_urls).await?;
     let mut chapters = Vec::with_capacity(idx.chapters.len());
     let mut pic_names = Vec::new();
-    for ch in &idx.chapters {
-        let bytes = fetch_bytes(&format!("{base}{ch}")).await?;
+    for (ch, bytes) in idx.chapters.iter().zip(ch_bytes) {
         let src = String::from_utf8(bytes).map_err(|e| format!("{ch}: {e}"))?;
         for pic in deck::pictures(&src) {
             if !pic_names.contains(&pic) {
@@ -96,11 +136,10 @@ async fn fetch_presentation(
         }
         chapters.push((ch.clone(), src));
     }
-    let mut pics = Vec::with_capacity(pic_names.len());
-    for pic in pic_names {
-        if let Ok(bytes) = fetch_bytes(&format!("{base}{pic}")).await {
-            pics.push((pic, bytes));
-        }
-    }
+    let pic_urls: Vec<String> = pic_names.iter().map(|p| format!("{base}{p}")).collect();
+    let pics = match fetch_all(&pic_urls).await {
+        Ok(vec) => pic_names.into_iter().zip(vec).collect(),
+        Err(_) => Vec::new(),
+    };
     Presentation::from_sources(&index_yaml, &chapters, &pics, now_ms)
 }

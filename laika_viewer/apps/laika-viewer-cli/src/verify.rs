@@ -206,7 +206,7 @@ fn materialize_stage(
         .and_then(|s| s.split("[package]").next())
         .ok_or("bad Cargo.toml")?;
     let manifest = format!(
-        "[workspace]\nresolver = \"3\"\nmembers = [\n    \".\",\n{members}\n]\ndefault-members = [\".\"]\n\n[workspace.package]{ws_body}[package]\nname = \"laika_viewer\"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\nrepository.workspace = true\n\n[lints]\nworkspace = true\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\ngetrandom.workspace = true\n{dep_lines}\n\n[profile.dev.package.\"*\"]\nopt-level = 2\n\n[profile.release]\nlto = \"thin\"\ncodegen-units = 1\n"
+        "[workspace]\nresolver = \"3\"\nmembers = [\n    \".\",\n{members}\n]\ndefault-members = [\".\"]\n\n[workspace.package]{ws_body}[package]\nname = \"laika_viewer\"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\nrepository.workspace = true\n\n[lints]\nworkspace = true\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\ngetrandom.workspace = true\n{dep_lines}\n\n[profile.dev.package.\"*\"]\nopt-level = 2\n\n[profile.release]\nopt-level = \"z\"\nlto = \"thin\"\ncodegen-units = 1\n"
     );
     std::fs::write(dir.join("Cargo.toml"), manifest).map_err(|e| e.to_string())?;
     let lib_src = format!(

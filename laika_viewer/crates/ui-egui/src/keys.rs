@@ -210,6 +210,7 @@ mod tests {
     #[test]
     fn canvas_shortcuts_and_type_anywhere_command_handoff_work_cleanly() {
         let ctx = egui::Context::default();
+        crate::fonts::install_fonts(&ctx);
         let mut app = LaikaWorkbench::headless(Document::new());
 
         let mut in_a = egui::RawInput::default();

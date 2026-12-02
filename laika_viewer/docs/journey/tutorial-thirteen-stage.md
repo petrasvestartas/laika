@@ -209,7 +209,7 @@ Define `FontId` constants (`MATH = 0`, `TEXT = 1`, `BOLD = 2`, `MONO = 3`), asse
 
 ### Step 4 · `crates/stage/src/font.rs`
 
-`Fonts::embedded()` embeds the four `NewCM` `8.1.1` `.otf` subsets via `include_bytes!` and parses `NewCMMath-Book.otf`'s `41` `MATHConstants` values, `MathVariants.min_connector_overlap` (`overlap`), `MathGlyphInfo` italic corrections and `TopAccentAttachment`s, and horizontal/vertical glyph `Construction` recipes with `RefCell`-cached glyph `Metrics`.
+On native targets (`#[cfg(not(target_arch = "wasm32"))]`), `Fonts::embedded()` embeds the four `NewCM` `8.1.1` `.otf` subsets (`1.11 MB` total) via `include_bytes!`; on `wasm32`, `Fonts::install_web_fonts` validates and caches lazy-fetched `.otf` byte buffers in `WEB_FONTS` on demand so cold CAD startup downloads zero math font bytes. Once loaded, `from_faces` parses `NewCMMath-Book.otf`'s `41` `MATHConstants` values, `MathVariants.min_connector_overlap` (`overlap`), `MathGlyphInfo` italic corrections and `TopAccentAttachment`s, and horizontal/vertical glyph `Construction` recipes with `RefCell`-cached glyph `Metrics`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/font.rs"

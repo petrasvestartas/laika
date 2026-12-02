@@ -7,13 +7,19 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use ttf_parser::{Face, GlyphId};
 
-/// Embedded New Computer Modern 8.1.1 subsets (`GUST Font License`, `ATTRIBUTION.md`).
+/// Embedded New Computer Modern 8.1.1 subsets on native targets (`GUST Font License`, `ATTRIBUTION.md`).
+#[cfg(not(target_arch = "wasm32"))]
 pub const EMBEDDED_FONTS: [&[u8]; 4] = [
     include_bytes!("../../../assets/stage/NewCMMath-Book.otf"),
     include_bytes!("../../../assets/stage/NewCM10-Book.otf"),
     include_bytes!("../../../assets/stage/NewCM10-Bold.otf"),
     include_bytes!("../../../assets/stage/NewCMMono10-Book.otf"),
 ];
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static WEB_FONTS: RefCell<Option<[&'static [u8]; 4]>> = const { RefCell::new(None) };
+}
 
 /// One parsed OpenType face backed by `'static` font bytes.
 pub struct Font {
@@ -43,9 +49,39 @@ impl Font {
 }
 
 impl Fonts {
-    /// Parse the embedded `NewCM` font family with zero network or filesystem I/O.
+    /// True once `NewCM` faces are in memory (`true` natively; `true` on `wasm32` once cached).
+    pub fn is_available() -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return true;
+        #[cfg(target_arch = "wasm32")]
+        WEB_FONTS.with(|slot| slot.borrow().is_some())
+    }
+
+    /// Validate and cache lazy-fetched `NewCM` `.otf` byte buffers in `FILES` order on `wasm32`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn install_web_fonts(files: [Vec<u8>; 4]) -> Result<Self, String> {
+        if let Some(s) = WEB_FONTS.with(|slot| *slot.borrow()) {
+            return Self::from_slices(&s);
+        }
+        for b in &files {
+            Face::parse(b, 0).map_err(|err| format!("font: {err}"))?;
+        }
+        let slices: [&'static [u8]; 4] = files.map(|b| &*Box::leak(b.into_boxed_slice()));
+        let parsed = Self::from_slices(&slices)?;
+        WEB_FONTS.with(|slot| *slot.borrow_mut() = Some(slices));
+        Ok(parsed)
+    }
+
+    /// Parse the `NewCM` font family (`EMBEDDED_FONTS` natively; cached `WEB_FONTS` on `wasm32`).
     pub fn embedded() -> Result<Self, String> {
-        Self::from_slices(&EMBEDDED_FONTS)
+        #[cfg(not(target_arch = "wasm32"))]
+        return Self::from_slices(&EMBEDDED_FONTS);
+        #[cfg(target_arch = "wasm32")]
+        Self::from_slices(
+            &WEB_FONTS
+                .with(|slot| *slot.borrow())
+                .ok_or_else(|| "Stage NewCM fonts not yet fetched".to_owned())?,
+        )
     }
 
     /// Parse faces from static byte slices in `FILES` order (`MATH` first).

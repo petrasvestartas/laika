@@ -3,17 +3,20 @@
 //! 2D OpenType `MATH` TeX slide column (`Presentation::paint_mode`) and CAD TeX labels.
 
 #[cfg(target_arch = "wasm32")]
-use crate::stage_fetch::{AsyncSlot, spawn_deck_fetch};
+use crate::stage_fetch::{AsyncSlot, spawn_deck_fetch, spawn_font_warmup};
 use crate::stage_fetch::{resolve_deck_slug, set_dom_stage_flag};
-use crate::text_overlay::CadTextPainter;
+use crate::text_overlay::{CadTextPainter, paint_selection_pill};
 use egui::{Align2, Color32, FontId, Key, Sense};
 use laika_viewer_doc::Document;
 use laika_viewer_stage::deck::Theme;
 use laika_viewer_stage::paint::c32;
-use laika_viewer_stage::{Frame, Presentation, Scene3};
-use laika_viewer_ui_egui::{StageIntegration, UiState, ViewportTarget};
+use laika_viewer_stage::{Fonts, Frame, Presentation, Scene3};
+use laika_viewer_ui_egui::{StageIntegration, UiState, ViewportTarget, paint_fallback_cad_text};
 #[cfg(target_arch = "wasm32")]
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 /// Full-window 3D-Left / 2D-Right Stage host + CAD 3D TeX overlay painter.
 pub struct StageHost {
@@ -25,6 +28,8 @@ pub struct StageHost {
     scene3: Scene3,
     stage_vp: Option<ViewportTarget>,
     cad_text: Option<CadTextPainter>,
+    #[cfg(target_arch = "wasm32")]
+    fonts_in_flight: Rc<Cell<bool>>,
     #[cfg(target_arch = "wasm32")]
     loading_slug: Option<String>,
     #[cfg(target_arch = "wasm32")]
@@ -42,6 +47,8 @@ impl StageHost {
             scene3: Scene3::new(),
             stage_vp: None,
             cad_text: CadTextPainter::try_new(),
+            #[cfg(target_arch = "wasm32")]
+            fonts_in_flight: Rc::new(Cell::new(false)),
             #[cfg(target_arch = "wasm32")]
             loading_slug: None,
             #[cfg(target_arch = "wasm32")]
@@ -230,8 +237,27 @@ impl StageIntegration for StageHost {
     }
 
     fn paint_cad_text(&mut self, painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+        if self.cad_text.is_none() && Fonts::is_available() {
+            self.cad_text = CadTextPainter::try_new();
+        }
         if let Some(ct) = &mut self.cad_text {
             ct.paint(painter, rect, doc);
+            return;
+        }
+        paint_selection_pill(painter, rect, doc);
+        let needs_tex = doc.display.view_names || doc.records.iter().any(|r| r.text.is_some());
+        if !needs_tex {
+            return;
+        }
+        paint_fallback_cad_text(painter, rect, doc);
+        #[cfg(target_arch = "wasm32")]
+        if !self.fonts_in_flight.get() {
+            self.fonts_in_flight.set(true);
+            spawn_font_warmup(
+                self.data_base.clone(),
+                painter.ctx().clone(),
+                self.fonts_in_flight.clone(),
+            );
         }
     }
 }
