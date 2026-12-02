@@ -151,8 +151,19 @@ impl FrameUniform {
         cam: &OrbitCamera,
         cp: &CPlane,
         anc: [f64; 3],
+        vp: [u32; 2],
+        opts: &RenderOptions,
+    ) -> Self {
+        Self::from_options_ppp(cam, cp, anc, vp, opts, 1.0)
+    }
+
+    pub fn from_options_ppp(
+        cam: &OrbitCamera,
+        cp: &CPlane,
+        anc: [f64; 3],
         [vw_u, vh_u]: [u32; 2],
         opts: &RenderOptions,
+        ppp: f32,
     ) -> Self {
         let (vw, vh) = (f64::from(vw_u.max(1)), f64::from(vh_u.max(1)));
         let eye = cam.eye_mm();
@@ -175,7 +186,7 @@ impl FrameUniform {
                 cnt += 1;
             }
         }
-        let b = |v: bool| f32::from(u8::from(v));
+        let (b, dpr) = (|v: bool| f32::from(u8::from(v)), ppp.clamp(1.0, 4.0));
         let v3w = |v: [f64; 3], w: f32| [v[0] as f32, v[1] as f32, v[2] as f32, w];
         let rel = |p: [f64; 3]| [p[0] - anc[0], p[1] - anc[1], p[2] - anc[2]];
         Self {
@@ -191,7 +202,7 @@ impl FrameUniform {
             view_flags: [
                 b(opts.lighting),
                 b(opts.backfaces),
-                b(opts.show_edges),
+                if opts.show_edges { dpr } else { -dpr },
                 opts.point_size.clamp(0.25, 16.0),
             ],
             clip_opts: [

@@ -52,6 +52,13 @@ pub(crate) fn upload_or_dummy<T: bytemuck::Pod>(
     }
 }
 
+fn bg_buf(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry {
+        binding,
+        resource: buf.as_entire_binding(),
+    }
+}
+
 pub(crate) fn make_bind_group(
     dev: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -63,18 +70,9 @@ pub(crate) fn make_bind_group(
         label: Some("laika-frame-bg"),
         layout,
         entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: frame.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: instances.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: translations.as_entire_binding(),
-            },
+            bg_buf(0, frame),
+            bg_buf(1, instances),
+            bg_buf(2, translations),
         ],
     })
 }
@@ -180,13 +178,11 @@ pub(crate) fn build_pipeline(
         blend: alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
         write_mask: wgpu::ColorWrites::ALL,
     };
-    create_rp(
-        dev,
-        (lbl, pl, &sh),
+    let (depth, ep) = (
+        (lbl != "ribbon").then_some(depth_write),
         ("vs_main", "fs_main"),
-        vbo,
-        (tgt, Some(depth_write), 1),
-    )
+    );
+    create_rp(dev, (lbl, pl, &sh), ep, vbo, (tgt, depth, 1))
 }
 
 pub(crate) fn build_gizmo_pipelines(
@@ -260,16 +256,16 @@ pub fn begin_cad_pass<'a>(
         Some(c) => (wgpu::LoadOp::Clear(c), wgpu::LoadOp::Clear(0.0)),
         None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
     };
-    let d_ops = wgpu::Operations {
-        load: d_load,
-        store: wgpu::StoreOp::Store,
-    };
+    let store = wgpu::StoreOp::Store;
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("laika-cad-pass"),
         color_attachments: &[color_att(color_view, None, c_load)],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: depth_view,
-            depth_ops: Some(d_ops),
+            depth_ops: Some(wgpu::Operations {
+                load: d_load,
+                store,
+            }),
             stencil_ops: None,
         }),
         ..Default::default()

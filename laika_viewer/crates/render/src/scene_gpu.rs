@@ -3,8 +3,8 @@
 //! `4x MSAA` 3D Gumball overlay compositing.
 
 use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice, RenderOptions};
-use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
+use crate::packet::{GizmoOverlayGpu, tex_bgl_entry};
 pub use crate::pipelines::DEPTH_FORMAT;
 use crate::pipelines::{
     bgl_entry, build_pipeline, empty_buf, make_bind_group, marker_vbo_layout, mesh_vbo_layout,
@@ -26,6 +26,7 @@ pub struct SceneGpu {
     pub(crate) stroke_buf: wgpu::Buffer,
     pub(crate) marker_buf: wgpu::Buffer,
     bind_layout: wgpu::BindGroupLayout,
+    pub(crate) depth_bgl: wgpu::BindGroupLayout,
     pub(crate) bind_group: wgpu::BindGroup,
     grid_pipe: wgpu::RenderPipeline,
     mesh_pipe: wgpu::RenderPipeline,
@@ -56,9 +57,18 @@ impl SceneGpu {
             label: Some("bgl"),
             entries: &entries,
         });
+        let depth_bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rib-depth-bgl"),
+            entries: &[tex_bgl_entry(0, wgpu::TextureSampleType::Depth)],
+        });
         let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("pipe-layout"),
             bind_group_layouts: &[Some(&bind_layout)],
+            immediate_size: 0,
+        });
+        let rib_pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("rib-layout"),
+            bind_group_layouts: &[Some(&bind_layout), Some(&depth_bgl)],
             immediate_size: 0,
         });
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
@@ -84,6 +94,8 @@ impl SceneGpu {
         let bp = |l, w, b: &[wgpu::VertexBufferLayout<'_>], dw, ab| {
             build_pipeline(dev, &pl, l, w, b, fmt, dw, ab)
         };
+        let ribbon_pipe =
+            build_pipeline(dev, &rib_pl, "ribbon", RIBBON_WGSL, &sv, fmt, false, true);
         Self {
             target_format: fmt,
             frame_buf,
@@ -94,12 +106,13 @@ impl SceneGpu {
             stroke_buf: empty_buf(dev, "stroke-vbo", vbo, 48),
             marker_buf: empty_buf(dev, "marker-vbo", vbo, 32),
             bind_layout,
+            depth_bgl,
             bind_group,
             grid_pipe: bp("grid", GRID_WGSL, &[], false, true),
             mesh_pipe: bp("mesh", MESH_WGSL, &mv, true, false),
             translucent_pipe: bp("trans", MESH_WGSL, &mv, false, true),
             xray_pipe: bp("xray", MESH_WGSL, &mv, false, true),
-            ribbon_pipe: bp("ribbon", RIBBON_WGSL, &sv, false, true),
+            ribbon_pipe,
             point_pipe: bp("point", POINT_WGSL, &pv, true, false),
             gizmo,
             caps: [1, 1],
@@ -200,37 +213,25 @@ impl SceneGpu {
         sec: Option<[f64; 4]>,
         gizmo: Option<&GizmoDrawState>,
     ) {
-        self.prepare_frame_opts(
-            rd,
-            cam,
-            cp,
-            [vw, vh],
-            &RenderOptions::from_legacy(style, opacity, sec, true, false),
-            gizmo,
-        );
+        let opts = RenderOptions::from_legacy(style, opacity, sec, true, false);
+        self.prepare_frame_opts(rd, cam, cp, [vw, vh], &opts, gizmo);
     }
 
     pub fn prepare_frame_opts(
         &mut self,
         rd: &RenderDevice,
         cam: &OrbitCamera,
-        cplane: &CPlane,
-        [vw, vh]: [u32; 2],
+        cp: &CPlane,
+        sz: [u32; 2],
         opts: &RenderOptions,
-        gizmo_state: Option<&GizmoDrawState>,
+        gs: Option<&GizmoDrawState>,
     ) {
         self.rebase.update(cam.target_mm());
-        let ubo = FrameUniform::from_options(cam, cplane, self.rebase.anchor_mm, [vw, vh], opts);
+        let (anc, ppp) = (self.rebase.anchor_mm, self.pixels_per_point);
+        let ubo = FrameUniform::from_options_ppp(cam, cp, anc, sz, opts, ppp);
         rd.queue
             .write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&ubo));
-        self.gizmo.prepare(
-            rd,
-            gizmo_state,
-            cam,
-            self.rebase.anchor_mm,
-            [vw, vh],
-            self.pixels_per_point,
-        );
+        self.gizmo.prepare(rd, gs, cam, anc, sz, ppp);
     }
 
     pub fn draw_base_pass<'a>(

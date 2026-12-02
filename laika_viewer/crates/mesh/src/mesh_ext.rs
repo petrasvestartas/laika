@@ -35,8 +35,15 @@ pub(crate) fn push_mesh(
         )));
     }
 
-    let closed = mesh.is_closed();
+    let raw_edges = collect_polygon_edges(mesh, false);
+    let closed = mesh.is_closed()
+        || (!raw_edges.is_empty() && raw_edges.values().all(|(_, _, ns)| ns.len() == 2));
     let flip = closed && mesh.volume() < 0.0;
+    let edge_normals = if flip {
+        collect_polygon_edges(mesh, true)
+    } else {
+        raw_edges
+    };
     out.is_closed_solid |= closed;
     let fallback_rgba = resolve_surface_color(mesh.objectcolor(), layer_rgba);
     let use_authored_colors = mesh.color_mode != laika_rs::mesh::ColorMode::OBJECTCOLOR
@@ -46,8 +53,18 @@ pub(crate) fn push_mesh(
         .vertices
         .iter()
         .any(|v| v.normal[0].abs() + v.normal[1].abs() + v.normal[2].abs() > 1.0e-5);
-    let smooth_open_shell =
-        !closed && mesh.face.len() > 16 && mesh.color_mode != laika_rs::mesh::ColorMode::FACECOLORS;
+    let (shared_smooth, shared_total) =
+        edge_normals.values().fold((0, 0), |(sm, tot), (_, _, ns)| {
+            let s = usize::from(ns.len() >= 2);
+            (
+                sm + usize::from(s == 1 && dot3(ns[0], ns[1]) >= CREASE_COS),
+                tot + s,
+            )
+        });
+    let smooth_open_shell = !closed
+        && mesh.face.len() > 16
+        && shared_smooth * 2 > shared_total
+        && mesh.color_mode != laika_rs::mesh::ColorMode::FACECOLORS;
 
     if has_smooth || smooth_open_shell {
         let mut accum = vec![[0.0_f32; 3]; if has_smooth { 0 } else { rm.vertices.len() }];
@@ -123,8 +140,6 @@ pub(crate) fn push_mesh(
         }
     }
 
-    let edge_normals = collect_polygon_edges(mesh, flip);
-    let boundary_only = !closed && (has_smooth || mesh.face.len() > 16);
     let packed_edge = pack_rgba8(edge_rgba);
     let mut edges: Vec<_> = edge_normals.into_iter().collect();
     edges.sort_unstable_by_key(|(k, _)| *k);
@@ -132,20 +147,18 @@ pub(crate) fn push_mesh(
         let (is_sharp, facing_oct) = match normals.as_slice() {
             [] => (false, NO_FACING),
             [_boundary] => (true, NO_FACING),
-            [n0, n1, ..] if boundary_only => (false, pack_facing_oct16(*n0, *n1)),
             [n0, n1, ..] if closed => (dot3(*n0, *n1) < CREASE_COS, pack_facing_oct16(*n0, *n1)),
-            [n0, n1, ..] => (dot3(*n0, *n1) < 0.5, NO_FACING),
+            [n0, n1, ..] => (dot3(*n0, *n1) < CREASE_COS, NO_FACING),
         };
         if is_sharp && out.strokes.len() < limits.max_segments {
             if out.snap_endpoints.len() < 256 {
-                out.snap_endpoints
-                    .push([f64::from(pa[0]), f64::from(pa[1]), f64::from(pa[2])]);
-                out.snap_endpoints
-                    .push([f64::from(pb[0]), f64::from(pb[1]), f64::from(pb[2])]);
+                for p in [pa, pb] {
+                    out.snap_endpoints.push(p.map(f64::from));
+                }
             }
             out.strokes.push(StrokeSegment {
                 p0: pa,
-                width_px: 1.4,
+                width_px: 1.5,
                 p1: pb,
                 object_row,
                 color_rgba: packed_edge,
@@ -252,8 +265,7 @@ pub(crate) fn triangle_normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3]
 }
 
 fn record_edge(map: &mut EdgeMap, a: [f32; 3], b: [f32; 3], normal: [f32; 3]) {
-    let qa = a.map(|v| (f64::from(v) * 100.0).round() as i64);
-    let qb = b.map(|v| (f64::from(v) * 100.0).round() as i64);
+    let [qa, qb] = [a, b].map(|p| p.map(|v| (f64::from(v) * 100.0).round() as i64));
     if qa != qb {
         let (key, pa, pb) = if qa <= qb {
             ((qa, qb), a, b)

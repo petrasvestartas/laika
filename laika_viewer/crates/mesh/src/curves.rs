@@ -37,6 +37,14 @@ pub(crate) fn push_point(
     Ok(())
 }
 
+pub(crate) fn curve_pen_px(w: f64) -> f32 {
+    if w.is_finite() && w > 1.0 + 1.0e-6 {
+        (w as f32).clamp(1.5, 8.0)
+    } else {
+        1.5
+    }
+}
+
 pub(crate) fn push_line(
     out: &mut DisplayBatch,
     l: &Line,
@@ -44,11 +52,10 @@ pub(crate) fn push_line(
     c: [f32; 4],
     id: u32,
 ) -> Result<()> {
-    let (a, b) = (l.start(), l.end());
+    let (a, b, w) = (l.start(), l.end(), curve_pen_px(l.width));
     if !a[0].is_finite() || !a[1].is_finite() || !a[2].is_finite() || !b[0].is_finite() {
         return Err(Error::non_finite("Line endpoints"));
     }
-    let w = (l.width as f32).clamp(1.4, 10.0);
     let lim = ExtractLimits::default();
     push_polyline_segments(out, &[a, b], r, c, w, NO_FACING, l.arrowhead, id, lim)
 }
@@ -60,7 +67,7 @@ pub(crate) fn push_polyline(
     rgba: [f32; 4],
     lim: ExtractLimits,
 ) -> Result<()> {
-    let (pts, w) = (poly.get_points(), (poly.width as f32).clamp(1.4, 10.0));
+    let (pts, w) = (poly.get_points(), curve_pen_px(poly.width));
     push_polyline_segments(out, &pts, row, rgba, w, NO_FACING, poly.arrowhead, 0, lim)
 }
 
@@ -131,7 +138,7 @@ pub(crate) fn push_nurbs_curve(
         .into_iter()
         .map(|p| Point::new(p[0], p[1], p[2]))
         .collect();
-    let w = (curve.width as f32).clamp(1.7, 10.0);
+    let w = curve_pen_px(curve.width);
     push_polyline_segments(out, &pts, row, rgba, w, NO_FACING, curve.arrowhead, 0, lim)
 }
 
@@ -207,18 +214,11 @@ pub(crate) fn push_point_cloud(
 
 pub(crate) fn resolve_stroke_color(
     authored: &Color,
-    layer_rgba: [f32; 4],
+    _layer_rgba: [f32; 4],
     edge_rgba: [f32; 4],
 ) -> [f32; 4] {
-    if authored.a <= 0.0 {
+    if authored.a <= 0.0 || authored.name == "black" {
         edge_rgba
-    } else if authored.name == "black" {
-        if (layer_rgba[0] - 0.84).abs() < 0.12 && (layer_rgba[2] - 0.60).abs() < 0.25 {
-            edge_rgba
-        } else {
-            let [r, g, b, _] = layer_rgba;
-            [r * 0.78, g * 0.78, b * 0.78, 1.0]
-        }
     } else {
         [authored.r, authored.g, authored.b, 1.0]
     }

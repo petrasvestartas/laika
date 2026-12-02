@@ -154,7 +154,8 @@ fn vs_main(d: DotIn) -> VsOut {
         let qx = select(-1.0, 1.0, d.corner == 1u || d.corner == 2u || d.corner == 4u);
         let qy = select(-1.0, 1.0, d.corner == 2u || d.corner == 4u || d.corner == 5u);
         let quad = vec2<f32>(qx, qy);
-        let rad = clamp(d.radius_px * max(frame.view_flags.w, 0.25), 2.5, 32.0);
+        let dpr = clamp(abs(frame.view_flags.z), 1.0, 4.0);
+        let rad = clamp(d.radius_px * max(frame.view_flags.w, 0.25), 2.5, 32.0) * dpr;
         out.clip_pos = vec4<f32>(ndc.xy + quad * rad / (0.5 * vp), min(ndc.z + 3.0e-5, 1.0), 1.0);
         out.uv = quad;
         out.center = vec2<i32>(0);

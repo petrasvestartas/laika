@@ -142,10 +142,7 @@ mod wasm_shot {
             [w, h],
             opts.edl_strength,
         );
-        {
-            let mut p = begin_cad_pass(&mut enc, &cv, &dv, None);
-            gpu.draw_overlay_pass(&mut p, opts.style);
-        }
+        gpu.encode_overlay_pass(&rd.device, &mut enc, &cv, &dv);
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &color,

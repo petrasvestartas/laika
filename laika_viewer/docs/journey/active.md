@@ -10,8 +10,8 @@ Build **Laika Viewer** across **13 strictly additive, individually compiled tuto
 | --- | --- | --- | --- | --- | --- |
 | `01` | `L0` | `crates/model` | `7` | [Workspace, SI units, IDs & tokens](tutorial-one-model.md) | `Result<T>`, SI `Metres` ↔ `mm`, `CommandId`, `ThemeTokens` |
 | `02` | `L1` | `crates/geometry` | `9` | [Reverse-Z camera, CPlane, OSnap & Gumball](tutorial-two-geometry.md) | Cursor-pinned zoom, `CPlane`, `7`-tier drag `OSnap`, 13-handle `Gizmo` |
-| `03` | `L1` | `crates/mesh` | `10` | [Octahedral normals, shells & Potree spacing](tutorial-three-mesh.md) | `oct32`/`oct16×2`, boundary-only NURBS/vaults, Potree world spacing |
-| `04` | `L1` | `crates/render` | `17` | [Flat-color default, Potree EDL & Arctic GTAO](tutorial-four-render.md) | Flat unlit default, Potree splat + `fs_edl`, half-res GTAO, `12 px` arrows |
+| `03` | `L1` | `crates/mesh` | `10` | [Octahedral normals, shells & Potree spacing](tutorial-three-mesh.md) | `oct32`/`oct16×2`, `1.5 px` pen, unwelded timber creases & Potree spacing |
+| `04` | `L1` | `crates/render` | `17` | [Flat-color default, crisp seams, Potree EDL & GTAO](tutorial-four-render.md) | Flat unlit default, `plane_z` + `band_area` seams, Potree `fs_edl`, GTAO |
 | `05` | `L1` | `crates/render` | `8` | [Cropped GPU picking & Wood diagrams](tutorial-five-picking.md) | `19×19` `Rg32Uint` + `AsyncPicker`, `tutorial-05-pick.png`, `16` visuals |
 | `06` | `L3` | `crates/doc` | `11` | [Document, Layer tree & Undo ring](tutorial-six-document.md) | Flat `DisplaySettings`, `FLAG_POINT_CLOUD`, `tutorial-06-section.png` |
 | `07` | `L4` | `crates/io` | `9` | [Hostile-input gates, Potree 2.0 & `.laika`](tutorial-seven-formats.md) | `128 MiB` firewall, Potree `hierarchy.bin`/`octree.bin`, `.ply`/`.xyz` |

@@ -119,7 +119,8 @@ fn vs_stroke(s: SegPickIn) -> PickOut {
     let d = s1 - s0;
     let dir = select(vec2<f32>(1.0, 0.0), d / max(length(d), 1.0e-3), length(d) > 1.0e-3);
     let nrm = vec2<f32>(-dir.y, dir.x);
-    let pick_half_w = max(s.width_px, 4.0);
+    let dpr = clamp(abs(frame.view_flags.z), 1.0, 4.0);
+    let pick_half_w = max(s.width_px, 4.0) * dpr;
     let along = select(0.0, 1.0, s.corner == 1u || s.corner == 2u || s.corner == 4u);
     let side = select(-1.0, 1.0, s.corner == 2u || s.corner == 4u || s.corner == 5u);
     let clip = mix(c0, c1, along);
@@ -200,7 +201,8 @@ fn vs_point(d: DotPickIn) -> PickOut {
         let qx = select(-1.0, 1.0, d.corner == 1u || d.corner == 2u || d.corner == 4u);
         let qy = select(-1.0, 1.0, d.corner == 2u || d.corner == 4u || d.corner == 5u);
         let quad = vec2<f32>(qx, qy);
-        let rad = max(d.radius_px * max(frame.view_flags.w, 0.25), 4.5);
+        let dpr = clamp(abs(frame.view_flags.z), 1.0, 4.0);
+        let rad = max(d.radius_px * max(frame.view_flags.w, 0.25), 4.5) * dpr;
         let z_biased = select(min(c.z * 1.0008, c.w), min(c.z + 6.0e-5, 1.0), abs(c.w - 1.0) < 1.0e-4);
         out.clip_pos = vec4<f32>(c.xy + (quad * rad / (0.5 * vp)) * c.w, z_biased, c.w);
         out.uv = quad;

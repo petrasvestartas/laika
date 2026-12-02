@@ -31,14 +31,14 @@ No root `Cargo.toml` or `src/lib.rs` changes are needed—Step 7 expands `crates
 
 ## Core code walkthrough
 
-### `Rg32Uint` face, curve, CAD point & Potree splat pick shader (`crates/render/src/shaders/pick.wgsl:73:137`, `crates/render/src/shaders/pick.wgsl:149:228`)
+### `Rg32Uint` face, curve, CAD point & Potree splat pick shader (`crates/render/src/shaders/pick.wgsl:73:138`, `crates/render/src/shaders/pick.wgsl:150:230`)
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:73:137"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:73:138"
 ```
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:149:228"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:150:230"
 ```
 
 Every primitive class in `pick.wgsl` shares the same `Rg32Uint` `(slot, sub_id)` attachment and `Depth32Float` Reverse-Z buffer while tailoring its screen footprint and `sub_id` payload:
@@ -46,10 +46,10 @@ Every primitive class in `pick.wgsl` shares the same `Rg32Uint` `(slot, sub_id)`
 - **Solids (`vs_mesh`) & Thin Curves (`vs_stroke`):** `vs_mesh` outputs `(inst.entity_slot, v.vert_id / 3u)` for triangle/face sub-selection, whereas `vs_stroke` inflates thin curves to at least `4 px` half-width (`max(s.width_px, 4.0)`), biases `clip.z` forward in Reverse-Z so topological BRep edges win ties against parent faces, and sets `EDGE_SUB_TAG` (`s.sub_id | 0x80000000u`) so `decode_pick_window` can filter `PickFilter::{Any, Faces, Edges}` from a single pass.
 - **Potree `PointCloud` Splats vs Standalone CAD `Point`s (`vs_point` + `fs_pick`):** When `d.radius_px < 0.0` (`PointCloud` splat), `vs_point` computes the **exact same** pixel-snapped Potree world-spaced disc radius `rad = clamp(world_r * proj_y * (0.5 * vp.y) / max(c.w, 1.0e-5), r_min, 8.0)`, integer pixel bounds `[px_i - ir, px_i + ir + 1]`, `corner_rr = 2.0 * f32(ir * ir) - 0.001`, and **exact unbiased `ndc.z`** as `point.wgsl`—ensuring pixel-for-pixel occlusion parity between what you see and what you click, while returning `(entity_slot, d.sub_id)` where `d.sub_id` is the cloud's **`original_point_id`** even under Potree octree LOD decimation! Conversely, standalone CAD `Point`s (`d.radius_px >= 0.0`) expand to at least a **`4.5 px` circular pick tolerance** (`rad = max(d.radius_px * max(frame.view_flags.w, 0.25), 4.5)`, `length(in.uv) <= 1.0` in `fs_pick`). Finally, `is_clipped` discards any pixel sliced away by active `clip_planes` (`<= 6`).
 
-### Headless Arctic floor-shadow & cropped `Rg32Uint` pick verification (`crates/render/src/snapshot.rs:216:270`)
+### Headless Arctic floor-shadow & cropped `Rg32Uint` pick verification (`crates/render/src/snapshot.rs:214:268`)
 
 ```rust
---8<-- "laika_viewer/crates/render/src/snapshot.rs:216:270"
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:214:268"
 ```
 
 `offscreen_render_arctic_shadows_and_cropped_rg32uint_pick_verify_png` places a `220×220×220 mm` `BRep` box at `world_translations_mm = [[0.0, 0.0, 110.0]]` so its world Z-span `[0, +220] mm` rests flush on the `Z = 0` `CPlane` floor, renders `DisplayStyle::Arctic` into `target/tutorial-05-pick.png`, verifies quantitatively that `SsaoPass`'s 3D floor contact shadow darkens `(320, 280)` beneath the box relative to the unoccluded `(12, 12)` Arctic background, and asserts `pick_id_at` resolves `Some(EntityId(7))` at `(320, 180)` and `None` at `(8, 8)`.

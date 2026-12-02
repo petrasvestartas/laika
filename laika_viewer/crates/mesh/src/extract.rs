@@ -116,7 +116,7 @@ pub fn extract_geometry(
                         pts.as_slice(),
                         object_row,
                         feat_color,
-                        2.2,
+                        1.5,
                         feature_outline_facing(poly),
                         Arrowhead::NONE,
                         fi as u32,

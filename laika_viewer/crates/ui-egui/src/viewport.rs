@@ -222,10 +222,12 @@ impl ViewportTarget {
             [pw, ph],
             opts.edl_strength,
         );
-        {
-            let mut pass = begin_cad_pass(&mut enc, &self.color_view, &self.depth_view, None);
-            self.scene_gpu.draw_overlay_pass(&mut pass, opts.style);
-        }
+        self.scene_gpu.encode_overlay_pass(
+            &self.rd.device,
+            &mut enc,
+            &self.color_view,
+            &self.depth_view,
+        );
         self.scene_gpu.draw_gizmo_pass(&mut enc, &self.color_view);
         self.picker
             .encode_if_pending(&self.rd, &mut enc, &self.scene_gpu, [pw, ph]);

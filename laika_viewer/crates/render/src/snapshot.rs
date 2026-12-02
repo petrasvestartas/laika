@@ -138,10 +138,7 @@ pub fn render_scene_with_options(
         [w, h],
         opts.edl_strength,
     );
-    {
-        let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, None);
-        gpu.draw_overlay_pass(&mut pass, opts.style);
-    }
+    gpu.encode_overlay_pass(&rd.device, &mut enc, &color_v, &depth_v);
     gpu.draw_gizmo_pass(&mut enc, &color_v);
     enc.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {

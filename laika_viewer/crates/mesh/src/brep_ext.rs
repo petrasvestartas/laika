@@ -128,8 +128,8 @@ pub(crate) fn push_brep(
         face_samples.push(samples_fi);
     }
 
-    let (packed_edge, edge_w) = (pack_rgba8(edge_rgba), (brep.width as f32).clamp(1.35, 6.0));
-    let is_closed_solid = brep.is_solid();
+    let edge_w = crate::curves::curve_pen_px(brep.width).min(6.0);
+    let (packed_edge, is_closed_solid) = (pack_rgba8(edge_rgba), brep.is_solid());
     out.is_closed_solid |= is_closed_solid;
 
     for (ei, edge) in brep.m_edges.iter().enumerate() {

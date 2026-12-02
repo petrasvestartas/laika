@@ -34,25 +34,15 @@ impl GizmoOverlayGpu {
             label: Some("gizmo-ubo-bgl"),
             entries: &[bgl_entry(0, wgpu::BufferBindingType::Uniform)],
         });
-        let tex_ty = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        };
+        let flt = wgpu::TextureSampleType::Float { filterable: true };
         let smp_ty = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
-        let frag = wgpu::ShaderStages::FRAGMENT;
         let tex_bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gizmo-tex-bgl"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: frag,
-                    ty: tex_ty,
-                    count: None,
-                },
+                crate::packet::tex_bgl_entry(0, flt),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: frag,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: smp_ty,
                     count: None,
                 },
@@ -237,17 +227,30 @@ impl crate::scene_gpu::SceneGpu {
         }
     }
 
-    pub fn draw_overlay_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        _style: crate::device::DisplayStyle,
+    pub fn encode_overlay_pass(
+        &self,
+        dev: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        color_view: &wgpu::TextureView,
+        depth_view: &wgpu::TextureView,
     ) {
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        if self.counts[2] > 0 {
-            pass.set_pipeline(&self.ribbon_pipe);
-            pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
-            pass.draw(0..9, 0..self.counts[2]);
+        if self.counts[2] == 0 {
+            return;
         }
+        let dbg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rib-depth-bg"),
+            layout: &self.depth_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth_view),
+            }],
+        });
+        let mut pass = crate::packet::begin_color_pass(enc, "ribbon-overlay", color_view, false);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(1, &dbg, &[]);
+        pass.set_pipeline(&self.ribbon_pipe);
+        pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
+        pass.draw(0..9, 0..self.counts[2]);
     }
 
     pub fn draw_gizmo_pass(&self, enc: &mut wgpu::CommandEncoder, color_view: &wgpu::TextureView) {

@@ -77,7 +77,8 @@ pub(crate) fn push_nurbs_surface(
             _ => (0..=nu).map(|i| i * (nv + 1) + nv).collect(),
         }
     };
-    let (packed_edge, border_w) = (pack_rgba8(edge_rgba), (srf.width as f32).clamp(1.4, 6.0));
+    let border_w = crate::curves::curve_pen_px(srf.width).min(6.0);
+    let packed_edge = pack_rgba8(edge_rgba);
     for border in 0..4_usize {
         if srf.is_closed(border / 2) {
             continue;
