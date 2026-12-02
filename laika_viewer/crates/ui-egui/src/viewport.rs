@@ -1,6 +1,6 @@
 //! Offscreen Reverse-Z `Rgba8Unorm` + `Depth32Float` 3D CAD viewport bound to an
 //! `egui::TextureId`, with dirty-frame render caching, `O(records)` transform updates,
-//! half-res Arctic GTAO + floor shadows, `4x MSAA` 3D Gumball, and async `Rg32Uint` picking.
+//! half-res Arctic GTAO + floor shadows, `4x MSAA` 3D Gumball, and cropped `19x19` picking.
 
 use crate::box_select::BoxSelectState;
 use crate::controls::effective_pick_filter;
@@ -33,7 +33,7 @@ pub struct ViewportTarget {
     pub(crate) depth_view: wgpu::TextureView,
     pub(crate) texture_id: egui::TextureId,
     pub(crate) size_px: [u32; 2],
-    pub(crate) cached_packet: ScenePacket,
+    pub cached_packet: ScenePacket,
     pub(crate) cached_revision: u64,
     pub(crate) cached_geom_revision: u64,
     pub(crate) last_render_sig: u64,
@@ -54,7 +54,11 @@ impl ViewportTarget {
         let fmt = wgpu::TextureFormat::Rgba8Unorm;
         let scene_gpu = SceneGpu::new(&rd, fmt);
         let section = SectionPass::new(&rd, fmt, scene_gpu.bind_group_layout());
-        let picker = AsyncPicker::new(&rd, scene_gpu.bind_group_layout());
+        let picker = AsyncPicker::new(
+            &rd,
+            scene_gpu.bind_group_layout(),
+            scene_gpu.nurbs_bind_group_layout(),
+        );
         let ssao = SsaoPass::new(&rd, fmt);
         let (color_tex, color_view, depth_tex, depth_view) = alloc_targets(&rd.device, 64, 64);
         let lin = wgpu::FilterMode::Linear;
@@ -101,6 +105,7 @@ impl ViewportTarget {
         let ppp = ui.ctx().pixels_per_point().clamp(1.0, 5.0);
         let pw = ((avail.x.max(32.0)) * ppp).round().clamp(32.0, 8_192.0) as u32;
         let ph = ((avail.y.max(32.0)) * ppp).round().clamp(32.0, 8_192.0) as u32;
+        doc.display.viewport_aspect = f64::from(pw) / f64::from(ph.max(1));
         self.ensure_size(rs, [pw, ph]);
 
         let (rect, resp) = ui.allocate_exact_size(avail, Sense::click_and_drag());
@@ -197,8 +202,9 @@ impl ViewportTarget {
             (self.ssao.ground, self.ssao.ppp) = (use_ao && opts.ground_shadow, ppp);
             if !use_ao {
                 self.ssao.ambient = [0.0; 3];
-            } else if self.ssao.ambient[0] <= 0.0 && !self.cached_packet.vertices.is_empty() {
-                self.ssao.ambient = self.cached_packet.ambient();
+            } else if self.ssao.ambient[0] <= 0.0 && !self.cached_packet.instances.is_empty() {
+                (self.ssao.ambient, self.ssao.footprint) =
+                    self.cached_packet.ambient_and_footprint();
             }
             let anc = self.scene_gpu.rebase.anchor_mm;
             self.ssao.encode(
@@ -211,6 +217,8 @@ impl ViewportTarget {
                 anc,
                 [pw, ph],
             );
+        } else {
+            self.ssao.release_if_idle(&self.rd.device);
         }
         self.section.encode_points_edl(
             &self.rd,

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-doc` (`L3`) to pair `laika_rs::Session` geometry with `EntityRecord` tables, hierarchical `Layer` lamps and locks, `ControlNet` cage editing, five-mode `ClipMode` half-spaces, a 64-step `undo_stack`, and two-tier `ScenePacket` synchronization.
+Build `laika-viewer-doc` (`L3`, `13` files) to pair `laika_rs::Session` geometry with `O(1)` `id_index` / `guid_index` lookup tables, a `64 MiB` `Rc`-pinned `BatchCache`, hierarchical `Layer` lamps and locks, `ControlNet` cage editing, five-mode `ClipMode` half-spaces, an incremental `laika_rs::History` `Transaction`-backed `UndoStack`, and `RowSpan` `ScenePacket` synchronization.
 
 ![Horizontal Z = 595 mm section plane slicing the multi-layer showcase pavilion and tinting interior cut faces](../screenshots/tutorials/t06.png)
 
@@ -10,31 +10,28 @@ Build `laika-viewer-doc` (`L3`) to pair `laika_rs::Session` geometry with `Entit
 
 `Document` owns the pure-CPU CAD state above `laika_rs::Session` with zero windowing or UI dependencies:
 
-- `document.rs` registers every `Session` object under a 1-based `EntityId` in `records` alongside `layers`, `selection`, `camera`, `cplane`, `snap`, `gizmo`, `display`, `theme`, `revision`, and `geom_revision`.
-- `layer.rs` manages nested `Layer` trees (`32`-hop parent guard, `4,096`-layer walk) where hiding an ancestor masks descendants without overwriting child `visible` flags.
-- `selection.rs` tracks `SelectionMode::{Object, Edge, Face, Controls}`, extracts world-space `ControlNet` cages (`≤ 4,096` vertices), and inverts `world_xforms` in `move_control_point` to edit local CVs.
-- `display.rs` stores `DisplaySettings`, `SNAP_*` `OSnap` bitmasks (`SNAP_ALL = 0x3F`), and `GizmoSettings`, defaulting to flat unlit `DisplayStyle::ShadedEdges`.
-- `undo.rs` maintains a `64`-entry `undo_stack` of `Session::pb_dumps()` snapshots, maps `TreeNode` groups into layers in `load_session`, and updates transforms in `O(records)` via `refresh_packet_instances`.
-- `sync.rs` tessellates local geometry in `build_scene_packet`, resolves four-tier face colors, collects `≤ 1,024` `SnapCandidate`s, and appends translucent triangles after `opaque_index_count`.
-- `ext.rs` provides `run_atomic` rollback, lock checks, `world_nurbs_curve` promotion, GUID-refreshed `add_geometry`, and `Session::graft` imports in `append_session`.
-- `bounds.rs` computes fast local AABBs, resolves `World`/`Object`/`CPlane` Gumball frames in `active_gizmo_with_packet`, and updates drags in `transform_entities` via `bump_instance_revision`.
-- `clip_doc.rs` builds named `"Clipping Plane"` `laika_rs::Plane` entities across five `ClipMode` variants and syncs up to `6` world half-spaces (`n · p + d ≥ 0`) into `DisplaySettings`.
+- **`document.rs`, `cache.rs`:** Registers every `Session` object under a 1-based `EntityId` with `O(1)` `id_index` and `guid_index` maps, `HashSet`-accelerated `delete_entities`, and a `64 MiB` (`≤ 4,096`-entry) `Rc`-pinned `BatchCache` (`_pin: Geometry` preventing `Rc::as_ptr` ABA aliasing).
+- **`undo.rs`, `ext.rs`:** Replaces full-scene `pb_dumps()` copies with an incremental `64`-step / `256 MiB` `UndoStack` backed by `laika_rs::History` `Transaction`s (`UndoPayload::{Open, Tx, Wholesale}` + `Rc<[GraphEdge]>` reconciliation), giving `0` serialization spikes, `O(1)` transform-only `Ctrl+Z` (`bump_instance_revision()`), and `cancel_last_undo()` rollback inside `run_atomic`.
+- **`session_load.rs`, `sync.rs`, `bounds.rs`:** Maps `TreeNode` hierarchies into `Layer`s in `load_session`, updates transforms in `O(records)` via `refresh_packet_instances`, records per-entity `RowSpan` slices and GPU `NurbsGpuTable` spans in `build_scene_packet`, and computes zero-tessellation `selection_or_scene_bounds` and `active_gizmo_with_packet`.
+- **`layer.rs`, `selection.rs`, `display.rs`, `clip_doc.rs`:** Masks descendant visibility non-destructively across `32`-hop layer trees, edits local CVs via `world_xforms` inverses in `move_control_point`, and syncs up to `6` five-mode `ClipMode` half-spaces into `DisplaySettings`.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **11 files** in `crates/doc/`:
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **13 files** in `crates/doc/`:
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`
-3. `crates/doc/src/layer.rs`
-4. `crates/doc/src/selection.rs`
-5. `crates/doc/src/display.rs`
-6. `crates/doc/src/document.rs`
-7. `crates/doc/src/undo.rs`
-8. `crates/doc/src/sync.rs`
-9. `crates/doc/src/ext.rs`
-10. `crates/doc/src/bounds.rs`
-11. `crates/doc/src/clip_doc.rs`
+3. `crates/doc/src/cache.rs`
+4. `crates/doc/src/layer.rs`
+5. `crates/doc/src/selection.rs`
+6. `crates/doc/src/display.rs`
+7. `crates/doc/src/document.rs`
+8. `crates/doc/src/session_load.rs`
+9. `crates/doc/src/undo.rs`
+10. `crates/doc/src/sync.rs`
+11. `crates/doc/src/ext.rs`
+12. `crates/doc/src/bounds.rs`
+13. `crates/doc/src/clip_doc.rs`
 
 ### Append-only checkpoint slice (`Stage 06`)
 
@@ -58,19 +55,54 @@ pub use laika_viewer_doc as doc;
 
 ## Core code walkthrough
 
-### Two-tier revisions, `split_world_xform`, and Arvo `O(1)` drag sync (`crates/doc/src/undo.rs:197:243`)
+### `64 MiB` `Rc`-pinned `BatchCache`, `O(1)` indices & zero-tessellation bounds (`crates/doc/src/cache.rs:15:96`, `123:158`, `crates/doc/src/session_load.rs:108:157`, `crates/doc/src/bounds.rs:72:154`)
 
 ![split_world_xform 3×3 f32 + f64 decomposition and Arvo O(1) affine AABB drag sync](../screenshots/tutorials/explain-06-document.png)
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/undo.rs:197:243"
+--8<-- "laika_viewer/crates/doc/src/cache.rs:15:96"
 ```
 
-- `transform_entities` (`bounds.rs:185:208`) left-multiplies `delta` onto unlocked non-clipping transforms and calls `bump_instance_revision()`, advancing `revision` while leaving `geom_revision` unchanged.
-- `split_world_xform(&xf)` splits each 4×4 column-major `f64` matrix into a 3×3 `f32` linear block (`InstanceRow.model`, zeroing slots `12..=14`) and an `[f64; 3]` translation (`world_translations_mm`) for camera-relative GPU rebasing.
-- `pkt.row_world_bounds(row)` transforms cached `local_bounds` (`[x0, y0, z0]`, `[x1, y1, z1]`) in `O(1)` via Arvo's interval sum `lo[k] = min(m_kx·x0, m_kx·x1) + min(m_ky·y0, m_ky·y1) + min(m_kz·z0, m_kz·z1) + t[k]`, updating `solid_min_z_mm` without re-tessellating any `BRep` or `NurbsSurface`.
+```rust
+--8<-- "laika_viewer/crates/doc/src/cache.rs:123:158"
+```
 
-### `ControlNet` cage editing and 3-frame Gumball alignment (`crates/doc/src/selection.rs:162:279`)
+- **ABA-safe `Rc` caching (`BatchCache`):** Keys cached `DisplayBatch`es (`≤ 8 MiB` each, `64 MiB` / `65,536`-entry cap with incremental single-entry eviction) by `(tag, Rc::as_ptr(r) as usize, layer_rgba, edge_rgba, interactions)` while retaining `_pin: Geometry` inside `CacheVal` so freed heap addresses can never be reused behind a live key; `id_index` and `guid_index` resolve `row_of` and `record_by_guid` in `O(1)`.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/session_load.rs:108:157"
+```
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/bounds.rs:72:154"
+```
+
+- **Zero-tessellation drags & framing:** `transform_entities` (`bounds.rs:192:220`) calls `bump_instance_revision()`, allowing `refresh_packet_instances` to update `pkt.instances`, `world_translations_mm`, and Arvo `solid_min_z_mm` in `O(records)`, while `selection_or_scene_bounds` and `active_gizmo_with_packet` frame cameras and Gumballs with `0` `BRep`/NURBS tessellations.
+
+### Incremental `Transaction`-backed `UndoStack` & `run_atomic` (`crates/doc/src/undo.rs:19:47`, `50:86`, `152:258`, `crates/doc/src/ext.rs:10:23`)
+
+![5-mode ClipMode half-space normal construction and bounded 64-step undo_stack with run_atomic rollback](../screenshots/tutorials/explain-06-clip-undo.png)
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs:19:47"
+```
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs:50:86"
+```
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs:152:258"
+```
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/ext.rs:10:23"
+```
+
+- **Zero `pb_dumps()` spikes (`UndoPayload`):** `snapshot_for_undo` seals the prior open `laika_rs::history::Transaction` into `UndoPayload::Tx(tx)` (enforcing `MAX_UNDO_STEPS = 64` and `MAX_UNDO_BYTES = 256 MiB`) and opens a fresh `Transaction::new("doc")`, while `load_session` / `adopt_loaded` park whole-scene replacements in `UndoPayload::Wholesale`.
+- **`O(1)` transform `Ctrl+Z` & `graph_edges`:** When every op in `tx.ops` has `kind() == "xform"` and `records`/`layers` match, `apply_meta` calls `bump_instance_revision()` instead of `bump_revision()` so `Ctrl+Z` / `Ctrl+Y` skips GPU geometry re-uploads, while reconciling `session.graph` against `Rc<[GraphEdge]>`; on `Err`, `run_atomic` rolls back via `cancel_last_undo()` and restores `saved_redo`.
+
+### `ControlNet` cage editing and five-mode `ClipMode` half-spaces (`crates/doc/src/selection.rs:162:279`, `crates/doc/src/clip_doc.rs:47:150`)
 
 ![3D NURBS ControlNet cage editing via inverse world_xform and World/Object/CPlane GizmoAlign frames](../screenshots/tutorials/explain-06-control-net.png)
 
@@ -78,33 +110,19 @@ pub use laika_viewer_doc as doc;
 --8<-- "laika_viewer/crates/doc/src/selection.rs:162:279"
 ```
 
-`Document::control_net` transforms local control vertices by `world_xforms()` (`≤ 4,096` finite points) and records cage `links` along `ControlId::CurvePoint` chains and 2D `(u, v)` `ControlId::SurfaceUv` grids. `move_control_point` rejects locked layers, maps world target `w_mm` into local space via `lp = Point::new(w_mm[0], w_mm[1], w_mm[2]).transformed(&inv)`, mutates the local vertex in `edit_cv`, and replaces the object via `session.replace(&guid, g)`. For whole-object drags, `active_gizmo_with_packet` (`bounds.rs:90:147`) places the 13-handle Gumball at `custom_pivot_mm` or the selected world AABB center and aligns its axes to `World`, Gram–Schmidt orthonormalized `Object` columns of `selected.last()`, or `CPlane`.
-
-### Five-mode `ClipMode` half-spaces and `run_atomic` rollback (`crates/doc/src/clip_doc.rs:47:150`, `crates/doc/src/ext.rs:9:22`)
-
-![5-mode ClipMode half-space normal construction and bounded 64-step undo_stack with run_atomic rollback](../screenshots/tutorials/explain-06-clip-undo.png)
-
 ```rust
 --8<-- "laika_viewer/crates/doc/src/clip_doc.rs:47:150"
 ```
 
-- `ClipMode::Normal` (`2` points) aligns `+Z` from `pts[0]` toward `pts[1]`; `ClipMode::ThreePoint` (`3` points) orthonormalizes `a = pts[1] - o` and `b = pts[2] - o` into `(ux, uz × ux, uz)`; `Xy`, `Yz`, and `Zx` (`1` point) build cyclic frames scaled by `half_mm.clamp(80.0, 1.0e8)`.
-- `world_clip_equation` transforms `origin`, `x_axis`, and `y_axis` by `place`, negates `cut = x × y` into inward normal `n = -unit(cut)`, and sets `d = -(n · o)` so kept points satisfy `n · p + d ≥ 0`.
-- `sync_clipping_planes` packs up to `MAX_CLIP_PLANES = 6` visible `"Clipping Plane"` entities on visible layers into `display.clip_planes`.
+- **Inverse-transform CV edits & kept-side half-spaces:** `move_control_point` maps world `w_mm` through `world_xform.inverse()` before mutating local `Point`/`Line`/`Polyline`/`NurbsCurve`/`NurbsSurface`/`Mesh` CVs in `edit_cv`, while `clip_plane_from_mode` (`Normal`, `ThreePoint`, `Xy`, `Yz`, `Zx`) and `world_clip_equation` orient `n = -unit(x × y)` (`n · p + d ≥ 0`) across up to `6` active planes.
+
+### `RowSpan` slicing, GPU NURBS merging & translucency in `build_scene_packet` (`crates/doc/src/sync.rs:18:266`)
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/ext.rs:9:22"
+--8<-- "laika_viewer/crates/doc/src/sync.rs:18:266"
 ```
 
-`run_atomic` clones `redo_stack`, pushes a pre-command `UndoEntry` (`Session::pb_dumps()` plus document tables, capped at `MAX_UNDO_STEPS = 64`), and invokes `f(self)`. On `Err`, `self.undo()` restores the pre-command `Session` and reinstates `saved_redo`.
-
-### Color precedence and translucency ordering in `build_scene_packet` (`crates/doc/src/sync.rs:18:199`)
-
-```rust
---8<-- "laika_viewer/crates/doc/src/sync.rs:18:199"
-```
-
-`build_scene_packet` tessellates each entity in local space and resolves a four-tier face color hierarchy: `rec.face_color` (`FLAG_FACE_OVERRIDE`) overrides `TreeNode` or ancestor group colors (`FLAG_NODE_COLOR`), which override `Layer.color`, falling back to `theme.surface_clay`. `rec.edge_color` sets `FLAG_EDGE_OVERRIDE` in `reserved[1..4]`, `PointCloud` sets `FLAG_POINT_CLOUD` with `point_size_px` clamped to `[0.25, 16.0]`, and unselected `rec.text` anchors omit point `markers`. When `rec.alpha` is set (`FLAG_ALPHA_OVERRIDE` in `reserved[0]`), `alpha ≤ 0.001` sets `FLAG_WIREFRAME_ONLY` while `0.001 < alpha < 0.999` routes triangle indices into `trans_indices` after `opaque_index_count`.
+`build_scene_packet` pulls `Rc<DisplayBatch>` entries from `BatchCache`, resolves four-tier face colors (`rec.face_color` → `TreeNode`/ancestor group → `Layer.color` → `theme.surface_clay`), merges per-entity NURBS spans via `packet.nurbs.append_entity` + `finish_translucent_surfaces`, appends translucent mesh indices after `opaque_index_count`, and writes exact per-entity `RowSpan` `[start, end)` ranges (remapping `trans_row_idx` offsets once `opaque_idx` is known).
 
 ## Build
 
@@ -118,13 +136,21 @@ Declare the `L3` `laika-viewer-doc` manifest linking `model`, `geometry`, `mesh`
 
 ### Step 2 · `crates/doc/src/lib.rs`
 
-Export the nine `doc` submodules and re-export the document, layer, selection, control-cage, clipping, and snap bitmask types.
+Export all `12` `doc` submodules (`cache` `pub(crate)`) and re-export the document, layer, selection, control-cage, clipping, and snap bitmask types.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/lib.rs"
 ```
 
-### Step 3 · `crates/doc/src/layer.rs`
+### Step 3 · `crates/doc/src/cache.rs`
+
+Implement the `64 MiB` `Rc`-pinned `BatchCache`, `O(1)` `id_index` / `guid_index` lookup methods (`row_of`, `record_by_guid`), `delete_entities`, and incremental undo/redo unit tests.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/cache.rs"
+```
+
+### Step 4 · `crates/doc/src/layer.rs`
 
 Manage hierarchical `Layer` trees (`32`-hop ancestor cap, `4,096`-layer walk) with non-destructive parent visibility masking, color sync, subtree deletion, and duplication.
 
@@ -132,7 +158,7 @@ Manage hierarchical `Layer` trees (`32`-hop ancestor cap, `4,096`-layer walk) wi
 --8<-- "laika_viewer/crates/doc/src/layer.rs"
 ```
 
-### Step 4 · `crates/doc/src/selection.rs`
+### Step 5 · `crates/doc/src/selection.rs`
 
 Track multi-granularity `SelectionState`, three-stage `escape()` step-down, world-space `ControlNet` extraction, and inverse-transform local CV updates in `move_control_point`.
 
@@ -140,7 +166,7 @@ Track multi-granularity `SelectionState`, three-stage `escape()` step-down, worl
 --8<-- "laika_viewer/crates/doc/src/selection.rs"
 ```
 
-### Step 5 · `crates/doc/src/display.rs`
+### Step 6 · `crates/doc/src/display.rs`
 
 Store `DisplaySettings`, `SNAP_*` `OSnap` bitmasks, and `GizmoSettings`, merging up to six active clipping planes into `RenderOptions`.
 
@@ -148,47 +174,55 @@ Store `DisplaySettings`, `SNAP_*` `OSnap` bitmasks, and `GizmoSettings`, merging
 --8<-- "laika_viewer/crates/doc/src/display.rs"
 ```
 
-### Step 6 · `crates/doc/src/document.rs`
+### Step 7 · `crates/doc/src/document.rs`
 
-Define `Document` and `EntityRecord`, typed geometry insertion methods (`add_point` through `add_plane`), lock-aware `delete_entities`, and revision counter helpers.
+Define `Document` and `EntityRecord`, `O(1)` index maintenance in `register_object`, typed geometry insertion methods (`add_point` through `add_plane`), and two-tier revision counters.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/document.rs"
 ```
 
-### Step 7 · `crates/doc/src/undo.rs`
+### Step 8 · `crates/doc/src/session_load.rs`
 
-Implement the `64`-step `Session::pb_dumps` `undo_stack`, `TreeNode`-to-`Layer` indexing in `load_session`, and `O(records)` transform updates in `refresh_packet_instances`.
+Index `TreeNode` hierarchies into `Layer`s in `load_session`, update transforms in `O(records)` via `refresh_packet_instances`, and test multi-layer BRep + GPU NURBS section rendering.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/session_load.rs"
+```
+
+### Step 9 · `crates/doc/src/undo.rs`
+
+Implement the `64`-step / `256 MiB` `laika_rs::History` `Transaction`-backed `UndoStack`, `O(1)` transform-only `Ctrl+Z`, `Wholesale` session parking, and `graph_edges` reconciliation.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/undo.rs"
 ```
 
-### Step 8 · `crates/doc/src/sync.rs`
+### Step 10 · `crates/doc/src/sync.rs`
 
-Assemble `ScenePacket`, world `AABB`, `solid_min_z_mm`, `≤ 1,024` `SnapCandidate`s, and opaque-before-translucent index buffers in `build_scene_packet`.
+Assemble `ScenePacket`, `RowSpan` per-entity slices, `NurbsGpuTable` spans, world `AABB`, `solid_min_z_mm`, `≤ 1,024` `SnapCandidate`s, and opaque-before-translucent buffers in `build_scene_packet`.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/sync.rs"
 ```
 
-### Step 9 · `crates/doc/src/ext.rs`
+### Step 11 · `crates/doc/src/ext.rs`
 
-Provide `run_atomic` rollback, lock and world-transform queries, `world_nurbs_curve` promotion, GUID-refreshed `add_geometry`, and `Session::graft` imports in `append_session`.
+Provide `run_atomic` (`cancel_last_undo`), lock and world-transform queries, `world_nurbs_curve` promotion, GUID-refreshed `add_geometry`, `append_session`, and `adopt_loaded`.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/ext.rs"
 ```
 
-### Step 10 · `crates/doc/src/bounds.rs`
+### Step 12 · `crates/doc/src/bounds.rs`
 
-Compute fast local AABBs, `World`/`Object`/`CPlane` 13-handle Gumball frames in `active_gizmo_with_packet`, and delta left-multiplication in `transform_entities`.
+Compute zero-tessellation `selection_or_scene_bounds`, `O(selected)` `World`/`Object`/`CPlane` Gumball frames in `active_gizmo_with_packet`, and delta left-multiplication in `transform_entities`.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/bounds.rs"
 ```
 
-### Step 11 · `crates/doc/src/clip_doc.rs`
+### Step 13 · `crates/doc/src/clip_doc.rs`
 
 Build five-mode `ClipMode` `laika_rs::Plane` widgets, compute kept-side `world_clip_equation` half-spaces, and sync up to six planes in `sync_clipping_planes`.
 
@@ -207,30 +241,30 @@ cargo check -p laika-viewer-doc --target wasm32-unknown-unknown
 ls -lh target/tutorial-06-section.png
 ```
 
-`section_plane_clips_multi_layer_brep_and_nurbs_document_to_png` builds `BRep::create_block_with_hole` on `Solids` and `Primitives::wave_surface` on `Shells`, clips at `[0.0, 0.0, -1.0, 165.0]` (`Z ≤ 165 mm`), and writes `target/tutorial-06-section.png`.
+`section_plane_clips_multi_layer_brep_and_nurbs_document_to_png` builds `BRep::create_block_with_hole` on `Solids` and GPU-evaluated `Primitives::wave_surface` on `Shells`, clips at `[0.0, 0.0, -1.0, 165.0]` (`Z ≤ 165 mm`), and writes `target/tutorial-06-section.png`.
 
 ## Predict and try
 
-Predict two outcomes from `layer.rs`, `bounds.rs`, and `ext.rs`:
+Predict how `geom_revision` and `layer` lamps behave across transform `undo()` and parent visibility edits, then run both tests:
 
-1. **Parent lamp and inherited lock:** `BeamA` sits on unlocked child layer `Beams` (`visible = true`) under `Assembly`. Setting `Assembly.visible = false` yields what values for `doc.layer(beams).unwrap().visible` and `doc.is_layer_visible(beams)`, and setting `Assembly.locked = true` moves how many entities in `doc.transform_entities(&[beam_a], &Xform::translation(100.0, 0.0, 0.0))`?
-2. **Rollback redo preservation:** After one `undo()` (`redo_stack.len() == 1`), how many entries remain on `redo_stack` when `doc.run_atomic(|_| Err(Error::invalid("bad input")))` returns `Err`?
+1. **Transform-only `undo()` (`cache.rs:205:211`):** After `doc.snapshot_for_undo()` and `doc.transform_entities(&[id], &Xform::translation(50.0, 0.0, 0.0))`, does `doc.undo()` change `doc.geom_revision`?
+2. **Parent lamp masking (`layer.rs:236:255`):** Hiding `Assembly` above `Beams` (`visible = true`) yields what values for `doc.layer(beams).unwrap().visible` and `doc.is_layer_visible(beams)`?
 
 ```sh
-cargo xtest -p laika-viewer-doc -- parent_lamp_hides_descendants_without_overwriting_child_lamp_state --nocapture
 cargo xtest -p laika-viewer-doc -- undo_and_redo_restore_exact_document_records_and_geometry --nocapture
+cargo xtest -p laika-viewer-doc -- parent_lamp_hides_descendants_without_overwriting_child_lamp_state --nocapture
 ```
 
-- `doc.layer(beams).unwrap().visible` stays `true` while `doc.is_layer_visible(beams)` returns `false`; `Assembly.locked = true` makes `transform_entities` move `0` entities without changing `(revision, geom_revision)`.
-- `run_atomic` restores the pre-command `Session` via `self.undo()` and reinstates `saved_redo`, keeping `redo_stack.len() == 1`.
+- **Zero geometry invalidation on transform `Ctrl+Z`:** Because every recorded op in `Transaction` has `kind() == "xform"` and `records`/`layers` are unchanged, `doc.undo()` calls `bump_instance_revision()` and leaves `doc.geom_revision == r0`.
+- **Non-destructive child lamp:** `doc.layer(beams).unwrap().visible` remains `true` while `doc.is_layer_visible(beams)` evaluates to `false`.
 
 ## Question and answer
 
-**Why does `move_control_point` multiply `w_mm` by `world_xform.inverse()` before calling `NurbsSurface::set_cv` or `Polyline::set_point`?**
+**Why does `CacheVal` in `BatchCache` (`cache.rs`) store `_pin: Geometry` alongside `Rc<DisplayBatch>` when keying by `Rc::as_ptr(r) as usize`?**
 
 ??? tip "Answer"
-    `Session` stores local coordinates and applies `M = world_xform` at display and picking time (`p_world = M · p_local`). Writing `w_mm` directly into local CVs would apply `M` twice (`M · w_mm`); multiplying by `M⁻¹` (`lp = M⁻¹ · w_mm`) satisfies `M · lp = w_mm`.
+    Without holding an `Rc` clone inside `CacheVal`, deleting a geometry object could free its heap allocation and allow a newly created object to reuse the exact same memory address (an ABA collision), returning stale triangles for different geometry. Keeping `_pin: Geometry` guarantees the address stays unique for the lifetime of the cache entry.
 
 ## Validation
 
-`laika-viewer-doc` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, passes layer, bounds, protobuf undo/redo, and headless section-cut tests, and imports zero UI, `io`, or `engine` crates (`L3`). Direct CV mutation in `edit_cv` covers `Point`, `Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, and `Mesh` vertices, whereas topological `BRep` edits run through [Tutorial 8](tutorial-eight-commands.md).
+`laika-viewer-doc` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, passes `BatchCache`, layer, bounds, incremental `Transaction` undo/redo, and headless section-cut tests, and imports zero UI, `io`, or `engine` crates (`L3`).

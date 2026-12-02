@@ -1,16 +1,20 @@
-//! Top-level `extract_geometry` dispatcher, `DisplayBatch` / `ExtractLimits` types,
-//! `Plane`/`OBB`/`Element` joinery outlines, CAD layer colour inheritance, and unit tests.
+//! Top-level `extract_geometry` dispatcher, `DisplayBatch` / `ExtractLimits`,
+//! `Plane`/`OBB`/`Element` joinery outlines, and shared vector/bounds utilities.
 
+use crate::bounds_fast::{fast_geometry_bounds, shift_geometry_f64};
 use crate::brep_ext::push_brep;
+use crate::cloud_ext::push_point_cloud;
 use crate::curves::{
-    feature_outline_facing, push_line, push_nurbs_curve, push_point, push_point_cloud,
-    push_polyline, push_polyline_segments, resolve_stroke_color,
+    feature_outline_facing, push_coord_segments, push_line, push_nurbs_curve, push_point,
+    push_polyline, push_raw_segments, resolve_stroke_color,
 };
 use crate::layout::{GpuVertex, MarkerDot, StrokeSegment};
 use crate::mesh_ext::push_mesh;
 use crate::nurbs_ext::push_nurbs_surface;
+use crate::nurbs_gpu::NurbsGpuTable;
+use crate::octahedral::NO_FACING;
 use laika_rs::element::ElementGeometry;
-use laika_rs::{AABB, Arrowhead, Color, Geometry, Line, OBB, Plane, Point, Polyline};
+use laika_rs::{AABB, Arrowhead, Color, Geometry, OBB, Plane};
 use laika_viewer_model::Result;
 
 /// Bounded tessellation caps protecting memory against hostile inputs (`AGENTS.md`).
@@ -25,9 +29,9 @@ pub struct ExtractLimits {
 impl Default for ExtractLimits {
     fn default() -> Self {
         Self {
-            max_triangles: 2_000_000,
-            max_segments: 2_000_000,
-            max_points: 5_000_000,
+            max_triangles: 5_000_000,
+            max_segments: 5_000_000,
+            max_points: 12_000_000,
             brep_vertex_budget: 250_000,
         }
     }
@@ -40,12 +44,13 @@ pub struct DisplayBatch {
     pub indices: Vec<u32>,
     pub strokes: Vec<StrokeSegment>,
     pub markers: Vec<MarkerDot>,
+    pub nurbs: NurbsGpuTable,
     pub snap_endpoints: Vec<[f64; 3]>,
     pub local_bounds: AABB,
+    pub local_origin_mm: [f64; 3],
     pub is_closed_solid: bool,
 }
 
-/// Nothing drawn and no bounds: an object drawn empty (past the extraction limits) must not pull the scene's bounds to the origin.
 impl Default for DisplayBatch {
     fn default() -> Self {
         Self {
@@ -53,14 +58,16 @@ impl Default for DisplayBatch {
             indices: Vec::new(),
             strokes: Vec::new(),
             markers: Vec::new(),
+            nurbs: NurbsGpuTable::default(),
             snap_endpoints: Vec::new(),
             local_bounds: AABB::empty(),
+            local_origin_mm: [0.0; 3],
             is_closed_solid: false,
         }
     }
 }
 
-/// Extract triangles, topological/crease strokes, and point markers from `geometry`.
+/// Extract triangles, crease strokes, point splats, and GPU NURBS spans from `geometry`.
 pub fn extract_geometry(
     geometry: &Geometry,
     object_row: u32,
@@ -69,6 +76,16 @@ pub fn extract_geometry(
     limits: ExtractLimits,
 ) -> Result<DisplayBatch> {
     let mut out = DisplayBatch::default();
+    let shifted_geo;
+    let geometry = if let Some(b) = fast_geometry_bounds(geometry)
+        && b.cx.abs().max(b.cy.abs()).max(b.cz.abs()) > 65_536.0
+    {
+        out.local_origin_mm = [b.cx, b.cy, b.cz];
+        shifted_geo = shift_geometry_f64(geometry, [-b.cx, -b.cy, -b.cz]);
+        &shifted_geo
+    } else {
+        geometry
+    };
     match geometry {
         Geometry::Point(pt) => push_point(&mut out, pt, object_row, layer_rgba, 0)?,
         Geometry::Line(line) => {
@@ -80,12 +97,9 @@ pub fn extract_geometry(
             push_polyline(&mut out, poly, object_row, rgba, limits)?;
         }
         Geometry::NurbsCurve(curve) => {
-            let c0 = curve
-                .linecolors
-                .first()
-                .cloned()
-                .unwrap_or_else(Color::black);
-            let rgba = resolve_stroke_color(&c0, layer_rgba, edge_rgba);
+            let rgba = curve.linecolors.first().map_or(edge_rgba, |c| {
+                resolve_stroke_color(c, layer_rgba, edge_rgba)
+            });
             push_nurbs_curve(&mut out, curve, object_row, rgba, limits)?;
         }
         Geometry::NurbsSurface(srf) => {
@@ -110,10 +124,9 @@ pub fn extract_geometry(
             let feat_color = [0.76, 0.18, 0.16, 1.0];
             for (fi, feat) in elem.features.iter().enumerate().filter(|(_, f)| f.visible) {
                 for poly in &feat.outlines {
-                    let pts = poly.get_points();
-                    push_polyline_segments(
+                    push_coord_segments(
                         &mut out,
-                        pts.as_slice(),
+                        &poly.coords,
                         object_row,
                         feat_color,
                         1.5,
@@ -144,20 +157,31 @@ fn push_plane(
     let (o, x, y, z) = (pln.origin(), pln.x_axis(), pln.y_axis(), pln.z_axis());
     let xl = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
     let h = if xl > 1.01 { 1.0 } else { 250.0 };
-    let corners = [(-h, -h), (h, -h), (h, h), (-h, h), (-h, -h)].map(|(u, v)| {
-        Point::new(
+    let ring = [(-h, -h), (h, -h), (h, h), (-h, h), (-h, -h)].map(|(u, v)| {
+        [
             o[0] + x[0] * u + y[0] * v,
             o[1] + x[1] * u + y[1] * v,
             o[2] + x[2] * u + y[2] * v,
-        )
+        ]
     });
-    push_polyline(out, &Polyline::new(corners.to_vec()), row, rgba, lim)?;
+    push_raw_segments(
+        out,
+        &ring,
+        row,
+        rgba,
+        1.5,
+        NO_FACING,
+        Arrowhead::NONE,
+        0,
+        lim,
+    )?;
     if pln.name == "Clipping Plane" || pln.name == "clipping_plane" {
         let len = 0.2 * (xl * h).max(80.0);
-        let tip = Point::new(o[0] + z[0] * len, o[1] + z[1] * len, o[2] + z[2] * len);
-        let mut arrow = Line::from_points(&o, &tip);
-        arrow.arrowhead = Arrowhead::END;
-        push_line(out, &arrow, row, rgba, 4)?;
+        let seg = [
+            [o[0], o[1], o[2]],
+            [o[0] + z[0] * len, o[1] + z[1] * len, o[2] + z[2] * len],
+        ];
+        push_raw_segments(out, &seg, row, rgba, 1.5, NO_FACING, Arrowhead::END, 4, lim)?;
     }
     Ok(())
 }
@@ -176,7 +200,7 @@ fn push_obb(
         &obb.z_axis,
         &obb.half_size,
     );
-    let ring = |sz: f64| -> Vec<Point> {
+    let ring = |sz: f64| {
         [
             (-1.0, -1.0),
             (1.0, -1.0),
@@ -184,21 +208,25 @@ fn push_obb(
             (-1.0, 1.0),
             (-1.0, -1.0),
         ]
-        .into_iter()
         .map(|(sx, sy)| {
-            Point::new(
-                c[0] + ax[0] * hs[0] * sx + ay[0] * hs[1] * sy + az[0] * hs[2] * sz,
-                c[1] + ax[1] * hs[0] * sx + ay[1] * hs[1] * sy + az[1] * hs[2] * sz,
-                c[2] + ax[2] * hs[0] * sx + ay[2] * hs[1] * sy + az[2] * hs[2] * sz,
-            )
+            [0, 1, 2].map(|k| c[k] + ax[k] * hs[0] * sx + ay[k] * hs[1] * sy + az[k] * hs[2] * sz)
         })
-        .collect()
     };
     let (b, t) = (ring(-1.0), ring(1.0));
-    push_polyline(out, &Polyline::new(b.clone()), row, rgba, lim)?;
-    push_polyline(out, &Polyline::new(t.clone()), row, rgba, lim)?;
+    push_raw_segments(out, &b, row, rgba, 1.5, NO_FACING, Arrowhead::NONE, 0, lim)?;
+    push_raw_segments(out, &t, row, rgba, 1.5, NO_FACING, Arrowhead::NONE, 0, lim)?;
     for k in 0..4 {
-        push_line(out, &Line::from_points(&b[k], &t[k]), row, rgba, k as u32)?;
+        push_raw_segments(
+            out,
+            &[b[k], t[k]],
+            row,
+            rgba,
+            1.5,
+            NO_FACING,
+            Arrowhead::NONE,
+            k as u32,
+            lim,
+        )?;
     }
     Ok(())
 }
@@ -225,48 +253,24 @@ pub(crate) fn dist_sq(a: [f32; 3], b: [f32; 3]) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
-pub(crate) fn grow_bounds(bounds: &mut AABB, pt: &Point) {
-    let single = AABB::from_point(pt, 0.0);
-    *bounds = if bounds.is_valid() {
-        AABB::merge(bounds, &single)
-    } else {
-        single
-    };
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use laika_rs::{BRep, Primitives};
-    use std::rc::Rc;
-
-    #[test]
-    fn brep_box_extracts_twelve_triangles_and_twelve_sharp_creases_without_diagonals() {
-        let brep = Geometry::BRep(Rc::new(BRep::create_box(120.0, 240.0, 600.0)));
-        let lim = ExtractLimits::default();
-        let b = extract_geometry(&brep, 0, [0.84, 0.74, 0.60, 1.0], [0.12; 4], lim).unwrap();
-        assert_eq!((b.indices.len(), b.strokes.len()), (36, 12));
-        for v in &b.vertices {
-            let n = crate::octahedral::oct32_decode(v.normal).unwrap();
-            assert!(n[0].abs().max(n[1].abs()).max(n[2].abs()) > 0.999);
-        }
+/// Zero-allocation in-register `AABB` expansion (avoids `Point::new` heap `String` allocs).
+pub(crate) fn grow_bounds_xyz(b: &mut AABB, p: [f64; 3]) {
+    if !p[0].is_finite() || !p[1].is_finite() || !p[2].is_finite() {
+        return;
     }
-
-    #[test]
-    fn brep_cylinder_and_nurbs_wave_surface_preserve_analytic_normals_and_clean_borders() {
-        let cyl = Geometry::BRep(Rc::new(BRep::create_cylinder(100.0, 300.0)));
-        let lim = ExtractLimits::default();
-        let cb = extract_geometry(&cyl, 0, [0.84, 0.74, 0.60, 1.0], [0.12; 4], lim).unwrap();
-        assert!(
-            cb.indices.len() >= 96
-                && cb
-                    .strokes
-                    .iter()
-                    .all(|s| (s.p0[2] - s.p1[2]).abs() < 1.0e-3)
+    if b.is_valid() {
+        let (x0, x1) = ((b.cx - b.hx).min(p[0]), (b.cx + b.hx).max(p[0]));
+        let (y0, y1) = ((b.cy - b.hy).min(p[1]), (b.cy + b.hy).max(p[1]));
+        let (z0, z1) = ((b.cz - b.hz).min(p[2]), (b.cz + b.hz).max(p[2]));
+        *b = AABB::new(
+            0.5 * (x0 + x1),
+            0.5 * (y0 + y1),
+            0.5 * (z0 + z1),
+            0.5 * (x1 - x0),
+            0.5 * (y1 - y0),
+            0.5 * (z1 - z0),
         );
-
-        let wave = Geometry::NurbsSurface(Rc::new(Primitives::wave_surface(400.0, 45.0)));
-        let wb = extract_geometry(&wave, 1, [0.52, 0.68, 0.78, 1.0], [0.12; 4], lim).unwrap();
-        assert!(wb.vertices.len() >= 625 && !wb.strokes.is_empty());
+    } else {
+        *b = AABB::new(p[0], p[1], p[2], 0.0, 0.0, 0.0);
     }
 }

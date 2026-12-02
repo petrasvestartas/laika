@@ -117,12 +117,12 @@ pub fn render_scene_with_options(
     }
     section.encode_caps(rd, &mut enc, &gpu, &color_v, &depth_v, cam, [w, h], opts);
     if let Some(ao) = &mut ssao {
-        ao.ambient = if opts.uses_ao() {
-            pkt.ambient()
+        let (amb, foot) = if opts.uses_ao() {
+            pkt.ambient_and_footprint()
         } else {
-            [0.0; 3]
+            ([0.0; 3], [0.0; 3])
         };
-        ao.footprint = pkt.floor_footprint(ao.ambient[1]);
+        (ao.ambient, ao.footprint) = (amb, foot);
         ao.ground = opts.uses_ao() && opts.ground_shadow;
         ao.outline_px = if opts.outlines { opts.outline_px } else { 0.0 };
         let anc = gpu.rebase.anchor_mm;

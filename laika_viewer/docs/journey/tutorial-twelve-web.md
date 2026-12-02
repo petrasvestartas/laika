@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the root `laika_viewer` WebAssembly crate (`13` files, completing all `217` workspace files) so the `L0`–`L6` CAD, Potree 2.0, and Stage stack compiles via `trunk build` into a zero-JavaScript browser WebGPU bundle.
+Build the root `laika_viewer` WebAssembly crate (`13` files, completing all `233` workspace files) so the `L0`–`L6` CAD, Potree 2.0, and Stage stack compiles via `trunk build` into a zero-JavaScript browser WebGPU bundle.
 
 ![Two-bay continuous colonnade with perforated BRep plinths, double-curved NURBS bay vaults, and perimeter ellipse running identically on native desktop and browser WebGPU](../screenshots/tutorials/t12.png)
 
@@ -10,14 +10,14 @@ Build the root `laika_viewer` WebAssembly crate (`13` files, completing all `217
 
 When Trunk instantiates `laika_viewer_bg.wasm`, `#[wasm_bindgen(start)] pub fn run_web()` mounts `LaikaWorkbench` directly on `<canvas id="canvas">` without handwritten JavaScript glue:
 
-- **Concurrent shell startup and `.wasm` size budget (`Cargo.toml`, `index.html`, `src/web_app.rs`):** `<head>` preloads `view_floor.yaml` and `view_floor.pb`, `start_on_canvas` starts `scene::load` alongside `WebRunner::start` via `BootState`, and on-demand `NewCM` fonts plus `opt-level = "z"` cut the gzipped `.wasm` to `2.70 MB`.
+- **Concurrent shell startup and `.wasm` size budget (`Cargo.toml`, `index.html`, `src/web_app.rs`):** `<head>` preloads `view_floor.yaml` and `view_floor.pb`, `start_on_canvas` starts `scene::load` alongside `WebRunner::start` via `BootState`, and on-demand `NewCM` font streaming plus `opt-level = "z"` keep cold `.wasm` downloads compact.
 - **Firewall routing, `#session=` bridge, and parallel Potree fetch (`src/scene.rs`):** `decode_hash` loads inline `#session=<base64>` protobufs, `safe_scene` and `path_scene` block path traversal on `?scene=` and `/laika/<slug>`, and `scene::load` fetches manifest items and Potree 2.0 siblings concurrently via `fetch_all`.
 - **Two-phase URL options and conditional live polling (`src/url_params.rs`, `src/live.rs`, `src/web_app.rs`):** `apply_url_options` configures projection and chrome before mount and runs `?cmd=` before `fit_bounds`, while `live.rs` uses `RequestCache::NoCache` conditional `GET` headers plus `fnv1a_64` hashing to trigger `RELOAD_GEN`-guarded `hot_swap_scene` updates.
-- **Lazy `NewCM` math overlays and `StageHost` lockstep (`src/text_overlay.rs`, `src/stage_fetch.rs`, `src/stage_host.rs`):** `paint_selection_pill` uses bundled `Noto Sans` on cold startup, while `spawn_font_warmup` streams `fonts/NewCM*.otf` on demand to activate `CadTextPainter` and 6-step `Scene3` to `Presentation::paint_mode` lockstep.
+- **Lazy `NewCM` math overlays and `StageHost` lockstep (`src/text_overlay.rs`, `src/stage_fetch.rs`, `src/stage_host.rs`):** Cold CAD startup draws square `Noto Sans` single-selection nameplates via `O(1)` `ScenePacket` label anchors, while `spawn_font_warmup` streams `fonts/NewCM*.otf` on demand to activate `CadTextPainter` and 6-step `Scene3` to `Presentation::paint_mode` lockstep.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **13 root files** (`217` workspace files total across Stages `01..=13`):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **13 root files** (`233` workspace files total across Stages `01..=13`):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
@@ -54,29 +54,33 @@ Replace the incremental root `Cargo.toml` and `src/lib.rs` with Steps 1 and 2, a
 - **DPR lock and pre-fit `?cmd=`:** `LaikaWorkbench::raw_input_hook` locks `dpr = (canvas.width() / rect.width()).clamp(0.5, 8.0)`, and `apply_boot_scene` executes `?cmd=` before `fit_bounds` (`data-laika-ready="1"`).
 - **Monotonic `RELOAD_GEN` hot-swap:** `reload_scene` increments `RELOAD_GEN` to discard stale responses, and `hot_swap_scene` preserves `(camera, display, cplane, active_layer)` across `doc.load_session`.
 
-### Path firewall, `404.html` routing, and conditional `fnv1a_64` live polling (`src/scene.rs:38:95`, `src/live.rs:200:236`)
+### Path firewall, `404.html` routing, and conditional `fnv1a_64` live polling (`src/scene.rs:38:95`, `src/live.rs:206:242`)
 
 ```rust
 --8<-- "laika_viewer/src/scene.rs:38:95"
 ```
 
 ```rust
---8<-- "laika_viewer/src/live.rs:200:236"
+--8<-- "laika_viewer/src/live.rs:206:242"
 ```
 
 Static hosts serve subpath routes such as `/laika/view_lines` via `404.html` while keeping `location.pathname`. `path_scene` maps that slug to `scenes/view_lines.yaml` and rejects `""`, `"laika"`, `.html`, `.`, `:`, `//`, and `..`, while `safe_scene` rejects empty strings, leading `/`, `//`, `:`, and `..` on `?scene=`. For `?live=1`, `fetch_checked` sends `RequestCache::NoCache` with `If-None-Match` and `If-Modified-Since` (`304 Not Modified` transfers `0 B`), and `Revisions::record_changed` hashes `200 OK` bodies with `fnv1a_64` so `hot_swap_scene` runs only when bytes change.
 
-### On-demand `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/stage_host.rs:224:236`, `src/stage_host.rs:239:262`)
+### `O(1)` `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/text_overlay.rs:36:101`, `src/stage_host.rs:225:237`, `src/stage_host.rs:240:269`)
 
 ```rust
---8<-- "laika_viewer/src/stage_host.rs:224:236"
+--8<-- "laika_viewer/src/text_overlay.rs:36:101"
 ```
 
 ```rust
---8<-- "laika_viewer/src/stage_host.rs:239:262"
+--8<-- "laika_viewer/src/stage_host.rs:225:237"
 ```
 
-- **Zero-cost cold CAD path:** `paint_cad_text` draws `paint_selection_pill` in `Noto Sans` and skips `NewCM` downloads until `view_names` or an entity `text` label is active, then fetches `fonts/NewCM*.otf` via `spawn_font_warmup` to enable `CadTextPainter`.
+```rust
+--8<-- "laika_viewer/src/stage_host.rs:240:269"
+```
+
+- **Zero-cost cold CAD path and `O(1)` anchors:** `paint_cad_text` forwards `pkt: Option<&ScenePacket>` so `entity_label_anchor_mm` reads cached `row_world_bounds` in `O(1)`, draws the square `Noto Sans` single-selection nameplate without `NewCM`, and streams `fonts/NewCM*.otf` via `spawn_font_warmup` only when `view_names` or an entity `text` label is active.
 - **6-step `StageHost::show_stage` lockstep:** Each frame runs `scene3.sync_camera`, binds `pres.stage.lens = Some(lens)`, evaluates `pres.stage.frame(now_ms)`, updates `scene3.sync_objects`, renders WebGPU `vp.draw_passive_rect` in `rect_3d`, and composites `pres.paint_mode(..., true)` on top.
 
 ## Build
@@ -163,7 +167,7 @@ Applies two-phase URL query options (`apply_url_options`, `apply_boot_scene`, `f
 
 ### Step 11 · `src/text_overlay.rs`
 
-Implements `CadTextPainter` (`256`-entry `NewCM` `Expr` cache with camera-rebased 3D TeX halos) and `Noto Sans` `paint_selection_pill`.
+Implements `CadTextPainter` (`512`-entry `NewCM` `Expr` cache with `O(1)` `ScenePacket` label anchors and camera-rebased 3D TeX halos) and square `Noto Sans` single-selection nameplates.
 
 ```rust
 --8<-- "laika_viewer/src/text_overlay.rs"
@@ -225,4 +229,4 @@ cargo xtest -p laika_viewer -- --nocapture
 
 ## Validation
 
-Run `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika_viewer`, `laika-viewer-cli verify-stages`, and `trunk build --release` to verify all `217` workspace files across Stages `01..=13`.
+Run `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika_viewer`, `laika-viewer-cli verify-stages`, and `trunk build --release` to verify all `233` workspace files across Stages `01..=13`.

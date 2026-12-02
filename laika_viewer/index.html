@@ -5,8 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
     <title>Laika Viewer</title>
     <link rel="icon" href="data:,">
-    <link rel="preload" href="scenes/view_floor.yaml" as="fetch" crossorigin/>
-    <link rel="preload" href="scenes/view_floor.pb" as="fetch" crossorigin/>
+    <script>
+      if (!/(?:[?&](?:scene|stage)=)/.test(location.search) && !location.hash.includes("session=")) {
+        for (const h of ["scenes/view_floor.yaml", "scenes/view_floor.pb"]) {
+          const l = document.createElement("link");
+          l.rel = "preload";
+          l.as = "fetch";
+          l.href = h;
+          l.crossOrigin = "";
+          document.head.appendChild(l);
+        }
+      }
+    </script>
     <style>
       * {
         margin: 0;

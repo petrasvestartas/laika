@@ -10,10 +10,12 @@ pub mod clip;
 pub mod device;
 pub mod diagram;
 pub mod gizmo_gpu;
+pub mod nurbs_pass;
 pub mod packet;
 pub(crate) mod pass_util;
 pub mod pick;
 pub mod pick_async;
+pub(crate) mod pick_pipes;
 pub mod pipelines;
 pub mod scene_gpu;
 pub mod shaders;
@@ -27,7 +29,7 @@ pub use device::{DisplayStyle, FrameUniform, MAX_CLIP_PLANES, RenderDevice, Rend
 pub use diagram::{
     DiagramCard, DiagramVisual, TechnicalSheet, compose_stage_split_png, render_technical_sheet_png,
 };
-pub use packet::{GizmoDrawState, ScenePacket};
+pub use packet::{GizmoDrawState, RowSpan, ScenePacket};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pick::pick_id_at;
 pub use pick::{EDGE_SUB_TAG, PICK_RADIUS, PickFilter, PickHit, PickWindow, decode_pick_window};

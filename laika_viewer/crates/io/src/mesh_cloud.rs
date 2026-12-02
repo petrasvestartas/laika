@@ -1,16 +1,21 @@
 //! Bounded Wavefront `.obj` mesh and `.xyz` (`x y z [r g b [nx ny nz]]`) point-cloud IO.
 
 use crate::limits::validate_bytes_len;
+use core::fmt::Write;
 use laika_rs::{Geometry, Mesh, Point, PointCloud, Session, element::ElementGeometry};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{Error, Result, ensure_bounded_mm, ensure_finite3};
 
-const MAX_TEXT_LINES: usize = 5_000_000;
+const MAX_TEXT_LINES: usize = 15_000_000;
+const MAX_FACE_VERTS: usize = 256;
 
-/// Parse a Wavefront `.obj` string with hostile-index & finiteness checks (never panicking).
+/// Parse a Wavefront `.obj` string directly into `Mesh` without intermediate vertex/face vectors.
 pub fn import_obj_str(text: &str) -> Result<Mesh> {
     validate_bytes_len(text.len(), "OBJ mesh")?;
-    let (mut verts, mut faces) = (Vec::new(), Vec::new());
+    let mut mesh = Mesh::new();
+    let mut proto_pt = Point::with_name(0.0, 0.0, 0.0, "");
+    proto_pt.pointcolor.name = String::new();
+    let (mut n_verts, mut n_faces) = (0_usize, 0_usize);
     for (line_no, raw) in text.lines().enumerate() {
         if line_no >= MAX_TEXT_LINES {
             return Err(Error::iteration_cap("OBJ line parser", MAX_TEXT_LINES));
@@ -19,47 +24,59 @@ pub fn import_obj_str(text: &str) -> Result<Mesh> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some(rest) = line.strip_prefix("v ") {
-            let [x, y, z] = ensure_bounded_mm(
-                parse_triple(&mut rest.split_whitespace(), "OBJ vertex")?,
-                "OBJ vertex",
-            )?;
-            verts.push(Point::new(x, y, z));
-        } else if let Some(rest) = line.strip_prefix("f ") {
-            let mut face = Vec::new();
-            for tok in rest.split_whitespace() {
-                let head = tok.split('/').next().unwrap_or("");
-                let idx = head
-                    .parse::<i64>()
-                    .map_err(|_| Error::io(format!("OBJ invalid face index `{tok}`")))?;
-                if idx == 0 {
-                    return Err(Error::io("OBJ face index cannot be 0"));
+        let mut w = line.split_whitespace();
+        match w.next() {
+            Some("v") => {
+                let [x, y, z] =
+                    ensure_bounded_mm(parse_triple(&mut w, "OBJ vertex")?, "OBJ vertex")?;
+                let mut pt = proto_pt.clone();
+                pt[0] = x;
+                pt[1] = y;
+                pt[2] = z;
+                mesh.add_vertex(pt, None);
+                n_verts += 1;
+            }
+            Some("f") => {
+                let mut face = Vec::with_capacity(4);
+                for tok in w {
+                    if face.len() >= MAX_FACE_VERTS {
+                        return Err(Error::iteration_cap("OBJ polygon arity", MAX_FACE_VERTS));
+                    }
+                    let head = tok.split('/').next().unwrap_or("");
+                    let idx = head
+                        .parse::<i64>()
+                        .map_err(|_| Error::io(format!("OBJ invalid face index `{tok}`")))?;
+                    if idx == 0 {
+                        return Err(Error::io("OBJ face index cannot be 0"));
+                    }
+                    let resolved = if idx > 0 {
+                        idx - 1
+                    } else {
+                        (n_verts as i64) + idx
+                    };
+                    let vi = usize::try_from(resolved)
+                        .ok()
+                        .filter(|&i| i < n_verts)
+                        .ok_or_else(|| Error::out_of_bounds("OBJ face index out of range"))?;
+                    face.push(vi);
                 }
-                let resolved = if idx > 0 {
-                    idx - 1
-                } else {
-                    (verts.len() as i64) + idx
-                };
-                let vi = usize::try_from(resolved)
-                    .ok()
-                    .filter(|&i| i < verts.len())
-                    .ok_or_else(|| Error::out_of_bounds("OBJ face index out of range"))?;
-                face.push(vi);
+                if face.len() >= 3 && mesh.add_face(face, None).is_some() {
+                    n_faces += 1;
+                }
             }
-            if face.len() >= 3 {
-                faces.push(face);
-            }
+            _ => {}
         }
     }
-    if faces.is_empty() {
+    if n_faces == 0 {
         return Err(Error::io("OBJ contains no valid polygon faces"));
     }
-    Ok(Mesh::from_vertices_and_faces(verts, faces))
+    Ok(mesh)
 }
 
 /// Export all mesh/BRep/surface geometry in `Document` as a merged Wavefront `.obj` string.
 pub fn export_document_obj(doc: &Document) -> String {
-    let mut out = String::from("# Exported by Laika Viewer\n");
+    let mut out = String::with_capacity(doc.records.len().saturating_mul(256).max(64));
+    out.push_str("# Exported by Laika Viewer\n");
     let mut vertex_offset = 1_usize;
     let world = doc.session.world_xforms();
 
@@ -85,14 +102,15 @@ pub fn export_document_obj(doc: &Document) -> String {
         if faces.is_empty() {
             continue;
         }
-        out.push_str(&format!("o {}\n", rec.name));
+        out.reserve(verts.len() * 32 + faces.len() * 24);
+        let _ = writeln!(out, "o {}", rec.name);
         for p in &verts {
-            out.push_str(&format!("v {} {} {}\n", p[0], p[1], p[2]));
+            let _ = writeln!(out, "v {} {} {}", p[0], p[1], p[2]);
         }
         for f in faces.iter().filter(|f| f.len() >= 3) {
             out.push('f');
             for &vi in f {
-                out.push_str(&format!(" {}", vertex_offset + vi));
+                let _ = write!(out, " {}", vertex_offset + vi);
             }
             out.push('\n');
         }
@@ -104,7 +122,9 @@ pub fn export_document_obj(doc: &Document) -> String {
 /// Parse an ASCII `.xyz` (`x y z [r g b [nx ny nz]]`) point cloud with LOD & bounds checks.
 pub fn import_xyz_str(text: &str) -> Result<PointCloud> {
     validate_bytes_len(text.len(), "XYZ cloud")?;
-    let (mut coords, mut colors, mut normals) = (Vec::new(), Vec::new(), Vec::new());
+    let est = (text.len() / 24).clamp(16, 262_144);
+    let mut coords = Vec::with_capacity(est * 3);
+    let (mut colors, mut normals) = (Vec::new(), Vec::new());
     for (line_no, raw) in text.lines().enumerate() {
         if line_no >= MAX_TEXT_LINES || coords.len() / 3 >= MAX_TEXT_LINES {
             return Err(Error::iteration_cap("XYZ line parser", MAX_TEXT_LINES));
@@ -240,7 +260,7 @@ mod tests {
     #[test]
     fn obj_parser_rejects_out_of_range_face_indices_without_panicking() {
         assert!(import_obj_str("v 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 99\n").is_err());
-        let m = import_obj_str("v 0 0 0\nv 100 0 0\nv 0 100 0\nf 1 2 3\n").unwrap();
+        let m = import_obj_str("v\t0 0 0\nv 100 0 0\nv 0 100 0\nf 1 2 3\n").unwrap();
         assert_eq!(m.number_of_faces(), 1);
     }
 

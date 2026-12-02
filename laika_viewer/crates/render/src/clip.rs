@@ -161,6 +161,10 @@ impl SectionPass {
             || opts.opacity < 0.05
             || gpu.opaque_index_count() == 0;
         if skip {
+            if self.cap_size != [4, 4] {
+                self.counts_tex = alloc_rt(&rd.device, "sec-cnt", 4, 4, COUNT_FORMAT);
+                self.cap_size = [4, 4];
+            }
             return;
         }
         let (pw, ph) = (w.max(1), h.max(1));
@@ -204,6 +208,13 @@ impl SectionPass {
         edl: f32,
     ) {
         if gpu.marker_count() == 0 {
+            self.release_cloud_targets(&rd.device);
+            return;
+        }
+        if edl <= 1.0e-4 || !gpu.has_point_cloud() {
+            self.release_cloud_targets(&rd.device);
+            let mut pass = begin_cad_pass(enc, color_v, depth_v, None);
+            gpu.draw_points_pass(&mut pass);
             return;
         }
         let (pw, ph) = (w.max(1), h.max(1));
@@ -256,5 +267,13 @@ impl SectionPass {
             layout: &self.bgl,
             entries: &entries,
         })
+    }
+
+    fn release_cloud_targets(&mut self, dev: &wgpu::Device) {
+        if self.cloud_size != [4, 4] {
+            self.cloud_color_tex = alloc_rt(dev, "cld-col", 4, 4, self.color_format);
+            self.cloud_depth_tex = alloc_rt(dev, "cld-dep", 4, 4, DEPTH_FORMAT);
+            self.cloud_size = [4, 4];
+        }
     }
 }

@@ -1,7 +1,9 @@
 //! Freehand closed-polygon `LassoState` (`select.lasso` / `Select Lasso` / `lasso`),
-//! rendering an `egui` polyline loop and selecting via even-odd point-in-polygon testing.
+//! rendering an `egui` polyline loop and selecting via AABB-culled even-odd point-in-polygon.
 
 use crate::box_select::apply_selection_set;
+pub(crate) use crate::packet_cull::paint_sub_target_edge;
+use crate::packet_cull::{MarqueePrim, project_row_screen_aabb, visit_nurbs_marquee};
 use crate::picking::{section_ok, to_world};
 use eframe::egui;
 use laika_viewer_doc::Document;
@@ -118,45 +120,6 @@ impl LassoState {
     }
 }
 
-/// Highlight the active `SubTarget::Edge` stroke segments on the viewport overlay.
-pub(crate) fn paint_sub_target_edge(
-    painter: &egui::Painter,
-    doc: &Document,
-    pkt: &ScenePacket,
-    vp_rect: egui::Rect,
-) {
-    let (Some(primary), Some(laika_viewer_doc::SubTarget::Edge(edge_id))) =
-        (doc.selection.primary(), doc.selection.sub_target)
-    else {
-        return;
-    };
-    let (vw, vh) = (
-        f64::from(vp_rect.width().max(1.0)),
-        f64::from(vp_rect.height().max(1.0)),
-    );
-    let anchor = doc.camera.target_mm();
-    let mvp = doc.camera.view_proj_anchored(vw / vh, anchor);
-    let pen = egui::Stroke::new(3.0_f32, egui::Color32::from_rgb(250, 184, 20));
-    for s in &pkt.strokes {
-        let r = s.object_row as usize;
-        let Some(inst) = pkt.instances.get(r) else {
-            continue;
-        };
-        if EntityId::from_pick_slot(inst.entity_slot) != Some(primary) || s.sub_id != edge_id {
-            continue;
-        }
-        let wt = pkt.world_translations_mm[r];
-        if let (Some(a), Some(b)) = (
-            project_anchored_pixels(to_world(&inst.model, wt, s.p0), anchor, &mvp, vw, vh),
-            project_anchored_pixels(to_world(&inst.model, wt, s.p1), anchor, &mvp, vw, vh),
-        ) {
-            let pa = egui::pos2(vp_rect.left() + a[0] as f32, vp_rect.top() + a[1] as f32);
-            let pb = egui::pos2(vp_rect.left() + b[0] as f32, vp_rect.top() + b[1] as f32);
-            painter.line_segment([pa, pb], pen);
-        }
-    }
-}
-
 /// Exact even-odd horizontal ray-crossing test for an arbitrary simple or self-crossing polygon.
 pub fn point_in_polygon_even_odd(pt: [f64; 2], poly: &[[f64; 2]]) -> bool {
     if poly.len() < 3 {
@@ -187,55 +150,81 @@ fn select_entities_in_lasso(
     );
     let anchor = doc.camera.target_mm();
     let mvp = doc.camera.view_proj_anchored(vw / vh, anchor);
-    let (sec, n_rows) = (doc.display.section_plane, pkt.instances.len());
-    let (mut has_sample, mut all_in) = (vec![false; n_rows], vec![true; n_rows]);
+    let (mut l_min, mut l_max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in poly {
+        l_min = [l_min[0].min(p[0]), l_min[1].min(p[1])];
+        l_max = [l_max[0].max(p[0]), l_max[1].max(p[1])];
+    }
+    let (sec, vis_map, lock_map) = (
+        doc.display.section_plane,
+        doc.layer_visibility_map(),
+        doc.layer_lock_map(),
+    );
+    let (has_spans, mut out) = (pkt.row_spans.len() == pkt.instances.len(), Vec::new());
 
-    let mut check = |row: usize, local: [f32; 3]| {
-        if row >= n_rows {
-            return;
+    for (row, inst) in pkt.instances.iter().enumerate() {
+        if (inst.flags & FLAG_HIDDEN) != 0 || !has_spans {
+            continue;
         }
-        has_sample[row] = true;
-        if !all_in[row] {
-            return;
-        }
-        let (Some(inst), Some(&wt)) = (pkt.instances.get(row), pkt.world_translations_mm.get(row))
-        else {
-            all_in[row] = false;
-            return;
+        let Some(id) = EntityId::from_pick_slot(inst.entity_slot) else {
+            continue;
         };
-        let w = to_world(&inst.model, wt, local);
-        if section_ok(sec, w)
-            && !project_anchored_pixels(w, anchor, &mvp, vw, vh)
-                .is_some_and(|s| point_in_polygon_even_odd(s, poly))
+        let Some(rec) = doc.record(id) else { continue };
+        if !rec.visible
+            || !vis_map.get(&rec.layer).copied().unwrap_or(true)
+            || lock_map.get(&rec.layer).copied().unwrap_or(false)
         {
-            all_in[row] = false;
+            continue;
         }
-    };
-
-    for v in &pkt.vertices {
-        check(v.object_row as usize, v.position);
-    }
-    for m in &pkt.markers {
-        check(m.object_row as usize, m.position);
-    }
-    for s in &pkt.strokes {
-        check(s.object_row as usize, s.p0);
-        check(s.object_row as usize, s.p1);
-    }
-
-    pkt.instances
-        .iter()
-        .enumerate()
-        .filter_map(|(row, inst)| {
-            if (inst.flags & FLAG_HIDDEN) != 0 || !has_sample[row] || !all_in[row] {
-                return None;
+        if let Some((b_lo, b_hi)) = project_row_screen_aabb(pkt, row, anchor, &mvp, vw, vh)
+            && (b_lo[0] < l_min[0]
+                || b_hi[0] > l_max[0]
+                || b_lo[1] < l_min[1]
+                || b_hi[1] > l_max[1])
+        {
+            continue;
+        }
+        let wt = pkt
+            .world_translations_mm
+            .get(row)
+            .copied()
+            .unwrap_or([0.0; 3]);
+        let (mut has_sample, mut all_in) = (false, true);
+        let mut check = |local: [f32; 3]| {
+            has_sample = true;
+            if all_in {
+                let w = to_world(&inst.model, wt, local);
+                if section_ok(sec, w)
+                    && !project_anchored_pixels(w, anchor, &mvp, vw, vh)
+                        .is_some_and(|s| point_in_polygon_even_odd(s, poly))
+                {
+                    all_in = false;
+                }
             }
-            let id = EntityId::from_pick_slot(inst.entity_slot)?;
-            let rec = doc.record(id)?;
-            (rec.visible && doc.is_layer_visible(rec.layer) && !doc.is_layer_locked(rec.layer))
-                .then_some(id)
-        })
-        .collect()
+        };
+        let sp = pkt.row_spans[row];
+        for v in &pkt.vertices[sp.vertices()] {
+            check(v.position);
+        }
+        for m in &pkt.markers[sp.markers()] {
+            check(m.position);
+        }
+        for s in &pkt.strokes[sp.strokes()] {
+            check(s.p0);
+            check(s.p1);
+        }
+        visit_nurbs_marquee(pkt, sp, |prim| match prim {
+            MarqueePrim::Pt(p) => check(p),
+            MarqueePrim::Seg(a, b) => {
+                check(a);
+                check(b);
+            }
+        });
+        if has_sample && all_in {
+            out.push(id);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -255,16 +244,16 @@ mod tests {
             [0.0, 40.0],
         ];
         assert!(!point_in_polygon_even_odd([15.0, 10.0], &u));
-        assert!(point_in_polygon_even_odd([5.0, 10.0], &u));
-        assert!(point_in_polygon_even_odd([15.0, 35.0], &u));
-
+        assert!(
+            point_in_polygon_even_odd([5.0, 10.0], &u)
+                && point_in_polygon_even_odd([15.0, 35.0], &u)
+        );
         let bowtie = [[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]];
         assert!(
             point_in_polygon_even_odd([2.0, 5.0], &bowtie)
                 && point_in_polygon_even_odd([8.0, 5.0], &bowtie)
         );
         assert!(!point_in_polygon_even_odd([5.0, 2.0], &bowtie));
-
         let mut lasso = LassoState::default();
         lasso.points.push(egui::pos2(0.0, 0.0));
         assert!(!lasso.follow(egui::pos2(1.0, 0.0)) && lasso.follow(egui::pos2(5.0, 0.0)));

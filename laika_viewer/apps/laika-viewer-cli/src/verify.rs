@@ -127,35 +127,13 @@ fn materialize_stage(
                 root.join("crates/render/Cargo.toml"),
                 dir.join("crates/render/Cargo.toml"),
             )?;
-            for f in [
-                "clip.rs",
-                "device.rs",
-                "gizmo_gpu.rs",
-                "packet.rs",
-                "pass_util.rs",
-                "pipelines.rs",
-                "shaders.rs",
-                "ssao.rs",
-                "scene_gpu.rs",
-                "widget_mesh.rs",
-            ] {
+            for f in "clip.rs device.rs gizmo_gpu.rs nurbs_pass.rs packet.rs pass_util.rs pipelines.rs shaders.rs ssao.rs scene_gpu.rs widget_mesh.rs".split_whitespace() {
                 copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
             }
-            for f in [
-                "clip.wgsl",
-                "mesh.wgsl",
-                "ribbon.wgsl",
-                "point.wgsl",
-                "grid.wgsl",
-                "gizmo.wgsl",
-                "ssao.wgsl",
-            ] {
-                copy_file(
-                    root.join("crates/render/src/shaders").join(f),
-                    r_dir.join("shaders").join(f),
-                )?;
+            for f in "clip.wgsl mesh.wgsl ribbon.wgsl point.wgsl grid.wgsl gizmo.wgsl ssao.wgsl nurbs_surf.wgsl nurbs_curve.wgsl".split_whitespace() {
+                copy_file(root.join("crates/render/src/shaders").join(f), r_dir.join("shaders").join(f))?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod device;\npub mod gizmo_gpu;\npub mod packet;\npub(crate) mod pass_util;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod device;\npub mod gizmo_gpu;\npub mod nurbs_pass;\npub mod packet;\npub(crate) mod pass_util;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;

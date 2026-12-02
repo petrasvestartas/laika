@@ -7,6 +7,7 @@ use laika_viewer_doc::{DisplaySettings, Document, EntityRecord, GizmoSettings, L
 use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{Error, LayerId, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Versioned `.laika` project envelope (`format = "laika-viewer-project"`, `version = 1`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -45,7 +46,7 @@ pub fn save_laika_archive(doc: &mut Document) -> Result<Vec<u8>> {
         .map_err(|e| Error::io(format!(".laika serialize failed: {e}")))
 }
 
-/// Restore a complete `Document` from `.laika` archive bytes.
+/// Restore a complete `Document` from `.laika` archive bytes in `O(N)` record time.
 pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
     validate_bytes_len(bytes.len(), ".laika archive")?;
     let archive: LaikaArchive = serde_json::from_slice(bytes)
@@ -55,6 +56,25 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
             "unsupported .laika header `{}` v{}",
             archive.format, archive.version
         )));
+    }
+    let cam = &archive.camera;
+    let max_m = laika_viewer_model::MAX_COORD_MM / 1_000.0;
+    if cam
+        .target_m
+        .iter()
+        .any(|v| !v.is_finite() || v.abs() > max_m)
+        || !cam.distance_m.is_finite()
+        || !(1.0e-6..=max_m * 10.0).contains(&cam.distance_m)
+        || !cam.yaw_rad.is_finite()
+        || !cam.pitch_rad.is_finite()
+        || !cam.fov_y_rad.is_finite()
+        || archive
+            .cplane
+            .origin_mm
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > laika_viewer_model::MAX_COORD_MM)
+    {
+        return Err(Error::non_finite(".laika camera or cplane"));
     }
     let pb = decode_hex(&archive.session_pb_hex)?;
     let session = decode_session_pb(&pb)?;
@@ -69,20 +89,31 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
     doc.snap = archive.snap;
     doc.gizmo = archive.gizmo;
     doc.display = archive.display;
-    // Preserve saved layer assignments & entity names by GUID.
+    let saved_by_guid: HashMap<&str, &EntityRecord> = archive
+        .records
+        .iter()
+        .map(|s| (s.guid.as_str(), s))
+        .collect();
     for rec in &mut doc.records {
-        if let Some(saved) = archive.records.iter().find(|s| s.guid == rec.guid) {
+        if let Some(saved) = saved_by_guid.get(rec.guid.as_str()) {
             rec.name.clone_from(&saved.name);
             rec.layer = saved.layer;
             rec.visible = saved.visible;
             rec.locked = saved.locked;
             rec.face_color = saved.face_color;
             rec.edge_color = saved.edge_color;
-            rec.alpha = saved.alpha;
+            rec.alpha = saved
+                .alpha
+                .filter(|a| a.is_finite())
+                .map(|a| a.clamp(0.0, 1.0));
             rec.text.clone_from(&saved.text);
-            rec.text_size_pt = saved.text_size_pt;
+            rec.text_size_pt = saved
+                .text_size_pt
+                .filter(|s| s.is_finite())
+                .map(|s| s.clamp(6.0, 96.0));
         }
     }
+    doc.rebuild_record_index();
     doc.bump_revision();
     Ok(doc)
 }

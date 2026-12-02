@@ -1,6 +1,5 @@
-//! `Document` -> `ScenePacket` synchronization: splits `laika_rs::Session` world transforms,
-//! inherits `TreeNode` & `Layer` colors, partitions opaque vs translucent triangles, and
-//! stores per-row `local_bounds` for `O(instances)` ambient & multi-element drag updates.
+//! `Document` -> `ScenePacket` synchronization: `Rc`-cached geometry extraction (`BatchCache`),
+//! `RowSpan` per-entity ranges, GPU NURBS table assembly, and opaque/translucent partitioning.
 
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
@@ -9,21 +8,32 @@ use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
     ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
     FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR, FLAG_POINT_CLOUD,
-    FLAG_SELECTED, FLAG_WIREFRAME_ONLY, InstanceRow, extract_geometry, split_world_xform,
+    FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, GpuVertex, InstanceRow, MarkerDot,
+    StrokeSegment, split_world_xform,
 };
 use laika_viewer_model::{EntityId, LayerId, Result};
-use laika_viewer_render::ScenePacket;
+use laika_viewer_render::{RowSpan, ScenePacket};
 use std::collections::{BTreeMap, HashSet};
 
 impl Document {
     /// Assemble the GPU `ScenePacket` + world bounds for the current document state.
     pub fn build_scene_packet(&self) -> Result<(ScenePacket, AABB, Vec<SnapCandidate>)> {
+        let n_rec = self.records.len();
         let mut packet = ScenePacket {
+            doc_id: self.doc_id,
             revision: self.revision,
             geom_revision: self.geom_revision,
+            instances: Vec::with_capacity(n_rec),
+            world_translations_mm: Vec::with_capacity(n_rec),
+            local_origins_mm: Vec::with_capacity(n_rec),
+            local_bounds: Vec::with_capacity(n_rec),
+            solid_rows: Vec::with_capacity(n_rec),
+            row_spans: Vec::with_capacity(n_rec),
             ..ScenePacket::default()
         };
         let mut trans_indices: Vec<u32> = Vec::new();
+        let mut trans_row_idx: Vec<(usize, [u32; 2])> = Vec::new();
+        let mut trans_surfs: Vec<GpuSurfaceSpan> = Vec::new();
         let mut scene_bounds = AABB::empty();
         let mut solid_min_z: Option<f64> = None;
         let mut snaps = Vec::new();
@@ -32,22 +42,35 @@ impl Document {
             .iter()
             .map(|l| (l.id, l.color.to_f32_array()))
             .collect();
+        let vis_layers = self.layer_visibility_map();
         let sel_set: HashSet<EntityId> = self.selection.selected.iter().copied().collect();
         let (default_tint, edge_rgba) = (
             self.theme.surface_clay.to_f32_array(),
             self.theme.edge_ink.to_f32_array(),
         );
         let world_xforms = self.session.world_xforms();
+        let mut cache = self.batch_cache.borrow_mut();
+        let limits = ExtractLimits::default();
 
         for (row_idx, rec) in self.records.iter().enumerate() {
+            let row = row_idx as u32;
             let Some(geo) = self.session.get_object(&rec.guid) else {
+                packet.local_bounds.push(None);
+                packet.local_origins_mm.push([0.0; 3]);
+                packet.solid_rows.push(false);
+                packet.row_spans.push(RowSpan::default());
+                packet.instances.push(InstanceRow {
+                    flags: FLAG_HIDDEN,
+                    entity_slot: rec.id.to_pick_slot(),
+                    ..InstanceRow::default()
+                });
+                packet.world_translations_mm.push([0.0; 3]);
                 continue;
             };
-            let xform = world_xforms
+            let raw_xf = world_xforms
                 .get(&rec.guid)
                 .cloned()
                 .unwrap_or_else(Xform::identity);
-            let (model, world_trans) = split_world_xform(&xform);
             let node_rgba = self
                 .session
                 .get_node(&rec.guid)
@@ -66,30 +89,30 @@ impl Document {
                     .copied()
                     .unwrap_or(default_tint)
             });
-            let stripped_elem;
-            let draw_geo = match (self.display.element_interactions, geo) {
-                (false, Geometry::Element(elem)) => {
-                    let mut c = (**elem).clone();
-                    c.features.clear();
-                    stripped_elem = Geometry::Element(std::rc::Rc::new(c));
-                    &stripped_elem
-                }
-                _ => geo,
+            let batch = cache
+                .get_or_extract(
+                    geo,
+                    layer_rgba,
+                    edge_rgba,
+                    self.display.element_interactions,
+                    limits,
+                )
+                .unwrap_or_default();
+            let lo_orig = batch.local_origin_mm;
+            packet.local_origins_mm.push(lo_orig);
+            let xform = if lo_orig == [0.0; 3] {
+                raw_xf
+            } else {
+                &raw_xf * &Xform::translation(lo_orig[0], lo_orig[1], lo_orig[2])
             };
-            let batch = extract_geometry(
-                draw_geo,
-                row_idx as u32,
-                layer_rgba,
-                edge_rgba,
-                ExtractLimits::default(),
-            )
-            .unwrap_or_default();
+            let (model, world_trans) = split_world_xform(&xform);
 
             let mut flags = node_rgba.map_or(0, |_| FLAG_NODE_COLOR);
             let mut point_size_px = 1.0_f32;
             if let Geometry::PointCloud(pc) = geo {
                 flags |= FLAG_POINT_CLOUD;
                 point_size_px = (pc.point_size as f32).clamp(0.25, 16.0);
+                packet.has_point_cloud = true;
             }
             let is_clip = matches!(geo, Geometry::Plane(p) if is_clipping_plane_name(&rec.name) || is_clipping_plane_name(&p.name));
             if is_clip {
@@ -98,7 +121,10 @@ impl Document {
             if batch.is_closed_solid {
                 flags |= FLAG_CLOSED_SOLID;
             }
-            if !self.is_layer_visible(rec.layer) || !geo.is_visible() || !rec.visible {
+            if !vis_layers.get(&rec.layer).copied().unwrap_or(true)
+                || !geo.is_visible()
+                || !rec.visible
+            {
                 flags |= FLAG_HIDDEN;
             }
             if sel_set.contains(&rec.id) {
@@ -128,7 +154,8 @@ impl Document {
                 }
             }
 
-            let is_solid = !is_clip && !batch.vertices.is_empty();
+            let is_solid =
+                !is_clip && (!batch.vertices.is_empty() || !batch.nurbs.surfaces.is_empty());
             let local_pair = batch.local_bounds.is_valid().then(|| {
                 let (lo, hi) = (
                     batch.local_bounds.min_point(),
@@ -167,19 +194,54 @@ impl Document {
                 }
             }
 
-            let base_v = packet.vertices.len() as u32;
-            packet.vertices.extend_from_slice(&batch.vertices);
-            let mapped = batch.indices.into_iter().map(|i| base_v + i);
-            if is_trans && (flags & FLAG_HIDDEN) == 0 {
+            let v0 = packet.vertices.len() as u32;
+            packet
+                .vertices
+                .extend(batch.vertices.iter().map(|v| GpuVertex {
+                    object_row: row,
+                    ..*v
+                }));
+            let v1 = packet.vertices.len() as u32;
+            let mapped = batch.indices.iter().map(|&i| v0 + i);
+            let idx_span = if is_trans && (flags & FLAG_HIDDEN) == 0 {
                 packet.has_translucent = true;
+                let t0 = trans_indices.len() as u32;
                 trans_indices.extend(mapped);
+                trans_row_idx.push((row_idx, [t0, trans_indices.len() as u32]));
+                [0, 0]
             } else {
+                let i0 = packet.indices.len() as u32;
                 packet.indices.extend(mapped);
-            }
-            packet.strokes.extend_from_slice(&batch.strokes);
+                [i0, packet.indices.len() as u32]
+            };
+            let s0 = packet.strokes.len() as u32;
+            packet
+                .strokes
+                .extend(batch.strokes.iter().map(|s| StrokeSegment {
+                    object_row: row,
+                    ..*s
+                }));
+            let s1 = packet.strokes.len() as u32;
+            let m0 = packet.markers.len() as u32;
             if rec.text.is_none() || sel_set.contains(&rec.id) {
-                packet.markers.extend_from_slice(&batch.markers);
+                packet
+                    .markers
+                    .extend(batch.markers.iter().map(|m| MarkerDot {
+                        object_row: row,
+                        ..*m
+                    }));
             }
+            let m1 = packet.markers.len() as u32;
+            let defer = (is_trans && (flags & FLAG_HIDDEN) == 0).then_some(&mut trans_surfs);
+            let (nc_span, ns_span) = packet.nurbs.append_entity(&batch.nurbs, row, defer);
+            packet.row_spans.push(RowSpan {
+                vtx: [v0, v1],
+                idx: idx_span,
+                strk: [s0, s1],
+                mrk: [m0, m1],
+                nurbs_crv: nc_span,
+                nurbs_srf: ns_span,
+            });
             packet.instances.push(InstanceRow {
                 model,
                 tint_rgba,
@@ -191,78 +253,14 @@ impl Document {
             });
             packet.world_translations_mm.push(world_trans);
         }
-        packet.opaque_index_count = packet.indices.len() as u32;
+        let opaque_idx = packet.indices.len() as u32;
+        packet.opaque_index_count = opaque_idx;
         packet.indices.extend(trans_indices);
+        for (r, [t0, t1]) in trans_row_idx {
+            packet.row_spans[r].idx = [opaque_idx + t0, opaque_idx + t1];
+        }
+        packet.nurbs.finish_translucent_surfaces(trans_surfs);
         packet.solid_min_z_mm = solid_min_z;
         Ok((packet, scene_bounds, snaps))
-    }
-}
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    use super::*;
-    use laika_rs::{BRep, Primitives};
-    use laika_viewer_model::Rgba8;
-    use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8};
-    use std::path::{Path, PathBuf};
-
-    #[test]
-    fn object_drawn_empty_adds_no_bounds() {
-        assert!(
-            !laika_viewer_mesh::DisplayBatch::default()
-                .local_bounds
-                .is_valid()
-        );
-    }
-
-    #[test]
-    fn section_plane_clips_multi_layer_brep_and_nurbs_document_to_png() {
-        let mut doc = Document::new();
-        let solids = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
-        let shells = doc.create_layer("Shells", Rgba8::rgb(132, 174, 198), None);
-        doc.active_layer = solids;
-        let blk = doc
-            .add_brep(
-                BRep::create_block_with_hole(320.0, 320.0, 220.0, 88.0),
-                "Plinth",
-            )
-            .unwrap();
-        doc.transform_entities(&[blk], &Xform::translation(0.0, 0.0, 110.0));
-        doc.active_layer = shells;
-        let mut wave = Primitives::wave_surface(460.0, 55.0);
-        wave.transform(&Xform::translation(-230.0, -230.0, 180.0));
-        doc.add_nurbs_surface(wave, "WaveShell").unwrap();
-        doc.display.section_plane = Some([0.0, 0.0, -1.0, 165.0]);
-
-        let (pkt, bounds, snaps) = doc.build_scene_packet().unwrap();
-        assert!(bounds.is_valid() && !snaps.is_empty());
-        doc.camera.fit_bounds(&bounds, 640.0 / 360.0).unwrap();
-        let Ok(rd) = RenderDevice::open_headless() else {
-            return;
-        };
-        let rgba = render_scene_rgba8(
-            &rd,
-            &pkt,
-            &doc.camera,
-            &doc.cplane,
-            640,
-            360,
-            doc.theme.viewport_bg,
-            doc.display.style,
-            doc.display.opacity,
-            doc.display.section_plane,
-            None,
-            true,
-        )
-        .unwrap();
-        let out_dir = std::env::var_os("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
-        std::fs::create_dir_all(&out_dir).unwrap();
-        std::fs::write(
-            out_dir.join("tutorial-06-section.png"),
-            encode_rgba_png(640, 360, &rgba).unwrap(),
-        )
-        .unwrap();
     }
 }

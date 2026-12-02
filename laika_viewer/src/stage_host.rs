@@ -8,6 +8,7 @@ use crate::stage_fetch::{resolve_deck_slug, set_dom_stage_flag};
 use crate::text_overlay::{CadTextPainter, paint_selection_pill};
 use egui::{Align2, Color32, FontId, Key, Sense};
 use laika_viewer_doc::Document;
+use laika_viewer_render::ScenePacket;
 use laika_viewer_stage::deck::Theme;
 use laika_viewer_stage::paint::c32;
 use laika_viewer_stage::{Fonts, Frame, Presentation, Scene3};
@@ -236,20 +237,26 @@ impl StageIntegration for StageHost {
         more
     }
 
-    fn paint_cad_text(&mut self, painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+    fn paint_cad_text(
+        &mut self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        doc: &Document,
+        pkt: Option<&ScenePacket>,
+    ) {
         if self.cad_text.is_none() && Fonts::is_available() {
             self.cad_text = CadTextPainter::try_new();
         }
         if let Some(ct) = &mut self.cad_text {
-            ct.paint(painter, rect, doc);
+            ct.paint(painter, rect, doc, pkt);
             return;
         }
-        paint_selection_pill(painter, rect, doc);
+        paint_selection_pill(painter, rect, doc, pkt);
         let needs_tex = doc.display.view_names || doc.records.iter().any(|r| r.text.is_some());
         if !needs_tex {
             return;
         }
-        paint_fallback_cad_text(painter, rect, doc);
+        paint_fallback_cad_text(painter, rect, doc, pkt);
         #[cfg(target_arch = "wasm32")]
         if !self.fonts_in_flight.get() {
             self.fonts_in_flight.set(true);

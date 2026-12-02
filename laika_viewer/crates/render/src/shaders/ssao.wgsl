@@ -127,12 +127,12 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
         let r_px = min(r_gnd * 6.0 / max(pixel_mm_at(along_f), 1.0e-4), ubo.ambient.y * 0.5);
         let reach = r_gnd * 6.0;
         var sum = 0.0;
-        for (var d = 0u; d < 12u; d++) {
-            let ang = (f32(d) + ign) * 0.523598776;
+        for (var d = 0u; d < 8u; d++) {
+            let ang = (f32(d) + ign) * 0.785398163;
             let axis = vec2<f32>(cos(ang), sin(ang));
             var hor = 0.0;
-            for (var s = 0u; s < 4u; s++) {
-                let frac = (f32(s) + 0.5 + fract(ign + f32(d) * 0.618034) * 0.5) / 4.0;
+            for (var s = 0u; s < 3u; s++) {
+                let frac = (f32(s) + 0.5 + fract(ign + f32(d) * 0.618034) * 0.5) / 3.0;
                 let q = vec2<i32>(floor(px + axis * max(1.5, r_px * frac * frac)));
                 let zq = load_z(q);
                 if (zq <= 0.0) { continue; }
@@ -145,7 +145,7 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             }
             sum += hor;
         }
-        return clamp(sum * (2.6 / 12.0) * ubo.params.w, 0.0, 0.65);
+        return clamp(sum * (2.6 / 8.0) * ubo.params.w, 0.0, 0.65);
     }
 
     let r_ao = ubo.cplane_n.w;
@@ -240,6 +240,12 @@ fn fs_composite_y(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let zc = load_z(cf);
     let ink = silhouette(cf, zc);
     let is_solid = zc > 0.0;
+    let ao_enabled = ubo.cplane_n.w > 0.0 || (ubo.light_dir.w >= 0.5 && ubo.params.z > 0.0);
+    let sky_no_ground = !is_solid && (ubo.light_dir.w < 0.5 || ubo.params.z <= 0.0);
+    if (!ao_enabled || sky_no_ground) {
+        if (ink <= 0.002) { discard; }
+        return vec4<f32>(0.0, 0.0, 0.0, ink);
+    }
     let ac = select(0.0, along_from_z(zc), is_solid);
     let ao_max = max(vec2<i32>(ao_dims_f32()) - vec2<i32>(1), vec2<i32>(0));
     let uv_ao = pos.xy / max(ubo.params.xy, vec2<f32>(1.0)) * ao_dims_f32() - vec2<f32>(0.5);
@@ -265,6 +271,7 @@ fn fs_composite_y(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             wsum += w;
         }
     }
-    let ao = sum / max(wsum, 1.0e-6);
-    return vec4<f32>(0.0, 0.0, 0.0, max(ao, ink));
+    let alpha = max(sum / max(wsum, 1.0e-6), ink);
+    if (alpha <= 0.002) { discard; }
+    return vec4<f32>(0.0, 0.0, 0.0, alpha);
 }

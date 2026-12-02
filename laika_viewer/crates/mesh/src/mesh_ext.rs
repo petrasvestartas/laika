@@ -1,22 +1,17 @@
-//! Polygonal `laika_rs::Mesh` extraction with polygon-ring topology (`mesh.face` + holes,
-//! zero triangulation diagonals), `25 deg` (`CREASE_COS`) CAD solid creases, smooth shading +
-//! boundary-only strokes on open surface shells, and `oct16x2` silhouette facing.
+//! Polygonal `laika_rs::Mesh` triangle & crease extraction (`push_mesh`), smooth open-shell
+//! detection, and `oct16x2` silhouette facing.
 
 use crate::extract::{
-    DisplayBatch, ExtractLimits, dot3, grow_bounds, resolve_surface_color, unit_f32,
+    DisplayBatch, ExtractLimits, grow_bounds_xyz, resolve_surface_color, unit_f32,
 };
 use crate::layout::{GpuVertex, STROKE_SURFACE_EDGE, StrokeSegment, pack_rgba8};
+use crate::mesh_edges::collect_polygon_edges;
 use crate::octahedral::{NO_FACING, oct32_encode, pack_facing_oct16};
-use laika_rs::{Mesh, Point};
+use laika_rs::{AABB, Mesh};
 use laika_viewer_model::{Error, Result};
-use std::collections::HashMap;
 
 /// Sharp crease dihedral threshold: `cos(25 deg) = 0.9063078` separates smooth shading from CAD creases.
 pub const CREASE_COS: f32 = 0.906_307_8;
-
-type EdgeKey = ([i64; 3], [i64; 3]);
-type EdgeBucket = ([f32; 3], [f32; 3], Vec<[f32; 3]>);
-type EdgeMap = HashMap<EdgeKey, EdgeBucket>;
 
 pub(crate) fn push_mesh(
     out: &mut DisplayBatch,
@@ -26,6 +21,13 @@ pub(crate) fn push_mesh(
     edge_rgba: [f32; 4],
     limits: ExtractLimits,
 ) -> Result<()> {
+    let mut v_bounds = AABB::empty();
+    for p in mesh.vertex.values() {
+        if !p.x.is_finite() || !p.y.is_finite() || !p.z.is_finite() {
+            return Err(Error::non_finite("Mesh vertex coordinates"));
+        }
+        grow_bounds_xyz(&mut v_bounds, [p.x, p.y, p.z]);
+    }
     let rm = mesh.to_render();
     let tri_count = rm.indices.len() / 3;
     if tri_count > limits.max_triangles {
@@ -35,15 +37,9 @@ pub(crate) fn push_mesh(
         )));
     }
 
-    let raw_edges = collect_polygon_edges(mesh, false);
-    let closed = mesh.is_closed()
-        || (!raw_edges.is_empty() && raw_edges.values().all(|(_, _, ns)| ns.len() == 2));
-    let flip = closed && mesh.volume() < 0.0;
-    let edge_normals = if flip {
-        collect_polygon_edges(mesh, true)
-    } else {
-        raw_edges
-    };
+    let edge_normals = collect_polygon_edges(mesh, &v_bounds);
+    let all_manifold_2 = !edge_normals.is_empty() && edge_normals.values().all(|e| e.count == 2);
+    let closed = all_manifold_2 || (edge_normals.is_empty() && mesh.is_closed());
     out.is_closed_solid |= closed;
     let fallback_rgba = resolve_surface_color(mesh.objectcolor(), layer_rgba);
     let use_authored_colors = mesh.color_mode != laika_rs::mesh::ColorMode::OBJECTCOLOR
@@ -53,20 +49,18 @@ pub(crate) fn push_mesh(
         .vertices
         .iter()
         .any(|v| v.normal[0].abs() + v.normal[1].abs() + v.normal[2].abs() > 1.0e-5);
-    let (shared_smooth, shared_total) =
-        edge_normals.values().fold((0, 0), |(sm, tot), (_, _, ns)| {
-            let s = usize::from(ns.len() >= 2);
-            (
-                sm + usize::from(s == 1 && dot3(ns[0], ns[1]) >= CREASE_COS),
-                tot + s,
-            )
-        });
+    let (shared_smooth, shared_total) = edge_normals.values().fold((0, 0), |(sm, tot), e| {
+        let s = usize::from(e.count >= 2);
+        (sm + usize::from(s == 1 && !e.sharp), tot + s)
+    });
     let smooth_open_shell = !closed
         && mesh.face.len() > 16
         && shared_smooth * 2 > shared_total
         && mesh.color_mode != laika_rs::mesh::ColorMode::FACECOLORS;
 
     if has_smooth || smooth_open_shell {
+        out.vertices.reserve(rm.vertices.len());
+        out.indices.reserve(rm.indices.len());
         let mut accum = vec![[0.0_f32; 3]; if has_smooth { 0 } else { rm.vertices.len() }];
         for tri in rm.indices.as_chunks::<3>().0 {
             let (Some(v0), Some(v1), Some(v2)) = (
@@ -76,14 +70,9 @@ pub(crate) fn push_mesh(
             ) else {
                 return Err(Error::out_of_bounds("mesh triangle index out of bounds"));
             };
-            let (i1, i2, b, c) = if flip {
-                (tri[2], tri[1], v2.position, v1.position)
-            } else {
-                (tri[1], tri[2], v1.position, v2.position)
-            };
             if !has_smooth {
-                let w = triangle_area_vec(v0.position, b, c);
-                for &vi in &[tri[0] as usize, i1 as usize, i2 as usize] {
+                let w = triangle_area_vec(v0.position, v1.position, v2.position);
+                for &vi in &[tri[0] as usize, tri[1] as usize, tri[2] as usize] {
                     accum[vi] = [
                         accum[vi][0] + w[0],
                         accum[vi][1] + w[1],
@@ -93,8 +82,8 @@ pub(crate) fn push_mesh(
             }
             out.indices.extend_from_slice(&[
                 base_vertex + tri[0],
-                base_vertex + i1,
-                base_vertex + i2,
+                base_vertex + tri[1],
+                base_vertex + tri[2],
             ]);
         }
         for (vi, v) in rm.vertices.iter().enumerate() {
@@ -114,6 +103,8 @@ pub(crate) fn push_mesh(
             );
         }
     } else {
+        out.vertices.reserve(tri_count * 3);
+        out.indices.reserve(tri_count * 3);
         for tri in rm.indices.as_chunks::<3>().0 {
             let (Some(v0), Some(v1), Some(v2)) = (
                 rm.vertices.get(tri[0] as usize),
@@ -122,8 +113,10 @@ pub(crate) fn push_mesh(
             ) else {
                 return Err(Error::out_of_bounds("mesh triangle index out of bounds"));
             };
-            let (v1, v2) = if flip { (v2, v1) } else { (v1, v2) };
-            let fnrm = triangle_normal(v0.position, v1.position, v2.position);
+            let Some(fnrm) = unit_f32(triangle_area_vec(v0.position, v1.position, v2.position))
+            else {
+                continue;
+            };
             let (oct, idx0) = (oct32_encode(fnrm), out.vertices.len() as u32);
             for v in [v0, v1, v2] {
                 emit_mesh_vert(
@@ -143,23 +136,26 @@ pub(crate) fn push_mesh(
     let packed_edge = pack_rgba8(edge_rgba);
     let mut edges: Vec<_> = edge_normals.into_iter().collect();
     edges.sort_unstable_by_key(|(k, _)| *k);
-    for (edge_idx, (_key, (pa, pb, normals))) in edges.into_iter().enumerate() {
-        let (is_sharp, facing_oct) = match normals.as_slice() {
-            [] => (false, NO_FACING),
-            [_boundary] => (true, NO_FACING),
-            [n0, n1, ..] if closed => (dot3(*n0, *n1) < CREASE_COS, pack_facing_oct16(*n0, *n1)),
-            [n0, n1, ..] => (dot3(*n0, *n1) < CREASE_COS, NO_FACING),
+    for (edge_idx, (_key, e)) in edges.into_iter().enumerate() {
+        if !e.has_valid {
+            continue;
+        }
+        let (is_sharp, facing_oct) = match e.count {
+            0 => (false, NO_FACING),
+            1 => (true, NO_FACING),
+            2 if closed => (e.sharp, pack_facing_oct16(e.n0, e.n1)),
+            _ => (e.sharp, NO_FACING),
         };
         if is_sharp && out.strokes.len() < limits.max_segments {
             if out.snap_endpoints.len() < 256 {
-                for p in [pa, pb] {
+                for p in [e.pa, e.pb] {
                     out.snap_endpoints.push(p.map(f64::from));
                 }
             }
             out.strokes.push(StrokeSegment {
-                p0: pa,
+                p0: e.pa,
                 width_px: 1.5,
-                p1: pb,
+                p1: e.pb,
                 object_row,
                 color_rgba: packed_edge,
                 head_kind: STROKE_SURFACE_EDGE,
@@ -171,64 +167,6 @@ pub(crate) fn push_mesh(
     Ok(())
 }
 
-fn collect_polygon_edges(mesh: &Mesh, flip: bool) -> EdgeMap {
-    let mut map: EdgeMap = HashMap::new();
-    let mut fkeys: Vec<usize> = mesh.face.keys().copied().collect();
-    fkeys.sort_unstable();
-    for fk in fkeys {
-        let Some(ring) = mesh.face.get(&fk) else {
-            continue;
-        };
-        let Some(fnrm) = polygon_normal(mesh, ring).map(|n| if flip { n.map(|v| -v) } else { n })
-        else {
-            continue;
-        };
-        record_ring_edges(&mut map, mesh, ring, fnrm);
-        for hring in mesh.face_holes.get(&fk).map_or(&[][..], Vec::as_slice) {
-            record_ring_edges(&mut map, mesh, hring, fnrm);
-        }
-    }
-    map
-}
-
-fn polygon_normal(mesh: &Mesh, ring: &[usize]) -> Option<[f32; 3]> {
-    if ring.len() < 3 {
-        return None;
-    }
-    let mut n = [0.0_f64; 3];
-    for i in 0..ring.len() {
-        let (a, b) = (
-            mesh.vertex.get(&ring[i])?,
-            mesh.vertex.get(&ring[(i + 1) % ring.len()])?,
-        );
-        n = [
-            n[0] + (a.y - b.y) * (a.z + b.z),
-            n[1] + (a.z - b.z) * (a.x + b.x),
-            n[2] + (a.x - b.x) * (a.y + b.y),
-        ];
-    }
-    unit_f32(n.map(|v| v as f32))
-}
-
-fn record_ring_edges(map: &mut EdgeMap, mesh: &Mesh, ring: &[usize], normal: [f32; 3]) {
-    if ring.len() < 2 {
-        return;
-    }
-    for i in 0..ring.len() {
-        if let (Some(va), Some(vb)) = (
-            mesh.vertex.get(&ring[i]),
-            mesh.vertex.get(&ring[(i + 1) % ring.len()]),
-        ) {
-            record_edge(
-                map,
-                [va.x, va.y, va.z].map(|v| v as f32),
-                [vb.x, vb.y, vb.z].map(|v| v as f32),
-                normal,
-            );
-        }
-    }
-}
-
 fn emit_mesh_vert(
     out: &mut DisplayBatch,
     pos: [f32; 3],
@@ -238,8 +176,7 @@ fn emit_mesh_vert(
     fallback: [f32; 4],
     object_row: u32,
 ) {
-    let p = pos.map(f64::from);
-    grow_bounds(&mut out.local_bounds, &Point::new(p[0], p[1], p[2]));
+    grow_bounds_xyz(&mut out.local_bounds, pos.map(f64::from));
     out.vertices.push(GpuVertex {
         position: pos,
         normal,
@@ -262,19 +199,4 @@ fn triangle_area_vec(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
 
 pub(crate) fn triangle_normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
     unit_f32(triangle_area_vec(a, b, c)).unwrap_or([0.0, 0.0, 1.0])
-}
-
-fn record_edge(map: &mut EdgeMap, a: [f32; 3], b: [f32; 3], normal: [f32; 3]) {
-    let [qa, qb] = [a, b].map(|p| p.map(|v| (f64::from(v) * 100.0).round() as i64));
-    if qa != qb {
-        let (key, pa, pb) = if qa <= qb {
-            ((qa, qb), a, b)
-        } else {
-            ((qb, qa), b, a)
-        };
-        map.entry(key)
-            .or_insert_with(|| (pa, pb, Vec::with_capacity(2)))
-            .2
-            .push(normal);
-    }
 }

@@ -1,15 +1,15 @@
 //! Session Viewer layer context menu (`Set Current`, `New Layer`, `New Sublayer`,
 //! `Rename Layer`, `Delete Layer`, `Duplicate Layer`, `Change Object Layer`,
-//! `Copy Object Layer`), inline full-selection rename editor, and child object rows.
+//! `Copy Object Layer`), inline rename editor, and virtualized child object rows.
 
 use crate::command_dock::select_text_range;
+pub(crate) use crate::layer_rollup::LayerRollup;
 use crate::layer_widgets::{
     draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
 };
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, Id, Key, Shape, TextEdit};
-use laika_viewer_doc::EntityRecord;
+use eframe::egui::{self, Id, Key, Sense, Shape, TextEdit};
 use laika_viewer_model::{EntityId, LayerId};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -170,23 +170,35 @@ pub(crate) fn layer_context_menu(
 }
 
 impl LaikaWorkbench {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_layer_object_rows(
         &self,
         ui: &mut egui::Ui,
         lid: LayerId,
         depth: usize,
         row_h: f32,
-        child_objs: &[EntityRecord],
+        row_indices: &[usize],
+        rollup: &LayerRollup,
         actions: &mut Vec<LayerAction>,
     ) {
-        let (l_vis, l_lock) = (
-            self.doc.is_layer_visible(lid),
-            self.doc.is_layer_locked(lid),
-        );
-        let tokens = &self.doc.theme;
-        let ink = to_color32(tokens.ink_primary);
-        for rec in child_objs {
-            let selected = self.doc.selection.contains(rec.id);
+        if row_indices.is_empty() {
+            return;
+        }
+        let (y0, clip) = (ui.cursor().top(), ui.clip_rect());
+        let n = row_indices.len() as isize;
+        let first = (((clip.top() - y0) / row_h).floor() as isize - 2).clamp(0, n) as usize;
+        let last =
+            (((clip.bottom() - y0) / row_h).ceil() as isize + 2).clamp(first as isize, n) as usize;
+        if first > 0 {
+            let h_top = (first as f32) * row_h;
+            let _ = ui.allocate_exact_size(egui::vec2(ui.available_width(), h_top), Sense::hover());
+        }
+        let l_vis = rollup.vis_map.get(&lid).copied().unwrap_or(true);
+        let l_lock = rollup.lock_map.get(&lid).copied().unwrap_or(false);
+        let (tokens, ink) = (&self.doc.theme, to_color32(self.doc.theme.ink_primary));
+        for &r_idx in &row_indices[first..last] {
+            let rec = &self.doc.records[r_idx];
+            let selected = rollup.sel_set.contains(&rec.id);
             let strip = ui.painter().add(Shape::Noop);
             let oline = ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -197,10 +209,8 @@ impl LaikaWorkbench {
                     .on_hover_text(format!("{} ({})", rec.name, rec.kind));
                 if r.clicked() {
                     let add = ui.input(|i| i.modifiers.shift);
-                    actions.push(LayerAction::Cmd(
-                        "select.by_id",
-                        json!({ "id": rec.id.0, "add": add }),
-                    ));
+                    let arg = json!({ "id": rec.id.0, "add": add });
+                    actions.push(LayerAction::Cmd("select.by_id", arg));
                 }
                 r.context_menu(|ui| {
                     if ui.button("Change to Current Layer").clicked() {
@@ -246,6 +256,10 @@ impl LaikaWorkbench {
                     Shape::rect_filled(r, 0.0, to_color32(tokens.row_selected)),
                 );
             }
+        }
+        if last < row_indices.len() {
+            let rem = (row_indices.len() - last) as f32 * row_h;
+            let _ = ui.allocate_exact_size(egui::vec2(ui.available_width(), rem), Sense::hover());
         }
     }
 }

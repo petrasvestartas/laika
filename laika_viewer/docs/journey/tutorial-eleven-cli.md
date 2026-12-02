@@ -10,9 +10,9 @@ Build `apps/laika-viewer-cli` (`8` files) providing headless batch execution (`e
 
 `apps/laika-viewer-cli` links `L0`–`L5` and `laika-viewer-mcp` without `egui`, `eframe`, or `winit`:
 
-- **Batch modeling (`main.rs`, `render_pb.rs`):** `exec` runs `--open`, `--cmd`, `--save`, `--export-obj`, and `--render` (`--gizmo-handle <0..=12>`); `render-pb` unpacks `.pb`/`.pb.gz` behind a `128 MiB + 1` cap to `.png` or `P6` `.ppm`.
+- **Batch modeling (`main.rs`, `render_pb.rs`):** `exec` runs `--open`, `--cmd`, `--save`, `--export-obj`, and `--render` (`--gizmo-handle <0..=12>`); `render-pb` decodes `.pb`/`.pb.gz` via `decode_session_pb` (`512 MiB` cap) to `.png` or `P6` `.ppm`.
 - **26-figure gallery (`sheets.rs`, `scenes.rs`, `gallery.rs`):** `render-tutorials` loads a `.ttf` via `load_diagram_font`, rasterizes `13` `explain-*.png` sheets, and renders `13` `t01..t13.png` `wgpu` scenes.
-- **Audit and verifier (`audit.rs`, `verify.rs`):** `audit_retypeability_and_snippets` enforces `<= 280` lines across all `217` workspace files, `1:1` `### Step` `--8<--` parity, and `L0`–`L6` `Cargo.toml` rules; `verify-stages` compiles Stages `01..=13` against a shared `CARGO_TARGET_DIR`.
+- **Audit and verifier (`audit.rs`, `verify.rs`):** `audit_retypeability_and_snippets` enforces `<= 280` lines across all `233` workspace files, `1:1` `### Step` `--8<--` parity, and `L0`–`L6` `Cargo.toml` rules; `verify-stages` compiles Stages `01..=13` against a shared `CARGO_TARGET_DIR`.
 
 ## Prerequisites and owned files
 
@@ -38,7 +38,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml`:
 
 ## Core code walkthrough
 
-### Analytical `BRep::cut_by_plane` frusta and gzip-guarded framing (`apps/laika-viewer-cli/src/scenes.rs:215:251`, `apps/laika-viewer-cli/src/render_pb.rs:12:148`)
+### Analytical `BRep::cut_by_plane` frusta and headless `.pb` framing (`apps/laika-viewer-cli/src/scenes.rs:215:251`, `apps/laika-viewer-cli/src/render_pb.rs:10:130`)
 
 ![3D analytical BRep::cut_by_plane half-space frustum cap and aspect-matched orthographic framing](../screenshots/tutorials/explain-11-cli.png)
 
@@ -46,25 +46,25 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml`:
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/scenes.rs:215:251"
 ```
 
-`build_plane_cut_scene` slices a `220 × 220 × 400 mm` `BRep` box and a `280 × 360 mm` `BRep` pyramid with `BRep::cut_by_plane(&plane)` beside an extruded rational `NURBS` arc wall. `Plane::from_point_normal(p0, n, Some(true))` normalizes `n`, and `cut_by_plane` retains `(x - p0) · n >= 0` while sealing the oblique loop with a planar cap; downward normals (`n_z < 0`) keep the grounded lower solids.
+`build_plane_cut_scene` slices a `220 × 220 × 400 mm` `BRep` box and a `280 × 360 mm` `BRep` pyramid with `BRep::cut_by_plane(&plane)` beside an extruded rational `NURBS` arc wall. `Plane::from_point_normal(p0, n, Some(true))` normalizes `n`, and `cut_by_plane` retains `(x - p0) · n >= 0` while sealing the oblique loop with a planar cap; downward normals (`n_z < 0`) keep the lower solids resting on `Z = 0`.
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs:12:148"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs:10:130"
 ```
 
-`unpack_maybe_gzip` checks the `[0x1f, 0x8b]` gzip header and caps `GzDecoder` with `.take(cap + 1)` (`128 MiB`) to reject zip bombs. `run_render_pb` fits `bounds` to `width / height` before converting `VIEWER_TARGET=x,y,z` millimetres into SI `doc.camera.target_m`, then writes binary `P6` `.ppm` RGB triplets or RGBA8 `.png` bytes.
+`run_render_pb` delegates `.pb`/`.pb.gz` decompression and finiteness checks (`512 MiB` cap) to `laika_viewer_io::decode_session_pb`, fits `bounds` to `width / height` before converting `VIEWER_TARGET=x,y,z` millimetres into SI `doc.camera.target_m`, and writes binary `P6` `.ppm` RGB triplets (`as_chunks::<4>()`) or RGBA8 `.png` bytes.
 
-### Static audit and Stage 04 split-crate materializer (`apps/laika-viewer-cli/src/audit.rs:29:121`, `apps/laika-viewer-cli/src/verify.rs:106:214`)
+### Static audit and Stage 04 split-crate materializer (`apps/laika-viewer-cli/src/audit.rs:28:121`, `apps/laika-viewer-cli/src/verify.rs:106:216`)
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:29:121"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:28:121"
 ```
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:106:214"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:106:216"
 ```
 
-`audit_retypeability_and_snippets` scans all `217` `.rs`, `.wgsl`, `.toml`, and `.html` workspace files, checking `line_count <= 280`, ranged `--8<--` bounds, `step_count == full_in_build`, and unique file ownership across Tutorials `1..=13`. In `verify.rs`, `materialize_stage` copies cumulative crates from `ALL_CRATE_DIRS`, emitting the `10`-module + `7`-shader subset of `crates/render` at Stage `04` and running a standalone `trunk build` at Stage `13`.
+`audit_retypeability_and_snippets` scans all `233` `.rs`, `.wgsl`, `.toml`, and `.html` workspace files, checking `line_count <= 280`, ranged `--8<--` bounds, `step_count == full_in_build`, and unique file ownership across Tutorials `1..=13`. In `verify.rs`, `materialize_stage` copies cumulative crates from `ALL_CRATE_DIRS`, emitting the `11`-module + `9`-shader subset of `crates/render` at Stage `04` and running a standalone `trunk build` at Stage `13`.
 
 ## Build
 
@@ -126,7 +126,7 @@ Materializes Stages `01..=13` in isolated directories and runs `clippy -D warnin
 
 ### Step 8 · `apps/laika-viewer-cli/src/render_pb.rs`
 
-Decodes raw or `.pb.gz` protobuf sessions (`128 MiB` cap), applies `VIEWER_*` camera and shading overrides, and writes `.png` or `.ppm` images.
+Decodes raw or `.pb.gz` protobuf sessions (`512 MiB` cap via `decode_session_pb`), applies `VIEWER_*` camera and shading overrides, and writes `.png` or `.ppm` images.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs"

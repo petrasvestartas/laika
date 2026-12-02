@@ -1,9 +1,8 @@
-//! Cropped `19x19 px` `Rg32Uint` GPU ID picking (`(entity_slot, sub_id)`) with Reverse-Z
-//! depth testing, sub-object edge/face filtering, and `256`-byte row-aligned readback.
+//! Cropped `19x19 px` (`4.3 KB` total VRAM) `Rg32Uint` GPU ID picking (`(entity_slot, sub_id)`)
+//! supporting meshes, paged strokes/points (`TriangleStrip`), and GPU-subdivided NURBS spans.
 
-use crate::pipelines::{
-    DEPTH_FORMAT, begin_cad_pass, marker_vbo_layout, mesh_vbo_layout, stroke_vbo_layout,
-};
+pub(crate) use crate::pick_pipes::PickPipelines;
+use crate::pipelines::begin_cad_pass;
 use crate::scene_gpu::SceneGpu;
 use laika_viewer_model::EntityId;
 #[cfg(not(target_arch = "wasm32"))]
@@ -14,7 +13,9 @@ use {
 };
 
 pub const PICK_WGSL: &str = include_str!("shaders/pick.wgsl");
+pub const NURBS_PICK_WGSL: &str = include_str!("shaders/nurbs_pick.wgsl");
 pub const PICK_RADIUS: u32 = 9;
+pub const MAX_PICK_DIM: u32 = 2 * PICK_RADIUS + 1;
 pub const PICK_ROW_BYTES: u32 = 256;
 pub const EDGE_SUB_TAG: u32 = 0x8000_0000;
 
@@ -43,12 +44,11 @@ impl PickWindow {
         let (x0, y0) = (cursor_x.saturating_sub(9), cursor_y.saturating_sub(9));
         let span =
             |c: u32, o: u32, lim: u32| (c + PICK_RADIUS + 1).min(lim).saturating_sub(o).max(1);
-        let (w, h) = (span(cursor_x, x0, vw), span(cursor_y, y0, vh));
         Self {
             x0,
             y0,
-            w,
-            h,
+            w: span(cursor_x, x0, vw),
+            h: span(cursor_y, y0, vh),
             cursor_x,
             cursor_y,
         }
@@ -64,31 +64,6 @@ pub struct PickHit {
     pub is_edge: bool,
 }
 
-pub(crate) struct PickPipelines {
-    pub mesh: wgpu::RenderPipeline,
-    pub stroke: wgpu::RenderPipeline,
-    pub point: wgpu::RenderPipeline,
-}
-
-impl PickPipelines {
-    pub fn new(dev: &wgpu::Device, bgl: &wgpu::BindGroupLayout) -> Self {
-        let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("pick-wgsl"),
-            source: wgpu::ShaderSource::Wgsl(PICK_WGSL.into()),
-        });
-        let layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("pick-layout"),
-            bind_group_layouts: &[Some(bgl)],
-            immediate_size: 0,
-        });
-        Self {
-            mesh: pick_pipeline(dev, &layout, &shader, "vs_mesh", mesh_vbo_layout()),
-            stroke: pick_pipeline(dev, &layout, &shader, "vs_stroke", stroke_vbo_layout()),
-            point: pick_pipeline(dev, &layout, &shader, "vs_point", marker_vbo_layout()),
-        }
-    }
-}
-
 pub(crate) fn encode_pick_pass(
     enc: &mut wgpu::CommandEncoder,
     pipes: &PickPipelines,
@@ -99,37 +74,56 @@ pub(crate) fn encode_pick_pass(
     filter: PickFilter,
 ) {
     let (id_tex, id_view, depth_view) = targets;
-    let (bg, [vbo, ibo, sbo, mbo], [idx_cnt, str_cnt, mrk_cnt]) = gpu.buffers_for_pick();
+    let [idx_cnt, _, str_cnt, mrk_cnt] = gpu.counts;
     {
         let mut pass = begin_cad_pass(enc, id_view, depth_view, Some(wgpu::Color::TRANSPARENT));
-        pass.set_scissor_rect(win.x0, win.y0, win.w, win.h);
-        pass.set_bind_group(0, bg, &[]);
+        pass.set_viewport(0.0, 0.0, win.w as f32, win.h as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, win.w, win.h);
+        pass.set_bind_group(0, &gpu.bind_group, &[]);
+        pass.set_bind_group(1, &pipes.crop_bg, &[]);
         if idx_cnt > 0 {
             pass.set_pipeline(&pipes.mesh);
-            pass.set_vertex_buffer(0, vbo.slice(..));
-            pass.set_index_buffer(ibo.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_vertex_buffer(0, gpu.vertex_buf.slice(..));
+            pass.set_index_buffer(gpu.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..idx_cnt, 0, 0..1);
         }
         if filter != PickFilter::Faces && str_cnt > 0 {
             pass.set_pipeline(&pipes.stroke);
-            pass.set_vertex_buffer(0, sbo.slice(..));
-            pass.draw(0..6, 0..str_cnt);
+            for (buf, cnt) in &gpu.stroke_chunks {
+                if *cnt > 0 {
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(0..6, 0..*cnt);
+                }
+            }
         }
         if filter == PickFilter::Any && mrk_cnt > 0 {
             pass.set_pipeline(&pipes.point);
-            pass.set_vertex_buffer(0, mbo.slice(..));
-            pass.draw(0..6, 0..mrk_cnt);
+            for (buf, cnt) in &gpu.marker_chunks {
+                if *cnt > 0 {
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(0..4, 0..*cnt);
+                }
+            }
+        }
+        let (ns_q, nc_s) = (gpu.nurbs.total_surf_quads(), gpu.nurbs.curve_segs());
+        if ns_q > 0 || (filter != PickFilter::Faces && nc_s > 0) {
+            pass.set_bind_group(1, gpu.nurbs.bg(), &[]);
+            pass.set_bind_group(2, &pipes.crop_bg, &[]);
+            if ns_q > 0 {
+                pass.set_pipeline(&pipes.nurbs_surf);
+                pass.draw(0..6, 0..ns_q);
+            }
+            if filter != PickFilter::Faces && nc_s > 0 {
+                pass.set_pipeline(&pipes.nurbs_curve);
+                pass.draw(0..6, 0..nc_s);
+            }
         }
     }
     enc.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: id_tex,
             mip_level: 0,
-            origin: wgpu::Origin3d {
-                x: win.x0,
-                y: win.y0,
-                z: 0,
-            },
+            origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,
         },
         wgpu::TexelCopyBufferInfo {
@@ -172,10 +166,9 @@ pub fn decode_pick_window(raw: &[u8], win: PickWindow, filter: PickFilter) -> Op
             let better =
                 best.is_none_or(|b| (distance_px_sq, !is_edge) < (b.distance_px_sq, !b.is_edge));
             if distance_px_sq <= max_d2 && better {
-                let sub_id = raw_sub & !EDGE_SUB_TAG;
                 best = Some(PickHit {
                     entity,
-                    sub_id,
+                    sub_id: raw_sub & !EDGE_SUB_TAG,
                     distance_px_sq,
                     is_edge,
                 });
@@ -185,7 +178,7 @@ pub fn decode_pick_window(raw: &[u8], win: PickWindow, filter: PickFilter) -> Op
     best
 }
 
-/// Synchronous GPU ID pick inside a `19x19 px` window centered on `(cx, cy)` (`native`).
+/// Synchronous GPU ID pick inside a cropped `19x19 px` window centered on `(cx, cy)` (`native`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn pick_id_at(
     rd: &RenderDevice,
@@ -195,16 +188,28 @@ pub fn pick_id_at(
     cx: u32,
     cy: u32,
 ) -> Result<Option<PickHit>> {
-    let (w, h) = (vw.clamp(1, 4_096), vh.clamp(1, 4_096));
-    let pipes = PickPipelines::new(&rd.device, gpu.bind_group_layout());
+    let (w, h) = (vw.clamp(1, 8_192), vh.clamp(1, 8_192));
+    let pipes = PickPipelines::new(
+        &rd.device,
+        gpu.bind_group_layout(),
+        gpu.nurbs_bind_group_layout(),
+    );
     let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
-    let id_tex = create_tex_2d(&rd.device, "pick", w, h, wgpu::TextureFormat::Rg32Uint, u);
-    let depth_tex = create_depth_texture(&rd.device, w, h);
+    let id_tex = create_tex_2d(
+        &rd.device,
+        "pick",
+        MAX_PICK_DIM,
+        MAX_PICK_DIM,
+        wgpu::TextureFormat::Rg32Uint,
+        u,
+    );
+    let depth_tex = create_depth_texture(&rd.device, MAX_PICK_DIM, MAX_PICK_DIM);
     let (id_v, dv, win) = (
         id_tex.create_view(&Default::default()),
         depth_tex.create_view(&Default::default()),
         PickWindow::around([cx, cy], [w, h]),
     );
+    pipes.write_crop(&rd.queue, win);
     let rb = rd.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("pick-rb"),
         size: u64::from(PICK_ROW_BYTES) * u64::from(win.h),
@@ -212,8 +217,15 @@ pub fn pick_id_at(
         mapped_at_creation: false,
     });
     let mut enc = rd.device.create_command_encoder(&Default::default());
-    let tgts = (&id_tex, &id_v, &dv);
-    encode_pick_pass(&mut enc, &pipes, gpu, tgts, &rb, win, PickFilter::Any);
+    encode_pick_pass(
+        &mut enc,
+        &pipes,
+        gpu,
+        (&id_tex, &id_v, &dv),
+        &rb,
+        win,
+        PickFilter::Any,
+    );
     rd.queue.submit(Some(enc.finish()));
     let raw = map_buffer_sync(&rd.device, &rb)?;
     Ok(decode_pick_window(&raw, win, PickFilter::Any))
@@ -234,46 +246,4 @@ pub(crate) fn map_buffer_sync(dev: &wgpu::Device, buf: &wgpu::Buffer) -> Result<
     let data = slice.get_mapped_range().to_vec();
     buf.unmap();
     Ok(data)
-}
-
-fn pick_pipeline(
-    dev: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    module: &wgpu::ShaderModule,
-    vs_entry: &str,
-    vbo: wgpu::VertexBufferLayout<'_>,
-) -> wgpu::RenderPipeline {
-    let tgt = wgpu::ColorTargetState {
-        format: wgpu::TextureFormat::Rg32Uint,
-        blend: None,
-        write_mask: wgpu::ColorWrites::ALL,
-    };
-    let compilation_options = Default::default();
-    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(vs_entry),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some(vs_entry),
-            buffers: &[vbo],
-            compilation_options,
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some("fs_pick"),
-            targets: &[Some(tgt)],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
 }

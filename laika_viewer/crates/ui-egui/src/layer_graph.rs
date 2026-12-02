@@ -1,11 +1,13 @@
-//! Collapsible `Graph · N edges` table and deferred `LayerAction` dispatcher for the
-//! Session Viewer right-side `Layers` panel.
+//! Collapsible virtualized `Graph · N edges` table and `O(N)` deferred `LayerAction`
+//! dispatcher for the Session Viewer right-side `Layers` panel.
 
 use crate::layer_actions::LayerAction;
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Align2, ScrollArea, Sense, Shape, TextStyle};
+use laika_viewer_model::EntityId;
 use serde_json::json;
+use std::collections::HashSet;
 
 impl LaikaWorkbench {
     pub(crate) fn draw_graph_section(
@@ -67,12 +69,10 @@ impl LaikaWorkbench {
         ScrollArea::vertical()
             .id_salt("graph-edges")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (u, v) in edges {
-                    let (ra, rb) = (
-                        self.doc.records.iter().find(|r| r.guid == u),
-                        self.doc.records.iter().find(|r| r.guid == v),
-                    );
+            .show_rows(ui, row_h, edges.len(), |ui, range| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (u, v) in &edges[range] {
+                    let (ra, rb) = (self.doc.record_by_guid(u), self.doc.record_by_guid(v));
                     let na = ra.map_or(u.as_str(), |r| &r.name);
                     let nb = rb.map_or(v.as_str(), |r| &r.name);
                     let (rr, resp) = ui.allocate_exact_size(
@@ -102,23 +102,34 @@ impl LaikaWorkbench {
             LayerAction::Cmd(id, params) => self.invoke(id, params),
             LayerAction::SelectLayer(lid, add) => {
                 let sub = self.doc.descendant_layers(lid);
-                let ids: Vec<_> = self
+                let lock_map = self.doc.layer_lock_map();
+                let ids: Vec<EntityId> = self
                     .doc
                     .records
                     .iter()
                     .filter(|r| {
-                        sub.contains(&r.layer) && r.visible && !self.doc.is_entity_locked(r.id)
+                        sub.contains(&r.layer)
+                            && r.visible
+                            && !r.locked
+                            && !lock_map.get(&r.layer).copied().unwrap_or(false)
                     })
                     .map(|r| r.id)
                     .collect();
                 if !add {
-                    self.doc.selection.clear();
-                }
-                for id in ids {
-                    if !self.doc.selection.contains(id) {
-                        self.doc.selection.selected.push(id);
+                    self.doc.selection.selected = ids;
+                } else {
+                    let mut seen: HashSet<EntityId> =
+                        self.doc.selection.selected.iter().copied().collect();
+                    for id in ids {
+                        if seen.insert(id) {
+                            self.doc.selection.selected.push(id);
+                        }
                     }
                 }
+                (
+                    self.doc.selection.sub_target,
+                    self.doc.selection.active_sub_id,
+                ) = (None, None);
                 self.doc.bump_instance_revision();
             }
             LayerAction::ToggleObjectVis(eid) => {

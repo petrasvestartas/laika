@@ -1,6 +1,6 @@
 //! Live scene polling (`?live=1` or `?live=<manifest_url>`, `?poll=<sec>` default `5` s)
 //! tracking HTTP `ETag`, `Last-Modified`, and 64-bit FNV-1a byte hashes so republished
-//! `.yaml` + `.pb`/`.pb.gz` scenes hot-swap geometry while preserving camera and display!
+//! `.yaml` + `.pb`/`.pb.gz`/Potree scenes hot-swap geometry while preserving camera and display!
 
 use crate::scene::{DATA_BASE, LIVE_SCENE, data_base, dir_of, is_local_url, safe_scene};
 use std::collections::BTreeMap;
@@ -170,12 +170,18 @@ async fn poll_once(
                 if let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim)
                     && !f.is_empty()
                 {
-                    let url = crate::scene::resolve_item_url(&cfg.base, f);
-                    if let Some(b) = fetch_checked(&url, revs).await? {
-                        cached.insert(url.clone(), b);
-                        any_changed = true;
+                    let mut paths = vec![f.to_owned()];
+                    if let Some((h, o)) = laika_viewer_io::potree2_sibling_paths(f) {
+                        paths.extend([h, o]);
                     }
-                    item_urls.push((f.to_owned(), url));
+                    for rel in paths {
+                        let url = crate::scene::resolve_item_url(&cfg.base, &rel);
+                        if let Some(b) = fetch_checked(&url, revs).await? {
+                            cached.insert(url.clone(), b);
+                            any_changed = true;
+                        }
+                        item_urls.push((rel, url));
+                    }
                 }
             }
         }

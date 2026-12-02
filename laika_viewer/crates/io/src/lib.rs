@@ -91,18 +91,27 @@ fn load_potree_pair(
     fn base_of(s: &str) -> &str {
         s.rsplit(['/', '\\']).next().unwrap_or(s)
     }
-    let cloud = load_potree2_with(name, mb, PotreeOptions::default(), |sib| {
+    let find_slice = |sib: &str| -> Result<&[u8]> {
         let want = base_of(sib);
         pairs
             .iter()
             .find(|(n, _)| base_of(n).eq_ignore_ascii_case(want))
-            .map(|(_, b)| b.to_vec())
+            .map(|(_, b)| *b)
             .ok_or_else(|| {
                 Error::io(format!(
                     "missing `{want}` (include hierarchy.bin & octree.bin)"
                 ))
             })
-    })?;
+    };
+    validate_bytes_len(mb.len(), name)?;
+    let meta_json = core::str::from_utf8(mb).map_err(|e| Error::io(e.to_string()))?;
+    let (hier_path, oct_path) = potree2_sibling_paths(name).ok_or_else(|| Error::invalid(name))?;
+    let cloud = decode_potree2(
+        meta_json,
+        find_slice(&hier_path)?,
+        find_slice(&oct_path)?,
+        PotreeOptions::default(),
+    )?;
     if !*snap {
         doc.snapshot_for_undo();
         *snap = true;

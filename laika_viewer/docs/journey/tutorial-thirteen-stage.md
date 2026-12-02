@@ -511,7 +511,7 @@ Builds 2D `Content::Drawing` shapes (`Stage::flat_draws`) with `32`-vertex open-
 
 ### Step 44 · `crates/stage/src/draw.rs`
 
-Materializes pixel-space primitives in `prims_of`, builds `28`-vertex rectangle perimeters (`rounded`), captures vanish `snapshot`s, and traces `box_draws`.
+Materializes pixel-space primitives in `prims_of`, builds `28`-vertex rectangle perimeters, captures vanish `snapshot`s, and traces `box_draws`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/draw.rs"

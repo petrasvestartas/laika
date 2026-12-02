@@ -1,9 +1,8 @@
 //! Session Viewer right-side hierarchical `Layers` panel (`show_layers_panel = false` at
 //! startup, requested via `layer` / `layers` / `Layers On` / `Layers Off` / `Layers All`):
-//! `#f5f5f5` strip with ONLY `–`/`+` at top-left, checkmark `✓` / bulb / lock / swatch rows,
-//! full-width yellow selection highlight, and collapsible `Graph · N edges` table.
+//! `#f5f5f5` strip with `O(N)` precomputed rollup stats and virtualized object/graph rows.
 
-use crate::layer_actions::{LayerAction, draw_inline_rename, layer_context_menu};
+use crate::layer_actions::{LayerAction, LayerRollup, draw_inline_rename, layer_context_menu};
 use crate::layer_widgets::{
     draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
 };
@@ -86,13 +85,7 @@ impl LaikaWorkbench {
                 } else {
                     rest
                 };
-                let roots: Vec<LayerId> = self
-                    .doc
-                    .layers
-                    .iter()
-                    .filter(|l| l.parent.is_none_or(|p| self.doc.layer(p).is_none()))
-                    .map(|l| l.id)
-                    .collect();
+                let rollup = LayerRollup::build(&self.doc);
 
                 ScrollArea::vertical()
                     .id_salt("layer-rows")
@@ -102,8 +95,8 @@ impl LaikaWorkbench {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.spacing_mut().interact_size.y = h;
                         ui.spacing_mut().button_padding.y = 0.0;
-                        for rid in roots {
-                            self.draw_layer_subtree(ui, rid, 0, h, &mut actions);
+                        for &rid in &rollup.roots {
+                            self.draw_layer_subtree(ui, rid, 0, h, &rollup, &mut actions);
                         }
                     });
 
@@ -127,6 +120,7 @@ impl LaikaWorkbench {
         lid: LayerId,
         depth: usize,
         row_h: f32,
+        rollup: &LayerRollup,
         actions: &mut Vec<LayerAction>,
     ) {
         if depth > 12 {
@@ -135,37 +129,15 @@ impl LaikaWorkbench {
         let Some(layer) = self.doc.layer(lid).cloned() else {
             return;
         };
-        let child_layers: Vec<LayerId> = self
-            .doc
-            .layers
-            .iter()
-            .filter(|l| l.parent == Some(lid))
-            .map(|l| l.id)
-            .collect();
-        let child_objs: Vec<_> = self
-            .doc
-            .records
-            .iter()
-            .filter(|r| r.layer == lid)
-            .cloned()
-            .collect();
-        let has_children = !child_layers.is_empty() || !child_objs.is_empty();
+        let child_layers = rollup.children.get(&lid).map_or(&[][..], Vec::as_slice);
+        let child_rows = rollup.direct_rows.get(&lid).map_or(&[][..], Vec::as_slice);
+        let has_children = !child_layers.is_empty() || !child_rows.is_empty();
         let is_open = self.layers_ui.expanded.contains(&lid);
         let is_current = self.doc.active_layer == lid;
-        let sub = self.doc.descendant_layers(lid);
-        let sub_objs: Vec<_> = self
-            .doc
-            .records
-            .iter()
-            .filter(|r| sub.contains(&r.layer))
-            .collect();
-        let sel_objs: Vec<_> = sub_objs
-            .iter()
-            .copied()
-            .filter(|r| r.visible && !self.doc.is_entity_locked(r.id))
-            .collect();
-        let row_sel =
-            !sel_objs.is_empty() && sel_objs.iter().all(|r| self.doc.selection.contains(r.id));
+        let (sub_total, sub_sel_cap, sub_sel_cnt) = rollup.stats(lid);
+        let row_sel = sub_sel_cap > 0 && sub_sel_cnt == sub_sel_cap;
+        let eff_vis = rollup.vis_map.get(&lid).copied().unwrap_or(layer.visible);
+        let eff_lock = rollup.lock_map.get(&lid).copied().unwrap_or(layer.locked);
         let tokens = &self.doc.theme;
         let strip = ui.painter().add(egui::Shape::Noop);
 
@@ -195,7 +167,7 @@ impl LaikaWorkbench {
                 );
             } else {
                 let ink = to_color32(tokens.ink_primary);
-                let tip = format!("{} · {} objects", layer.name, sub_objs.len());
+                let tip = format!("{} · {} objects", layer.name, sub_total);
                 let resp = draw_left_label(ui, name_w, row_h, &layer.name, ink).on_hover_text(tip);
                 if resp.double_clicked() || resp.triple_clicked() {
                     actions.push(LayerAction::Cmd(
@@ -217,36 +189,21 @@ impl LaikaWorkbench {
                         &layer.name,
                         is_root,
                         is_current,
-                        sub_objs.len(),
+                        sub_total,
                         &mut self.layers_ui.expanded,
                         actions,
                     );
                 });
             }
 
-            let vis = draw_vis_icon(
-                ui,
-                is_current,
-                layer.visible,
-                self.doc.is_layer_visible(lid),
-                row_h,
-                tokens,
-            );
+            let vis = draw_vis_icon(ui, is_current, layer.visible, eff_vis, row_h, tokens);
             if vis.clicked() && !is_current {
                 actions.push(LayerAction::Cmd(
                     "layer.set_visible",
                     json!({ "layer_id": lid.0 }),
                 ));
             }
-            if draw_lock_icon(
-                ui,
-                layer.locked,
-                self.doc.is_layer_locked(lid),
-                row_h,
-                tokens,
-            )
-            .clicked()
-            {
+            if draw_lock_icon(ui, layer.locked, eff_lock, row_h, tokens).clicked() {
                 actions.push(LayerAction::Cmd(
                     "layer.set_locked",
                     json!({ "layer_id": lid.0 }),
@@ -270,10 +227,10 @@ impl LaikaWorkbench {
             );
         }
         if is_open {
-            for sub_id in child_layers {
-                self.draw_layer_subtree(ui, sub_id, depth + 1, row_h, actions);
+            for &sub_id in child_layers {
+                self.draw_layer_subtree(ui, sub_id, depth + 1, row_h, rollup, actions);
             }
-            self.draw_layer_object_rows(ui, lid, depth, row_h, &child_objs, actions);
+            self.draw_layer_object_rows(ui, lid, depth, row_h, child_rows, rollup, actions);
         }
     }
 }

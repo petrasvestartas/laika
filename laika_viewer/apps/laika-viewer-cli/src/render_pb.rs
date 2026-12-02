@@ -6,24 +6,6 @@ use laika_viewer_io::decode_session_pb;
 use laika_viewer_model::{LayerId, Rgba8};
 use laika_viewer_render::{DisplayStyle, RenderDevice, encode_rgba_png, render_scene_with_options};
 use serde_json::json;
-use std::io::Read;
-
-/// Transparently unpack gzipped `.pb` files (capped at `128 MiB` decompressed).
-pub fn unpack_maybe_gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if !bytes.starts_with(&[0x1f, 0x8b]) {
-        return Ok(bytes.to_vec());
-    }
-    let mut out = Vec::new();
-    let cap = 128 * 1024 * 1024_u64;
-    flate2::read::GzDecoder::new(bytes)
-        .take(cap + 1)
-        .read_to_end(&mut out)
-        .map_err(|e| format!("gzip unpack failed: {e}"))?;
-    if out.len() as u64 > cap {
-        return Err("decompressed .pb exceeds 128 MiB limit".to_owned());
-    }
-    Ok(out)
-}
 
 pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     let out_path = args
@@ -32,8 +14,8 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     let pb_path = args
         .get(1)
         .ok_or("usage: render-pb <out.png|out.ppm> <in.pb>")?;
-    let raw = unpack_maybe_gzip(&std::fs::read(pb_path).map_err(|e| e.to_string())?)?;
-    let session = decode_session_pb(&raw).map_err(|e| e.to_string())?;
+    let file_bytes = std::fs::read(pb_path).map_err(|e| e.to_string())?;
+    let session = decode_session_pb(&file_bytes).map_err(|e| e.to_string())?;
     let mut doc = Document::new();
     doc.load_session(session, LayerId::DEFAULT);
 

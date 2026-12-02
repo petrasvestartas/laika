@@ -1,7 +1,7 @@
 //! Potree 2.0 metadata schema (`metadata.json`), binary point-record layout parser,
-//! sibling file path helpers, and default octree LOD builder.
+//! sibling file path helpers, and single-pass default octree LOD builder.
 
-use laika_rs::PointCloud;
+use laika_rs::{PointCloud, proto::PointCloud as ProtoCloud};
 use laika_viewer_model::{Error, Result, ensure_bounded_mm, ensure_finite3};
 use serde::Deserialize;
 
@@ -25,8 +25,8 @@ impl Default for PotreeOptions {
     fn default() -> Self {
         Self {
             unit_scale: 1_000.0,
-            max_points: 5_000_000,
-            max_nodes: 250_000,
+            max_points: 12_000_000,
+            max_nodes: 500_000,
             point_size: 3.0,
         }
     }
@@ -105,6 +105,19 @@ pub(crate) struct PotreeLayout {
 }
 
 impl PotreeLayout {
+    pub fn alloc_proto(&self, meta: &PotreeMetadata, max_pts: usize, oct_len: usize) -> ProtoCloud {
+        let est = usize::try_from(meta.points)
+            .unwrap_or(max_pts)
+            .min(max_pts)
+            .min(oct_len / self.stride.max(1));
+        ProtoCloud {
+            coords: Vec::with_capacity(est * 3),
+            colors: Vec::with_capacity(if self.color.is_some() { est * 4 } else { 0 }),
+            normals: Vec::with_capacity(if self.normal.is_some() { est * 3 } else { 0 }),
+            ..ProtoCloud::default()
+        }
+    }
+
     pub fn from_metadata(meta: &PotreeMetadata, unit_scale: f64) -> Result<Self> {
         let encoding = meta.encoding.trim();
         if !encoding.is_empty() && !encoding.eq_ignore_ascii_case("DEFAULT") {
@@ -129,11 +142,7 @@ impl PotreeLayout {
         let root_spacing_mm =
             positive_or(meta.spacing * unit_scale, (root_size_mm / 128.0).max(1e-6));
 
-        let mut stride = 0_usize;
-        let mut position = None;
-        let mut color = None;
-        let mut normal = None;
-
+        let (mut stride, mut position, mut color, mut normal) = (0_usize, None, None, None);
         for attr in &meta.attributes {
             let offset = stride;
             let name = attr.name.trim().to_ascii_lowercase();
@@ -217,12 +226,25 @@ pub fn potree2_sibling_paths(entry: &str) -> Option<(String, String)> {
 
 pub fn build_default_lod(cloud: &mut PointCloud) {
     if !cloud.is_empty() && !cloud.has_lod() {
-        let mut spacing = 1e-6_f64;
-        for axis in 0..3 {
-            let values = || cloud.coords().iter().skip(axis).step_by(3).copied();
-            let span = values().fold(f64::MIN, f64::max) - values().fold(f64::MAX, f64::min);
-            spacing = spacing.max(span / 128.0);
+        let (mut mn, mut mx) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for c in cloud.coords().chunks_exact(3) {
+            mn = [mn[0].min(c[0]), mn[1].min(c[1]), mn[2].min(c[2])];
+            mx = [mx[0].max(c[0]), mx[1].max(c[1]), mx[2].max(c[2])];
         }
-        cloud.build_lod(spacing, 4_096);
+        let span = (mx[0] - mn[0]).max(mx[1] - mn[1]).max(mx[2] - mn[2]);
+        cloud.build_lod((span / 128.0).max(1e-6), 4_096);
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn load_potree_named(p: &std::path::Path) -> Result<(PointCloud, String)> {
+    let c = crate::potree::load_potree_path(p, PotreeOptions::default())?;
+    let d = if p.is_dir() { Some(p) } else { p.parent() };
+    let dn = d.and_then(|x| x.file_name()).and_then(|s| s.to_str());
+    let nm = Some(c.name.as_str())
+        .filter(|s| !s.is_empty() && *s != "potree")
+        .or(dn)
+        .unwrap_or("potree")
+        .to_owned();
+    Ok((c, nm))
 }

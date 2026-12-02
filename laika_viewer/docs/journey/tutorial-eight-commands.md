@@ -386,7 +386,7 @@ All `114` command IDs pass `CommandId::parse`, and the modeling, surfacing, topo
 Predict two geometric measurements from `commands_measure_ext.rs` and `commands_view.rs`:
 
 1. **NURBS cylinder lateral area:** Lofting two rational NURBS circles of radius `R = 100 mm` at `Z = 0` and `Z = 250 mm` (`Nurbs Surface Loft Straight`) yields what `measure.area` value (`2 · π · 100 · 250`), and does display mesh tolerance affect it?
-2. **Scaled perforated BRep volume:** `solid.block_with_hole 300 300 100 50` has volume `9,000,000 - π × 50² × 100 ≈ 8,214,601.8 mm³` (`≈ 0.008215 m³`). Running `Scale 2` multiplies `measure.volume` by what `xform_abs_det3` factor?
+2. **Scaled perforated BRep volume:** `solid.block_with_hole 200 200 100 40` has volume `4,000,000 - π × 40² × 100 ≈ 3,497,345.2 mm³` (`≈ 0.003497 m³`). Running `Scale 2` multiplies `measure.volume` by what `xform_abs_det3` factor?
 
 ```sh
 cargo xtest -p laika-viewer-engine -- measure_select_lock_element_snap_and_outline_commands --nocapture
@@ -394,7 +394,7 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 ```
 
 - `nurbs_surface_area` evaluates `S_u × S_v` at `8×8` Gauss–Legendre points on all four quarter-circle spans, reporting `≈ 157,079.63 mm²` (`0.157080 m²`) within `< 1 mm²` independent of display tessellation.
-- Uniform `2×` scaling yields `|det(M_3×3)| = 2³ = 8`, multiplying the local `BRep` volume by `8.0` (`≈ 0.065717 m³`) without rebuilding the `BRep`.
+- Uniform `2×` scaling yields `|det(M_3×3)| = 2³ = 8`, multiplying the local `BRep` volume by `8.0` (`≈ 0.027979 m³`) without rebuilding the `BRep`.
 
 ## Question and answer
 

@@ -5,13 +5,13 @@ use crate::limits::validate_bytes_len;
 use laika_rs::PointCloud;
 use laika_viewer_model::{Error, Result, ensure_bounded_mm, ensure_finite, ensure_finite3};
 
-const MAX_PLY_VERTICES: usize = 5_000_000;
+const MAX_PLY_VERTICES: usize = 12_000_000;
 const MAX_HEADER_LINES: usize = 1_024;
 const ROLES: [&str; 10] = [
     "x", "y", "z", "nx", "ny", "nz", "red", "green", "blue", "alpha",
 ];
 
-/// Parse an ASCII or binary little-endian Stanford `.ply` point cloud (`<= 5,000,000` vertices).
+/// Parse an ASCII or binary little-endian Stanford `.ply` point cloud (`<= 12,000,000` vertices).
 pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
     validate_bytes_len(bytes.len(), "PLY cloud")?;
     let (mut pos, mut hdr_lines, mut saw_magic, mut bin_le) = (0_usize, 0_usize, false, None);
@@ -57,7 +57,7 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
                     .parse::<usize>()
                     .map_err(|_| Error::io("PLY invalid vertex count"))?;
                 if n > MAX_PLY_VERTICES {
-                    return Err(Error::out_of_bounds("PLY vertex count exceeds 5,000,000"));
+                    return Err(Error::out_of_bounds("PLY vertex count exceeds 12,000,000"));
                 }
                 (n_verts, in_vert) = (Some(n), true);
             }
@@ -112,10 +112,14 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
         slots[6..9].iter().all(Option::is_some),
         slots[3..6].iter().all(Option::is_some),
     );
-    let cap = nv.min(65_536);
+    let ck = slots[6].filter(|_| has_c).map(|i| props[i].0).unwrap_or(1);
+    let float_c = has_c && matches!(ck, 6 | 7);
+    let cap = if is_bin { nv } else { nv.min(65_536) };
     let mut coords = Vec::with_capacity(cap * 3);
-    let mut raw_c = Vec::with_capacity(if has_c { cap } else { 0 });
+    let mut colors = Vec::with_capacity(if has_c { cap * 4 } else { 0 });
+    let mut f_cols = Vec::with_capacity(if float_c { cap } else { 0 });
     let mut normals = Vec::with_capacity(if has_n { cap * 3 } else { 0 });
+    let (mut u16_hi, mut f_unit) = (false, true);
     let mut lines = body.split(|&b| b == b'\n');
     let mut toks = Vec::new();
 
@@ -126,8 +130,9 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
                 let raw = lines
                     .next()
                     .ok_or_else(|| Error::io("PLY truncated ASCII vertices"))?;
-                let s = core::str::from_utf8(raw).map_err(|e| Error::io(e.to_string()))?;
-                let trimmed = s.trim();
+                let trimmed = core::str::from_utf8(raw)
+                    .map_err(|e| Error::io(e.to_string()))?
+                    .trim();
                 if !trimmed.is_empty() && !trimmed.starts_with("comment") {
                     toks.extend(trimmed.split_whitespace());
                 }
@@ -138,8 +143,7 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
         }
         let get = |i: usize| -> Result<f64> {
             if is_bin {
-                let row = &vbuf[vi * stride..(vi + 1) * stride];
-                Ok(read_ply_le(row, props[i]))
+                Ok(read_ply_le(&vbuf[vi * stride..(vi + 1) * stride], props[i]))
             } else {
                 toks[i]
                     .parse::<f64>()
@@ -149,12 +153,23 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
         let xyz = [get(ix)?, get(iy)?, get(iz)?];
         coords.extend(ensure_bounded_mm(xyz, "PLY vertex")?);
         if let (true, Some(ir), Some(ig), Some(ib)) = (has_c, slots[6], slots[7], slots[8]) {
-            let av = slots[9].map_or(Ok(255.0), get)?;
-            let rgba = [get(ir)?, get(ig)?, get(ib)?, av];
+            let rgba = [
+                get(ir)?,
+                get(ig)?,
+                get(ib)?,
+                slots[9].map_or(Ok(255.0), get)?,
+            ];
             for v in rgba {
                 ensure_finite(v, "PLY color")?;
             }
-            raw_c.push(rgba);
+            if float_c {
+                f_unit &= rgba[..3].iter().all(|v| (0.0..=1.0).contains(v));
+                f_cols.push(rgba.map(|v| v as f32));
+            } else {
+                let hi = if ck == 3 { 65535.0 } else { 255.0 };
+                u16_hi |= ck == 3 && rgba[..3].iter().any(|&v| v > 255.0);
+                colors.extend(rgba.map(|v| v.round().clamp(0.0, hi) as i32));
+            }
         }
         if let (true, Some(nx), Some(ny), Some(nz)) = (has_n, slots[3], slots[4], slots[5]) {
             let n = ensure_finite3([get(nx)?, get(ny)?, get(nz)?], "PLY normal")?;
@@ -162,26 +177,23 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
         }
     }
 
-    let mut colors = Vec::with_capacity(raw_c.len() * 4);
-    if let Some(ir) = slots[6].filter(|_| has_c) {
-        let ck = props[ir].0;
-        let f_unit = matches!(ck, 6 | 7)
-            && raw_c
-                .iter()
-                .all(|c| c[..3].iter().all(|v| (0.0..=1.0).contains(v)));
-        let u16_hi = ck == 3 && raw_c.iter().any(|c| c[..3].iter().any(|&v| v > 255.0));
-        for c in raw_c {
-            for (k, v) in c.into_iter().enumerate() {
-                let out = if k == 3 && slots[9].is_none() {
+    let has_a = slots[9].is_some();
+    if float_c {
+        let sc = if f_unit { 255.0_f32 } else { 1.0_f32 };
+        for [r, g, b, a] in f_cols {
+            let conv = |v: f32| (v * sc).round().clamp(0.0, 255.0) as i32;
+            colors.extend([conv(r), conv(g), conv(b), if has_a { conv(a) } else { 255 }]);
+        }
+    } else if ck == 3 {
+        for c in colors.chunks_exact_mut(4) {
+            for (k, v) in c.iter_mut().enumerate() {
+                *v = if k == 3 && !has_a {
                     255
                 } else if u16_hi {
-                    ((v.clamp(0.0, 65535.0) as u16) >> 8) as i32
+                    *v >> 8
                 } else {
-                    (v * if f_unit { 255.0 } else { 1.0 })
-                        .round()
-                        .clamp(0.0, 255.0) as i32
+                    (*v).clamp(0, 255)
                 };
-                colors.push(out);
             }
         }
     }
@@ -225,25 +237,21 @@ fn read_ply_le(r: &[u8], (k, o): (u8, usize)) -> f64 {
 }
 
 pub(crate) fn file_stem_label(name: &str) -> String {
-    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    match base.split('.').next().unwrap_or("") {
+    match name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name)
+        .split('.')
+        .next()
+        .unwrap_or("")
+    {
         "" => "Imported".to_owned(),
         s => s.to_owned(),
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn load_potree_named(p: &std::path::Path) -> Result<(PointCloud, String)> {
-    let c = crate::potree::load_potree_path(p, crate::potree::PotreeOptions::default())?;
-    let d = if p.is_dir() { Some(p) } else { p.parent() };
-    let dn = d.and_then(|x| x.file_name()).and_then(|s| s.to_str());
-    let nm = Some(c.name.as_str())
-        .filter(|s| !s.is_empty() && *s != "potree")
-        .or(dn)
-        .unwrap_or("potree")
-        .to_owned();
-    Ok((c, nm))
-}
+pub(crate) use crate::potree_meta::load_potree_named;
 
 #[cfg(test)]
 mod tests {
@@ -253,18 +261,17 @@ mod tests {
     fn imports_ascii_and_binary_le_ply_with_rgb_normals_and_trailing_faces() {
         let pa = b"ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nproperty float nx\nproperty float ny\nproperty float nz\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n12 34 56 200 100 50 0 0 5\n3 0 0 0\n";
         let ca = import_ply_bytes(pa).unwrap();
-        assert!(ca.has_lod() && ca.point_size == 3.0);
-        assert_eq!(ca.coords(), [12.0, 34.0, 56.0]);
-        assert_eq!(ca.colors(), [200, 100, 50, 255]);
-        assert_eq!(ca.normals(), [0.0, 0.0, 1.0]);
+        assert!(ca.has_lod() && ca.point_size == 3.0 && ca.coords() == [12.0, 34.0, 56.0]);
+        assert!(ca.colors() == [200, 100, 50, 255] && ca.normals() == [0.0, 0.0, 1.0]);
 
         let mut pb = b"ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty float32 x\nproperty float32 y\nproperty float32 z\nproperty ushort r\nproperty ushort g\nproperty ushort b\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n".to_vec();
         pb.extend([10.0_f32, 20.0, 30.0].map(f32::to_le_bytes).concat());
         pb.extend([65535_u16, 32896, 0].map(u16::to_le_bytes).concat());
-        pb.extend([3_u8, 0, 0, 0, 0]); // trailing face bytes ignored cleanly
+        pb.extend([3_u8, 0, 0, 0, 0]);
         let cb = import_ply_bytes(&pb).unwrap();
-        assert!(cb.has_lod() && cb.coords() == [10.0, 20.0, 30.0]);
-        assert_eq!(cb.colors(), [255, 128, 0, 255]);
+        assert!(
+            cb.has_lod() && cb.coords() == [10.0, 20.0, 30.0] && cb.colors() == [255, 128, 0, 255]
+        );
         assert!(import_ply_bytes(b"ply\nformat binary_big_endian 1.0\nend_header\n").is_err());
     }
 }

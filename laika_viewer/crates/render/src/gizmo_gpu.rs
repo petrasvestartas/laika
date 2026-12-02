@@ -222,8 +222,12 @@ impl crate::scene_gpu::SceneGpu {
         if self.counts[3] > 0 {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_pipeline(&self.point_pipe);
-            pass.set_vertex_buffer(0, self.marker_buf.slice(..));
-            pass.draw(0..6, 0..self.counts[3]);
+            for (buf, cnt) in &self.marker_chunks {
+                if *cnt > 0 {
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(0..4, 0..*cnt);
+                }
+            }
         }
     }
 
@@ -234,7 +238,7 @@ impl crate::scene_gpu::SceneGpu {
         color_view: &wgpu::TextureView,
         depth_view: &wgpu::TextureView,
     ) {
-        if self.counts[2] == 0 {
+        if self.counts[2] == 0 && self.nurbs.curve_segs() == 0 {
             return;
         }
         let dbg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -248,32 +252,19 @@ impl crate::scene_gpu::SceneGpu {
         let mut pass = crate::pass_util::begin_color_pass(enc, "ribbon-overlay", color_view, false);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_bind_group(1, &dbg, &[]);
-        pass.set_pipeline(&self.ribbon_pipe);
-        pass.set_vertex_buffer(0, self.stroke_buf.slice(..));
-        pass.draw(0..9, 0..self.counts[2]);
+        if self.counts[2] > 0 {
+            pass.set_pipeline(&self.ribbon_pipe);
+            for (buf, cnt) in &self.stroke_chunks {
+                if *cnt > 0 {
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(0..9, 0..*cnt);
+                }
+            }
+        }
+        self.nurbs.draw_curves(&mut pass, &self.bind_group, &dbg);
     }
 
     pub fn draw_gizmo_pass(&self, enc: &mut wgpu::CommandEncoder, color_view: &wgpu::TextureView) {
         self.gizmo.draw(enc, &self.bind_group, color_view);
-    }
-
-    pub fn write_instances(
-        &self,
-        rd: &crate::device::RenderDevice,
-        rows: &[laika_viewer_mesh::InstanceRow],
-    ) {
-        if !rows.is_empty() {
-            rd.queue
-                .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(rows));
-        }
-    }
-
-    pub fn buffers_for_pick(&self) -> (&wgpu::BindGroup, [&wgpu::Buffer; 4], [u32; 3]) {
-        let ([ic, _, sc, mc], vb, ib) = (self.counts, &self.vertex_buf, &self.index_buf);
-        (
-            &self.bind_group,
-            [vb, ib, &self.stroke_buf, &self.marker_buf],
-            [ic, sc, mc],
-        )
     }
 }

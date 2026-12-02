@@ -115,3 +115,46 @@ pub(crate) fn build_entry_pipeline(
         cache: None,
     })
 }
+
+pub(crate) fn color_att<'a>(
+    view: &'a wgpu::TextureView,
+    resolve_target: Option<&'a wgpu::TextureView>,
+    load: wgpu::LoadOp<wgpu::Color>,
+) -> Option<wgpu::RenderPassColorAttachment<'a>> {
+    Some(wgpu::RenderPassColorAttachment {
+        view,
+        resolve_target,
+        depth_slice: None,
+        ops: wgpu::Operations {
+            load,
+            store: wgpu::StoreOp::Store,
+        },
+    })
+}
+
+/// Open a Reverse-Z `wgpu::RenderPass` clearing on the base pass (`Some(clear)`) or loading on overlay.
+pub fn begin_cad_pass<'a>(
+    enc: &'a mut wgpu::CommandEncoder,
+    color_view: &'a wgpu::TextureView,
+    depth_view: &'a wgpu::TextureView,
+    clear: Option<wgpu::Color>,
+) -> wgpu::RenderPass<'a> {
+    let (c_load, d_load) = match clear {
+        Some(c) => (wgpu::LoadOp::Clear(c), wgpu::LoadOp::Clear(0.0)),
+        None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
+    };
+    let store = wgpu::StoreOp::Store;
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("laika-cad-pass"),
+        color_attachments: &[color_att(color_view, None, c_load)],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth_view,
+            depth_ops: Some(wgpu::Operations {
+                load: d_load,
+                store,
+            }),
+            stencil_ops: None,
+        }),
+        ..Default::default()
+    })
+}

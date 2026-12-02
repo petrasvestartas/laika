@@ -1,5 +1,5 @@
 //! Decoupled `StageIntegration` extension trait, dirty-cached `ViewportTarget` helpers
-//! (`ensure_size`, `sync_packet`, `draw_passive_rect`), and fallback 3D CAD text painter.
+//! (`ensure_size`, `sync_packet`, `draw_passive_rect`), and `O(1)` 3D CAD text painter.
 
 use crate::controls::apply_click_pick;
 use crate::hover::apply_harvested_hover;
@@ -10,8 +10,12 @@ use crate::viewport::ViewportTarget;
 use eframe::egui::{self, Align2, FontId};
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
-use laika_viewer_render::{FrameUniform, GizmoDrawState, PickKind, RenderOptions};
+use laika_viewer_render::{
+    DisplayStyle, FrameUniform, GizmoDrawState, PickKind, RenderOptions, ScenePacket,
+};
 use std::hash::{DefaultHasher, Hash, Hasher};
+
+const MAX_FALLBACK_LABELS: usize = 256;
 
 /// Optional L6 bridge attached by `laika_viewer` (`StageHost`) without coupling `ui-egui` to `stage`.
 pub trait StageIntegration {
@@ -24,7 +28,13 @@ pub trait StageIntegration {
     ) -> bool;
 
     /// Paint 3D `Text` annotations (`$TeX$` & prose) and `View Names` over the CAD viewport.
-    fn paint_cad_text(&mut self, painter: &egui::Painter, rect: egui::Rect, doc: &Document);
+    fn paint_cad_text(
+        &mut self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        doc: &Document,
+        pkt: Option<&ScenePacket>,
+    );
 }
 
 pub(crate) fn frame_signature(
@@ -60,7 +70,9 @@ pub(crate) fn frame_signature(
             }
         }
         core::mem::discriminant(&g.gizmo.align).hash(&mut h);
-        format!("{:?}", g.active_handle).hash(&mut h);
+        g.active_handle
+            .map_or(u32::MAX, |ah| ah.shader_id())
+            .hash(&mut h);
     } else {
         0_u8.hash(&mut h);
     }
@@ -91,19 +103,25 @@ impl ViewportTarget {
         if doc.revision == self.cached_revision {
             return false;
         }
+        let want_ao = doc.display.style == DisplayStyle::Arctic || doc.display.shadows;
         if doc.geom_revision == self.cached_geom_revision
             && self.cached_geom_revision != 0
             && doc.refresh_packet_instances(&mut self.cached_packet)
         {
-            let amb = self.cached_packet.ambient();
-            (self.ssao.ambient, self.ssao.footprint) =
-                (amb, self.cached_packet.floor_footprint(amb[1]));
+            (self.ssao.ambient, self.ssao.footprint) = if want_ao {
+                self.cached_packet.ambient_and_footprint()
+            } else {
+                ([0.0; 3], [0.0; 3])
+            };
             self.cached_revision = doc.revision;
             return true;
         }
         if let Ok((pkt, _, _)) = doc.build_scene_packet() {
-            let amb = pkt.ambient();
-            (self.ssao.ambient, self.ssao.footprint) = (amb, pkt.floor_footprint(amb[1]));
+            (self.ssao.ambient, self.ssao.footprint) = if want_ao {
+                pkt.ambient_and_footprint()
+            } else {
+                ([0.0; 3], [0.0; 3])
+            };
             (
                 self.cached_packet,
                 self.cached_revision,
@@ -187,13 +205,20 @@ impl ViewportTarget {
 }
 
 /// Fallback 3D `Text` & `View Names` overlay when `StageHost` is not attached (e.g. Stage 09 binary).
-pub fn paint_fallback_cad_text(painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+pub fn paint_fallback_cad_text(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    doc: &Document,
+    pkt: Option<&ScenePacket>,
+) {
     let (ink, halo) = (
         to_color32(doc.theme.ink_primary),
         to_color32(doc.theme.panel_bg),
     );
+    let vis_layers = doc.layer_visibility_map();
+    let mut drawn = 0_usize;
     for rec in &doc.records {
-        if !rec.visible || !doc.is_layer_visible(rec.layer) {
+        if !rec.visible || !vis_layers.get(&rec.layer).copied().unwrap_or(true) {
             continue;
         }
         let Some(txt) = rec
@@ -203,7 +228,7 @@ pub fn paint_fallback_cad_text(painter: &egui::Painter, rect: egui::Rect, doc: &
         else {
             continue;
         };
-        let Some(anchor_mm) = entity_label_anchor_mm(doc, rec.id) else {
+        let Some(anchor_mm) = entity_label_anchor_mm(doc, pkt, rec.id) else {
             continue;
         };
         let Some(pt) = project_mm_to_rect(doc, rect, anchor_mm) else {
@@ -211,15 +236,14 @@ pub fn paint_fallback_cad_text(painter: &egui::Painter, rect: egui::Rect, doc: &
         };
         let font = FontId::proportional(rec.text_size_pt.unwrap_or(13.5));
         for [dx, dy] in [[-1.0_f32, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
-            painter.text(
-                pt + egui::vec2(dx, dy),
-                Align2::CENTER_CENTER,
-                txt,
-                font.clone(),
-                halo,
-            );
+            let at = pt + egui::vec2(dx, dy);
+            painter.text(at, Align2::CENTER_CENTER, txt, font.clone(), halo);
         }
         painter.text(pt, Align2::CENTER_CENTER, txt, font, ink);
+        drawn += 1;
+        if drawn >= MAX_FALLBACK_LABELS {
+            break;
+        }
     }
 }
 
@@ -236,16 +260,16 @@ pub fn project_mm_to_rect(doc: &Document, rect: egui::Rect, p_mm: [f64; 3]) -> O
     rect.contains(pt).then_some(pt)
 }
 
-/// World-space `[x, y, z]` mm anchor for an entity's 3D `Text` or `View Names` label.
+/// `O(1)` world-space `[x, y, z]` mm anchor for an entity's 3D `Text` or `View Names` label.
 pub fn entity_label_anchor_mm(
     doc: &Document,
+    pkt: Option<&ScenePacket>,
     id: laika_viewer_model::EntityId,
 ) -> Option<[f64; 3]> {
-    let rec = doc.record(id)?;
-    let geo = doc.session.get_object(&rec.guid)?;
-    if let laika_viewer_geometry::laika_rs::Geometry::Point(pt) = geo {
-        let wp = pt.transformed(&doc.world_xform(&rec.guid));
-        return Some([wp[0], wp[1], wp[2]]);
+    if let (Some(p), Some(row)) = (pkt, doc.row_of(id))
+        && let Some((lo, hi)) = p.row_world_bounds(row)
+    {
+        return Some([0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k])));
     }
     let wb = doc.entity_world_bounds(id)?;
     let c = wb.center();

@@ -247,10 +247,11 @@ impl eframe::App for LaikaWorkbench {
                     let vp_rect = ui.available_rect_before_wrap();
                     vp.draw(ui, rs, &mut self.doc, &mut self.ui_state);
                     let painter = ui.painter_at(vp_rect);
+                    let pkt = Some(&vp.cached_packet);
                     if let Some(ext) = &mut self.stage_ext {
-                        ext.paint_cad_text(&painter, vp_rect, &self.doc);
+                        ext.paint_cad_text(&painter, vp_rect, &self.doc, pkt);
                     } else {
-                        paint_fallback_cad_text(&painter, vp_rect, &self.doc);
+                        paint_fallback_cad_text(&painter, vp_rect, &self.doc, pkt);
                     }
                     if let Some(msg) = &self.ui_state.loading_scene {
                         crate::theme::paint_loading_badge(&painter, vp_rect, &self.doc.theme, msg);

@@ -1,7 +1,8 @@
-//! Viewport pointer-ray unprojection, `O(selected)` Gumball placement, AABB-culled
-//! Möller–Trumbore `ScenePacket` picking, and offscreen target allocation.
+//! Viewport pointer-ray unprojection, `O(selected)` Gumball placement, `RowSpan` + AABB-culled
+//! Möller–Trumbore `ScenePacket` picking (including GPU NURBS spans), and target allocation.
 
 pub(crate) use crate::controls::{alloc_targets, compute_selection_gizmo};
+use crate::packet_cull::ray_pick_nurbs_row;
 use eframe::egui;
 use laika_viewer_doc::Document;
 use laika_viewer_mesh::FLAG_HIDDEN;
@@ -68,7 +69,7 @@ pub(crate) fn ray_hits_aabb(
     t1 >= 0.0
 }
 
-/// Exact ray-primitive picker over `ScenePacket` triangles, strokes, and markers (`desktop` + `wasm32`).
+/// Exact `RowSpan`-indexed ray picker over `ScenePacket` triangles, strokes, markers, and NURBS.
 pub fn ray_pick_packet(
     doc: &Document,
     pkt: &ScenePacket,
@@ -78,15 +79,7 @@ pub fn ray_pick_packet(
 ) -> Option<EntityId> {
     let (sec, pad) = (doc.display.section_plane, tol_mm * 1.5);
     let has_bounds = pkt.local_bounds.len() == pkt.instances.len();
-    let active: Vec<bool> = (0..pkt.instances.len())
-        .map(|r| {
-            (pkt.instances[r].flags & FLAG_HIDDEN) == 0
-                && (!has_bounds
-                    || pkt
-                        .row_world_bounds(r)
-                        .is_some_and(|(lo, hi)| ray_hits_aabb(origin, dir, lo, hi, pad)))
-        })
-        .collect();
+    let has_spans = pkt.row_spans.len() == pkt.instances.len();
     let mut best: Option<(f64, EntityId)> = None;
     let mut consider = |t: f64, hit: [f64; 3], slot: u32| {
         if section_ok(sec, hit)
@@ -97,66 +90,64 @@ pub fn ray_pick_packet(
         }
     };
 
-    for tri in pkt.indices.as_chunks::<3>().0 {
-        let Some(v0) = pkt.vertices.get(tri[0] as usize) else {
+    for r in 0..pkt.instances.len() {
+        let inst = &pkt.instances[r];
+        if (inst.flags & FLAG_HIDDEN) != 0 || !has_spans {
             continue;
-        };
-        let r = v0.object_row as usize;
-        if !active.get(r).copied().unwrap_or(false) {
-            continue;
-        };
-        let (Some(v1), Some(v2)) = (
-            pkt.vertices.get(tri[1] as usize),
-            pkt.vertices.get(tri[2] as usize),
-        ) else {
-            continue;
-        };
-        let (m, wt) = (&pkt.instances[r].model, pkt.world_translations_mm[r]);
-        if let Some(t) = ray_triangle_t(
-            origin,
-            dir,
-            to_world(m, wt, v0.position),
-            to_world(m, wt, v1.position),
-            to_world(m, wt, v2.position),
-        ) {
-            consider(
-                t,
-                [
-                    origin[0] + dir[0] * t,
-                    origin[1] + dir[1] * t,
-                    origin[2] + dir[2] * t,
-                ],
-                pkt.instances[r].entity_slot,
-            );
         }
-    }
-    for s in &pkt.strokes {
-        let r = s.object_row as usize;
-        if active.get(r).copied().unwrap_or(false) {
-            let (m, wt) = (&pkt.instances[r].model, pkt.world_translations_mm[r]);
-            if let Some((t, hit)) = ray_segment_hit(
+        if has_bounds
+            && !pkt
+                .row_world_bounds(r)
+                .is_some_and(|(lo, hi)| ray_hits_aabb(origin, dir, lo, hi, pad))
+        {
+            continue;
+        }
+        let wt = pkt
+            .world_translations_mm
+            .get(r)
+            .copied()
+            .unwrap_or([0.0; 3]);
+        let sp = pkt.row_spans[r];
+        for tri in pkt.indices[sp.indices()].as_chunks::<3>().0 {
+            let (Some(v0), Some(v1), Some(v2)) = (
+                pkt.vertices.get(tri[0] as usize),
+                pkt.vertices.get(tri[1] as usize),
+                pkt.vertices.get(tri[2] as usize),
+            ) else {
+                continue;
+            };
+            if let Some(t) = ray_triangle_t(
                 origin,
                 dir,
-                to_world(m, wt, s.p0),
-                to_world(m, wt, s.p1),
-                tol_mm,
+                to_world(&inst.model, wt, v0.position),
+                to_world(&inst.model, wt, v1.position),
+                to_world(&inst.model, wt, v2.position),
             ) {
-                consider(t, hit, pkt.instances[r].entity_slot);
+                consider(
+                    t,
+                    [0, 1, 2].map(|k| origin[k] + dir[k] * t),
+                    inst.entity_slot,
+                );
             }
         }
-    }
-    for mk in &pkt.markers {
-        let r = mk.object_row as usize;
-        if active.get(r).copied().unwrap_or(false) {
-            let p = to_world(
-                &pkt.instances[r].model,
-                pkt.world_translations_mm[r],
-                mk.position,
+        for s in &pkt.strokes[sp.strokes()] {
+            let (a, b) = (
+                to_world(&inst.model, wt, s.p0),
+                to_world(&inst.model, wt, s.p1),
             );
-            if let Some((t, _)) = ray_segment_hit(origin, dir, p, p, tol_mm * 1.25) {
-                consider(t, p, pkt.instances[r].entity_slot);
+            if let Some((t, hit)) = ray_segment_hit(origin, dir, a, b, tol_mm) {
+                consider(t, hit, inst.entity_slot);
             }
         }
+        for mk in &pkt.markers[sp.markers()] {
+            let p = to_world(&inst.model, wt, mk.position);
+            if let Some((t, _)) = ray_segment_hit(origin, dir, p, p, tol_mm * 1.25) {
+                consider(t, p, inst.entity_slot);
+            }
+        }
+        ray_pick_nurbs_row(pkt, sp, &inst.model, wt, origin, dir, tol_mm, |t, hit| {
+            consider(t, hit, inst.entity_slot)
+        });
     }
     best.map(|(_, id)| id)
 }
@@ -174,7 +165,13 @@ pub(crate) fn to_world(m: &[f32; 16], wt: [f64; 3], p: [f32; 3]) -> [f64; 3] {
     ]
 }
 
-fn ray_triangle_t(o: [f64; 3], d: [f64; 3], a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> Option<f64> {
+pub(crate) fn ray_triangle_t(
+    o: [f64; 3],
+    d: [f64; 3],
+    a: [f64; 3],
+    b: [f64; 3],
+    c: [f64; 3],
+) -> Option<f64> {
     let (e1, e2) = (
         [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
         [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
@@ -246,16 +243,15 @@ pub(crate) fn ray_segment_hit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use laika_viewer_geometry::laika_rs::BRep;
+    use laika_viewer_geometry::laika_rs::{BRep, Primitives};
 
     #[test]
     fn exact_packet_picker_sees_through_brep_hole_and_respects_section_plane() {
         let (mut doc, dn) = (Document::new(), [0.0, 0.0, -1.0]);
-        let id = doc
-            .add_brep(
-                BRep::create_block_with_hole(240.0, 240.0, 80.0, 60.0),
-                "Perf",
-            )
+        let hole = BRep::create_block_with_hole(240.0, 240.0, 80.0, 60.0);
+        let id = doc.add_brep(hole, "Perf").unwrap();
+        let cid = doc
+            .add_nurbs_curve(Primitives::circle(500.0, 0.0, 0.0, 80.0), "Ring")
             .unwrap();
         let (pkt, _, _) = doc.build_scene_packet().unwrap();
         assert_eq!(
@@ -265,6 +261,10 @@ mod tests {
         assert_eq!(
             ray_pick_packet(&doc, &pkt, [90.0, 0.0, 500.0], dn, 4.0),
             Some(id)
+        );
+        assert_eq!(
+            ray_pick_packet(&doc, &pkt, [580.0, 0.0, 500.0], dn, 4.0),
+            Some(cid)
         );
         doc.display.section_plane = Some([0.0, 0.0, -1.0, -100.0]);
         assert_eq!(

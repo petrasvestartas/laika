@@ -91,7 +91,7 @@ fn culled_dot() -> VsOut {
 @vertex
 fn vs_main(d: DotIn) -> VsOut {
     let inst = instances[d.object_row];
-    if ((inst.flags & 4u) != 0u || d.corner >= 6u) {
+    if ((inst.flags & 4u) != 0u || d.corner >= 4u) {
         return culled_dot();
     }
     let world_rel = (inst.model * vec4<f32>(d.pos, 1.0)).xyz + translations[d.object_row].xyz;
@@ -135,8 +135,8 @@ fn vs_main(d: DotIn) -> VsOut {
         let corner_rr = 2.0 * f32(ir * ir) - 0.001;
         let lo = vec2<f32>(f32(px_i.x - ir), f32(px_i.y - ir));
         let hi = vec2<f32>(f32(px_i.x + ir + 1), f32(px_i.y + ir + 1));
-        let right = d.corner == 1u || d.corner == 4u || d.corner == 5u;
-        let bottom = d.corner == 2u || d.corner == 3u || d.corner == 5u;
+        let right = (d.corner & 1u) != 0u;
+        let bottom = (d.corner & 2u) != 0u;
         let p = vec2<f32>(select(lo.x, hi.x, right), select(lo.y, hi.y, bottom));
         out.clip_pos = vec4<f32>(p.x / vp.x * 2.0 - 1.0, 1.0 - p.y / vp.y * 2.0, ndc.z, 1.0);
         out.uv = vec2<f32>(0.0);
@@ -151,8 +151,8 @@ fn vs_main(d: DotIn) -> VsOut {
             col = vec4<f32>(col.rgb, 1.0);
         }
     } else {
-        let qx = select(-1.0, 1.0, d.corner == 1u || d.corner == 2u || d.corner == 4u);
-        let qy = select(-1.0, 1.0, d.corner == 2u || d.corner == 4u || d.corner == 5u);
+        let qx = select(-1.0, 1.0, (d.corner & 1u) != 0u);
+        let qy = select(-1.0, 1.0, (d.corner & 2u) != 0u);
         let quad = vec2<f32>(qx, qy);
         let dpr = clamp(abs(frame.view_flags.z), 1.0, 4.0);
         let rad = clamp(d.radius_px * max(frame.view_flags.w, 0.25), 2.5, 32.0) * dpr;

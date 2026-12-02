@@ -1,8 +1,7 @@
-//! `SceneGpu`: manages `wgpu` uniform/storage/vertex buffers, zero-alloc in-place instance
-//! transform updates, Reverse-Z CAD passes (`grid`, `solids`, `ribbons`, `points`), and
-//! `4x MSAA` 3D Gumball overlay compositing.
+//! `SceneGpu`: paged `wgpu` geometry buffers, shader NURBS (`NurbsGpuPass`), Reverse-Z CAD passes, and Gumball overlay.
 
 use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice, RenderOptions};
+use crate::nurbs_pass::NurbsGpuPass;
 use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::pass_util::tex_bgl_entry;
@@ -24,8 +23,9 @@ pub struct SceneGpu {
     translation_buf: wgpu::Buffer,
     pub(crate) vertex_buf: wgpu::Buffer,
     pub(crate) index_buf: wgpu::Buffer,
-    pub(crate) stroke_buf: wgpu::Buffer,
-    pub(crate) marker_buf: wgpu::Buffer,
+    pub(crate) stroke_chunks: Vec<(wgpu::Buffer, u32)>,
+    pub(crate) marker_chunks: Vec<(wgpu::Buffer, u32)>,
+    pub(crate) nurbs: NurbsGpuPass,
     bind_layout: wgpu::BindGroupLayout,
     pub(crate) depth_bgl: wgpu::BindGroupLayout,
     pub(crate) bind_group: wgpu::BindGroup,
@@ -36,10 +36,11 @@ pub struct SceneGpu {
     pub(crate) ribbon_pipe: wgpu::RenderPipeline,
     pub(crate) point_pipe: wgpu::RenderPipeline,
     pub(crate) gizmo: GizmoOverlayGpu,
-    caps: [usize; 2],            // [instance_cap, translation_cap]
+    caps: [usize; 2],
     pub(crate) counts: [u32; 4], // [index_count, opaque_index_count, stroke_count, marker_count]
-    revs: [u64; 2],              // [uploaded_revision, uploaded_geom_revision]
+    revs: [u64; 3],              // [revision, geom_revision, doc_id]
     pixels_per_point: f32,
+    pub(crate) has_cloud: bool,
     world_translations_mm: Vec<[f64; 3]>,
     pub solid_min_z_mm: Option<f64>,
     pub rebase: AnchorRebase,
@@ -86,6 +87,7 @@ impl SceneGpu {
             &translation_buf,
         );
         let gizmo = GizmoOverlayGpu::new(dev, &bind_layout, fmt);
+        let nurbs = NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt);
         let (vbo, mv, sv, pv) = (
             wgpu::BufferUsages::VERTEX,
             [mesh_vbo_layout()],
@@ -104,8 +106,9 @@ impl SceneGpu {
             translation_buf,
             vertex_buf: empty_buf(dev, "mesh-vbo", vbo, 24),
             index_buf: empty_buf(dev, "mesh-ibo", wgpu::BufferUsages::INDEX, 16),
-            stroke_buf: empty_buf(dev, "stroke-vbo", vbo, 48),
-            marker_buf: empty_buf(dev, "marker-vbo", vbo, 32),
+            stroke_chunks: vec![(empty_buf(dev, "stroke-vbo", vbo, 48), 0)],
+            marker_chunks: vec![(empty_buf(dev, "marker-vbo", vbo, 32), 0)],
+            nurbs,
             bind_layout,
             depth_bgl,
             bind_group,
@@ -118,8 +121,9 @@ impl SceneGpu {
             gizmo,
             caps: [1, 1],
             counts: [0; 4],
-            revs: [0; 2],
+            revs: [0; 3],
             pixels_per_point: 1.0,
+            has_cloud: false,
             world_translations_mm: Vec::new(),
             solid_min_z_mm: None,
             rebase: AnchorRebase::default(),
@@ -135,20 +139,16 @@ impl SceneGpu {
     pub fn frame_bind_group(&self) -> &wgpu::BindGroup {
         &self.bind_group
     }
-    pub(crate) fn opaque_index_count(&self) -> u32 {
-        self.counts[1]
-    }
-    pub(crate) fn marker_count(&self) -> u32 {
-        self.counts[3]
-    }
     pub fn set_pixels_per_point(&mut self, ppp: f32) {
         self.pixels_per_point = ppp.clamp(0.5, 8.0);
     }
 
     pub fn upload(&mut self, rd: &RenderDevice, pkt: &ScenePacket, camera_target_mm: [f64; 3]) {
         let dev = &rd.device;
-        let inst_changed = pkt.revision != self.revs[0] || pkt.revision == 0;
-        let geom_changed = pkt.geom_revision != self.revs[1]
+        let same_doc = pkt.doc_id == self.revs[2];
+        let inst_changed = !same_doc || pkt.revision != self.revs[0] || pkt.revision == 0;
+        let geom_changed = !same_doc
+            || pkt.geom_revision != self.revs[1]
             || (pkt.geom_revision == 0 && inst_changed)
             || pkt.instances.len() > self.caps[0];
         let anchor_changed = self.rebase.update(camera_target_mm);
@@ -157,16 +157,13 @@ impl SceneGpu {
             let up = pkt.upload_buffers(dev);
             (self.instance_buf, self.vertex_buf, self.index_buf) =
                 (up.instance_buf, up.vertex_buf, up.index_buf);
-            (self.stroke_buf, self.marker_buf, self.caps[0]) =
-                (up.stroke_buf, up.marker_buf, up.instance_cap);
-            self.counts = [
-                up.index_count,
-                up.opaque_index_count,
-                up.stroke_count,
-                up.marker_count,
-            ];
-            self.revs[1] = pkt.geom_revision;
-            rebind = true;
+            (self.stroke_chunks, self.marker_chunks, self.caps[0]) =
+                (up.stroke_chunks, up.marker_chunks, up.instance_cap);
+            self.nurbs.upload(dev, &pkt.nurbs);
+            self.counts = up.counts;
+            self.has_cloud =
+                pkt.has_point_cloud || pkt.markers.first().is_some_and(|m| m.radius_px < 0.0);
+            (self.revs[1], self.revs[2], rebind) = (pkt.geom_revision, pkt.doc_id, true);
         } else if inst_changed {
             self.write_instances(rd, &pkt.instances);
         }
@@ -247,28 +244,33 @@ impl SceneGpu {
             pass.set_pipeline(&self.grid_pipe);
             pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
         }
+        if !style.draws_solids() {
+            return;
+        }
+        let xray = style == DisplayStyle::XRay;
+        let tp = if xray {
+            &self.xray_pipe
+        } else {
+            &self.translucent_pipe
+        };
         let [total, opaque, _, _] = self.counts;
-        if style.draws_solids() && total > 0 {
+        if total > 0 {
             pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
             pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-            let xray = style == DisplayStyle::XRay;
             if opaque > 0 {
-                let p = match (xray, opacity < 0.999) {
-                    (true, _) => &self.xray_pipe,
-                    (false, true) => &self.translucent_pipe,
-                    (false, false) => &self.mesh_pipe,
-                };
-                pass.set_pipeline(p);
+                pass.set_pipeline(if xray || opacity < 0.999 {
+                    tp
+                } else {
+                    &self.mesh_pipe
+                });
                 pass.draw_indexed(0..opaque, 0, 0..1);
             }
             if total > opaque {
-                pass.set_pipeline(if xray {
-                    &self.xray_pipe
-                } else {
-                    &self.translucent_pipe
-                });
+                pass.set_pipeline(tp);
                 pass.draw_indexed(opaque..total, 0, 0..1);
             }
         }
+        self.nurbs
+            .draw_surfaces(pass, &self.bind_group, xray, opacity);
     }
 }

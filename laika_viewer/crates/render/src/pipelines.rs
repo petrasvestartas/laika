@@ -121,7 +121,12 @@ fn create_rp(
     (lbl, pl, sh): (&str, &wgpu::PipelineLayout, &wgpu::ShaderModule),
     (vs, fs): (&str, &str),
     vbo: &[wgpu::VertexBufferLayout<'_>],
-    (tgt, depth, msaa): (wgpu::ColorTargetState, Option<bool>, u32),
+    (tgt, depth, msaa, topology): (
+        wgpu::ColorTargetState,
+        Option<bool>,
+        u32,
+        wgpu::PrimitiveTopology,
+    ),
 ) -> wgpu::RenderPipeline {
     let targets = [Some(tgt)];
     let depth_stencil = depth.map(|w| wgpu::DepthStencilState {
@@ -147,7 +152,10 @@ fn create_rp(
             targets: &targets,
             compilation_options: copts,
         }),
-        primitive: Default::default(),
+        primitive: wgpu::PrimitiveState {
+            topology,
+            ..Default::default()
+        },
         depth_stencil,
         multisample: wgpu::MultisampleState {
             count: msaa,
@@ -169,6 +177,36 @@ pub(crate) fn build_pipeline(
     depth_write: bool,
     alpha_blend: bool,
 ) -> wgpu::RenderPipeline {
+    let topo = if lbl == "point" {
+        wgpu::PrimitiveTopology::TriangleStrip
+    } else {
+        wgpu::PrimitiveTopology::TriangleList
+    };
+    build_pipeline_with_topo(
+        dev,
+        pl,
+        lbl,
+        wgsl,
+        vbo,
+        format,
+        depth_write,
+        alpha_blend,
+        topo,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_pipeline_with_topo(
+    dev: &wgpu::Device,
+    pl: &wgpu::PipelineLayout,
+    lbl: &str,
+    wgsl: &str,
+    vbo: &[wgpu::VertexBufferLayout<'_>],
+    format: wgpu::TextureFormat,
+    depth_write: bool,
+    alpha_blend: bool,
+    topology: wgpu::PrimitiveTopology,
+) -> wgpu::RenderPipeline {
     let sh = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(lbl),
         source: wgpu::ShaderSource::Wgsl(wgsl.into()),
@@ -182,7 +220,7 @@ pub(crate) fn build_pipeline(
         (lbl != "ribbon").then_some(depth_write),
         ("vs_main", "fs_main"),
     );
-    create_rp(dev, (lbl, pl, &sh), ep, vbo, (tgt, depth, 1))
+    create_rp(dev, (lbl, pl, &sh), ep, vbo, (tgt, depth, 1, topology))
 }
 
 pub(crate) fn build_gizmo_pipelines(
@@ -212,62 +250,23 @@ pub(crate) fn build_gizmo_pipelines(
         write_mask: wgpu::ColorWrites::ALL,
     };
     let (m_tgt, vbo) = (wgpu::TextureFormat::Rgba8Unorm.into(), [gizmo_vbo_layout()]);
+    let tri = wgpu::PrimitiveTopology::TriangleList;
     let mp = create_rp(
         dev,
         ("gizmo-mesh", &m_pl, &sh),
         ("vs_main", "fs_main"),
         &vbo,
-        (m_tgt, Some(true), GIZMO_MSAA_SAMPLES),
+        (m_tgt, Some(true), GIZMO_MSAA_SAMPLES, tri),
     );
     let cp = create_rp(
         dev,
         ("gizmo-comp", &c_pl, &sh),
         ("vs_composite", "fs_composite"),
         &[],
-        (c_tgt, None, 1),
+        (c_tgt, None, 1, tri),
     );
     (mp, cp)
 }
 
-pub(crate) fn color_att<'a>(
-    view: &'a wgpu::TextureView,
-    resolve_target: Option<&'a wgpu::TextureView>,
-    load: wgpu::LoadOp<wgpu::Color>,
-) -> Option<wgpu::RenderPassColorAttachment<'a>> {
-    Some(wgpu::RenderPassColorAttachment {
-        view,
-        resolve_target,
-        depth_slice: None,
-        ops: wgpu::Operations {
-            load,
-            store: wgpu::StoreOp::Store,
-        },
-    })
-}
-
-/// Open a Reverse-Z `wgpu::RenderPass` clearing on the base pass (`Some(clear)`) or loading on overlay.
-pub fn begin_cad_pass<'a>(
-    enc: &'a mut wgpu::CommandEncoder,
-    color_view: &'a wgpu::TextureView,
-    depth_view: &'a wgpu::TextureView,
-    clear: Option<wgpu::Color>,
-) -> wgpu::RenderPass<'a> {
-    let (c_load, d_load) = match clear {
-        Some(c) => (wgpu::LoadOp::Clear(c), wgpu::LoadOp::Clear(0.0)),
-        None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
-    };
-    let store = wgpu::StoreOp::Store;
-    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("laika-cad-pass"),
-        color_attachments: &[color_att(color_view, None, c_load)],
-        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: depth_view,
-            depth_ops: Some(wgpu::Operations {
-                load: d_load,
-                store,
-            }),
-            stencil_ops: None,
-        }),
-        ..Default::default()
-    })
-}
+pub use crate::pass_util::begin_cad_pass;
+pub(crate) use crate::pass_util::color_att;

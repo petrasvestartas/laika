@@ -2,7 +2,7 @@
 //! for CAD scenes (`text.add` `$F_{ji} = q_{ij}\ell_{ij}$` equations and `view.names`).
 
 use laika_viewer_doc::Document;
-use laika_viewer_render::DisplayStyle;
+use laika_viewer_render::{DisplayStyle, ScenePacket};
 use laika_viewer_stage::deck::default_palette;
 use laika_viewer_stage::tex::{Expr, Rgba, prose, typeset};
 use laika_viewer_stage::{Atlas, Fonts, paint_expr_at};
@@ -10,7 +10,8 @@ use laika_viewer_ui_egui::{entity_label_anchor_mm, project_mm_to_rect};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-const MAX_EXPR_CACHE: usize = 256;
+const MAX_EXPR_CACHE: usize = 512;
+const MAX_DRAWN_LABELS: usize = 256;
 
 /// Cached `NewCM` OpenType `MATH` + `swash` rasterizer painting 3D CAD `Text` and `View Names`.
 pub struct CadTextPainter {
@@ -32,7 +33,13 @@ impl CadTextPainter {
         })
     }
 
-    pub fn paint(&mut self, painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+    pub fn paint(
+        &mut self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        doc: &Document,
+        pkt: Option<&ScenePacket>,
+    ) {
         let single_sel = (doc.selection.selected.len() == 1).then(|| doc.selection.selected[0]);
         let has_any = doc.display.view_names
             || single_sel.is_some()
@@ -47,13 +54,15 @@ impl CadTextPainter {
         };
         let default_ink = doc.theme.ink_primary.to_f32_array();
         let clipped = painter.with_clip_rect(rect);
+        let vis_layers = doc.layer_visibility_map();
+        let mut drawn = 0_usize;
 
         for rec in &doc.records {
-            if !rec.visible || !doc.is_layer_visible(rec.layer) {
+            if !rec.visible || !vis_layers.get(&rec.layer).copied().unwrap_or(true) {
                 continue;
             }
             if single_sel == Some(rec.id) && rec.text.is_none() && !doc.display.view_names {
-                if let Some(anc) = entity_label_anchor_mm(doc, rec.id)
+                if let Some(anc) = entity_label_anchor_mm(doc, pkt, rec.id)
                     && let Some(pt) = project_mm_to_rect(doc, rect, anc)
                 {
                     paint_nameplate_pill(&clipped, pt, &rec.name);
@@ -67,7 +76,7 @@ impl CadTextPainter {
             let Some(src) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
                 continue;
             };
-            let Some(anchor_mm) = entity_label_anchor_mm(doc, rec.id) else {
+            let Some(anchor_mm) = entity_label_anchor_mm(doc, pkt, rec.id) else {
                 continue;
             };
             let Some(pt) = project_mm_to_rect(doc, rect, anchor_mm) else {
@@ -84,14 +93,20 @@ impl CadTextPainter {
             let size = rec.text_size_pt.unwrap_or(14.5).clamp(6.0, 96.0);
             let expr = self.layout_expr(src).clone();
             paint_expr_at(&clipped, &mut self.atlas, &expr, pt, size, color, Some(bg));
+            drawn += 1;
+            if drawn >= MAX_DRAWN_LABELS {
+                break;
+            }
         }
     }
 
     fn layout_expr(&mut self, src: &str) -> &Expr {
-        if self.cache.len() >= MAX_EXPR_CACHE {
-            self.cache.clear();
-        }
         if !self.cache.contains_key(src) {
+            if self.cache.len() >= MAX_EXPR_CACHE
+                && let Some(evict) = self.cache.keys().next().cloned()
+            {
+                self.cache.remove(&evict);
+            }
             let pure_math = src.starts_with('$')
                 && src.ends_with('$')
                 && src.len() >= 2
@@ -103,7 +118,6 @@ impl CadTextPainter {
             };
             self.cache.insert(src.to_owned(), expr);
         }
-        // Key was just inserted above if absent.
         match self.cache.get(src) {
             Some(e) => e,
             None => {
@@ -123,7 +137,12 @@ impl CadTextPainter {
 }
 
 /// Paint the square single-selection nameplate badge using `Noto Sans` (zero `NewCM` dependency).
-pub fn paint_selection_pill(painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
+pub fn paint_selection_pill(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    doc: &Document,
+    pkt: Option<&ScenePacket>,
+) {
     if doc.display.view_names || doc.selection.selected.len() != 1 {
         return;
     }
@@ -132,7 +151,7 @@ pub fn paint_selection_pill(painter: &egui::Painter, rect: egui::Rect, doc: &Doc
     if !rec.visible || !doc.is_layer_visible(rec.layer) || rec.text.is_some() {
         return;
     }
-    if let Some(anc) = entity_label_anchor_mm(doc, id)
+    if let Some(anc) = entity_label_anchor_mm(doc, pkt, id)
         && let Some(pt) = project_mm_to_rect(doc, rect, anc)
     {
         paint_nameplate_pill(&painter.with_clip_rect(rect), pt, &rec.name);

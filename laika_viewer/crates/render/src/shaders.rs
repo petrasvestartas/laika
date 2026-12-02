@@ -1,5 +1,5 @@
-//! Embedded WGSL shader sources for the seven Reverse-Z studio passes (`mesh`,
-//! `ribbon`, `point`, `grid`, `gizmo`, `ssao`, and `clip`), validated at test time by `naga`.
+//! Embedded WGSL shader sources for the Reverse-Z studio passes (`mesh`, `ribbon`,
+//! `point`, `grid`, `gizmo`, `ssao`, `clip`, `nurbs_surf`, and `nurbs_curve`), validated by `naga`.
 
 pub const MESH_WGSL: &str = include_str!("shaders/mesh.wgsl");
 pub const RIBBON_WGSL: &str = include_str!("shaders/ribbon.wgsl");
@@ -8,6 +8,8 @@ pub const GRID_WGSL: &str = include_str!("shaders/grid.wgsl");
 pub const GIZMO_WGSL: &str = include_str!("shaders/gizmo.wgsl");
 pub const SSAO_WGSL: &str = include_str!("shaders/ssao.wgsl");
 pub const CLIP_WGSL: &str = include_str!("shaders/clip.wgsl");
+pub const NURBS_SURF_WGSL: &str = include_str!("shaders/nurbs_surf.wgsl");
+pub const NURBS_CURVE_WGSL: &str = include_str!("shaders/nurbs_curve.wgsl");
 
 #[cfg(test)]
 mod tests {
@@ -23,6 +25,8 @@ mod tests {
             ("gizmo.wgsl", GIZMO_WGSL),
             ("ssao.wgsl", SSAO_WGSL),
             ("clip.wgsl", CLIP_WGSL),
+            ("nurbs_surf.wgsl", NURBS_SURF_WGSL),
+            ("nurbs_curve.wgsl", NURBS_CURVE_WGSL),
         ] {
             let module = naga::front::wgsl::parse_str(src)
                 .unwrap_or_else(|e| panic!("{name} failed WGSL parse: {e}"));

@@ -20,7 +20,7 @@ pub fn unpack_gzip_if_needed<'a>(bytes: &'a [u8], label: &str) -> Result<Cow<'a,
         return Ok(Cow::Borrowed(bytes));
     }
     let cap = (MAX_FILE_BYTES as u64).saturating_add(1);
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(bytes.len().saturating_mul(2).min(16 * 1024 * 1024));
     GzDecoder::new(bytes)
         .take(cap)
         .read_to_end(&mut out)
@@ -99,12 +99,12 @@ pub fn encode_base64(bytes: &[u8]) -> String {
     out
 }
 
-/// Pure-Rust bounded Base64 / URL-safe Base64 decoder (`<= MAX_FILE_BYTES`), handling `%XX` escapes.
+/// Pure-Rust streaming Base64 / URL-safe Base64 decoder (`<= MAX_FILE_BYTES`), handling `%XX` escapes.
 pub fn decode_base64_bounded(raw: &str) -> Result<Vec<u8>> {
     validate_bytes_len(raw.len().saturating_mul(3) / 4, "base64 session")?;
     let unescaped = percent_unescape(raw)?;
-    let mut sextets = Vec::with_capacity(unescaped.len());
-    let mut saw_pad = false;
+    let mut out = Vec::with_capacity(unescaped.len().saturating_mul(3) / 4);
+    let (mut grp, mut n_grp, mut saw_pad) = ([0_u8; 4], 0_usize, false);
     for &b in unescaped.as_bytes() {
         if b.is_ascii_whitespace() {
             continue;
@@ -124,22 +124,30 @@ pub fn decode_base64_bounded(raw: &str) -> Result<Vec<u8>> {
             b'/' | b'_' => 63,
             _ => return Err(Error::io(format!("invalid base64 byte 0x{b:02x}"))),
         };
-        sextets.push(val);
+        grp[n_grp] = val;
+        n_grp += 1;
+        if n_grp == 4 {
+            let (a, b1, c, d) = (
+                u32::from(grp[0]),
+                u32::from(grp[1]),
+                u32::from(grp[2]),
+                u32::from(grp[3]),
+            );
+            out.push(((a << 2) | (b1 >> 4)) as u8);
+            out.push((((b1 & 0x0f) << 4) | (c >> 2)) as u8);
+            out.push((((c & 0x03) << 6) | d) as u8);
+            n_grp = 0;
+        }
     }
-    if sextets.len() % 4 == 1 {
+    if n_grp == 1 {
         return Err(Error::io("truncated base64 quantum"));
     }
-    let mut out = Vec::with_capacity(sextets.len() * 3 / 4);
-    for grp in sextets.chunks(4) {
-        let a = u32::from(grp[0]);
-        let b = u32::from(grp[1]);
-        out.push(((a << 2) | (b >> 4)) as u8);
-        if let Some(&c_raw) = grp.get(2) {
-            let c = u32::from(c_raw);
-            out.push((((b & 0x0f) << 4) | (c >> 2)) as u8);
-            if let Some(&d_raw) = grp.get(3) {
-                out.push((((c & 0x03) << 6) | u32::from(d_raw)) as u8);
-            }
+    if n_grp >= 2 {
+        let (a, b1) = (u32::from(grp[0]), u32::from(grp[1]));
+        out.push(((a << 2) | (b1 >> 4)) as u8);
+        if n_grp == 3 {
+            let c = u32::from(grp[2]);
+            out.push((((b1 & 0x0f) << 4) | (c >> 2)) as u8);
         }
     }
     validate_bytes_len(out.len(), "decoded base64 session")?;
@@ -205,14 +213,12 @@ mod tests {
         let s_pb = decode_session_pb(&pb).unwrap();
         assert_eq!(s_pb.order().len(), 1);
 
-        // .pb.gz transparent gzip decompression
         let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
         gz.write_all(&pb).unwrap();
         let gz_bytes = gz.finish().unwrap();
         assert!(gz_bytes.starts_with(&[0x1f, 0x8b]));
         assert_eq!(decode_session_pb(&gz_bytes).unwrap().order().len(), 1);
 
-        // #session=<base64> standard + URL-safe unpadded + gzipped round-trip
         let b64 = encode_base64(&pb);
         let from_std = decode_hash_session(&format!("#session={b64}"))
             .unwrap()

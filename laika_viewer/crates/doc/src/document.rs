@@ -1,6 +1,7 @@
 //! `Document`: authoritative CAD state wrapping `laika_rs::Session`, `Layer`s,
-//! `SelectionState`, `OrbitCamera`, `CPlane`, `DisplaySettings`, and `ThemeTokens`.
+//! `O(1)` entity/GUID lookup maps, `BatchCache`, `SelectionState`, and view settings.
 
+use crate::cache::BatchCache;
 use crate::clip_doc::is_clipping_plane_name;
 use crate::display::{DisplaySettings, GizmoSettings};
 use crate::layer::Layer;
@@ -13,6 +14,15 @@ use laika_rs::{
 use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
 use laika_viewer_model::{EntityId, Error, LayerId, Result, Rgba8, ThemeTokens};
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_DOC_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn mint_doc_id() -> u64 {
+    NEXT_DOC_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 const fn default_true() -> bool {
     true
@@ -44,6 +54,7 @@ pub struct EntityRecord {
 
 /// Complete CAD document shared across desktop UI, web WASM, CLI, and MCP.
 pub struct Document {
+    pub doc_id: u64,
     pub session: Session,
     pub records: Vec<EntityRecord>,
     pub layers: Vec<Layer>,
@@ -61,6 +72,9 @@ pub struct Document {
     pub(crate) next_layer: u32,
     pub(crate) undo_stack: Vec<UndoEntry>,
     pub(crate) redo_stack: Vec<UndoEntry>,
+    pub(crate) id_index: HashMap<EntityId, usize>,
+    pub(crate) guid_index: HashMap<String, usize>,
+    pub(crate) batch_cache: RefCell<BatchCache>,
 }
 
 impl Default for Document {
@@ -73,6 +87,7 @@ impl Document {
     pub fn new() -> Self {
         let theme = ThemeTokens::wood_light();
         Self {
+            doc_id: mint_doc_id(),
             session: Session::new("laika_document"),
             records: Vec::new(),
             layers: vec![Layer::default_root(&theme)],
@@ -90,6 +105,9 @@ impl Document {
             next_layer: 1,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            id_index: HashMap::new(),
+            guid_index: HashMap::new(),
+            batch_cache: RefCell::new(BatchCache::default()),
         }
     }
 
@@ -128,12 +146,6 @@ impl Document {
     }
     pub fn layer_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
         self.layers.iter_mut().find(|l| l.id == id)
-    }
-    pub fn record(&self, id: EntityId) -> Option<&EntityRecord> {
-        self.records.iter().find(|r| r.id == id)
-    }
-    pub fn record_mut(&mut self, id: EntityId) -> Option<&mut EntityRecord> {
-        self.records.iter_mut().find(|r| r.id == id)
     }
 
     pub fn add_point(&mut self, mut pt: Point, name: &str) -> EntityId {
@@ -177,18 +189,21 @@ impl Document {
         let ok = self.session.add_mesh(mesh, None).map(|_| g);
         self.reg_opt(ok, name, "Mesh", "mesh must contain >= 1 face")
     }
+
     pub fn add_brep(&mut self, mut brep: BRep, name: &str) -> Result<EntityId> {
         brep.name = name.to_owned();
         let g = brep.guid().to_owned();
         let ok = self.session.add_brep(brep, None).map(|_| g);
         self.reg_opt(ok, name, "BRep", "BRep solid is empty")
     }
+
     pub fn add_element(&mut self, mut elem: Element, name: &str) -> EntityId {
         elem.name = name.to_owned();
         let guid = elem.guid().to_owned();
         self.session.add_element(elem, None);
         self.register_object(guid, name, "Element")
     }
+
     pub fn add_point_cloud(&mut self, mut cloud: PointCloud, name: &str) -> Result<EntityId> {
         cloud.name = name.to_owned();
         let g = cloud.guid().to_owned();
@@ -226,13 +241,15 @@ impl Document {
         } else {
             name.to_owned()
         };
-        let layer = self.active_layer;
+        let idx = self.records.len();
+        self.id_index.insert(id, idx);
+        self.guid_index.insert(guid.clone(), idx);
         self.records.push(EntityRecord {
             id,
             guid,
             name: label,
             kind: kind.to_owned(),
-            layer,
+            layer: self.active_layer,
             visible: true,
             locked: false,
             face_color: None,
@@ -243,29 +260,5 @@ impl Document {
         });
         self.bump_revision();
         id
-    }
-
-    pub fn delete_entities(&mut self, ids: &[EntityId]) -> usize {
-        let (mut removed, mut had_clip) = (0, false);
-        for &id in ids {
-            let Some(pos) = self.records.iter().position(|r| r.id == id) else {
-                continue;
-            };
-            if self.records[pos].locked || self.is_layer_locked(self.records[pos].layer) {
-                continue;
-            }
-            let rec = self.records.remove(pos);
-            had_clip |= is_clipping_plane_name(&rec.name);
-            self.session.remove_object(&rec.guid);
-            self.selection.selected.retain(|&s| s != id);
-            removed += 1;
-        }
-        if removed > 0 {
-            if had_clip {
-                self.sync_clipping_planes();
-            }
-            self.bump_revision();
-        }
-        removed
     }
 }

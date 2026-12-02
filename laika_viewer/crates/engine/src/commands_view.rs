@@ -49,7 +49,12 @@ fn view_out(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOutp
 
 pub fn cmd_view_fit(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
     let bounds = doc.selection_or_scene_bounds();
-    doc.camera.fit_bounds(&bounds, 16.0 / 9.0)?;
+    let aspect = if doc.display.viewport_aspect.is_finite() && doc.display.viewport_aspect > 0.05 {
+        doc.display.viewport_aspect
+    } else {
+        16.0 / 9.0
+    };
+    doc.camera.fit_bounds(&bounds, aspect)?;
     view_out(
         "view.fit",
         "Framed camera to scene bounds",

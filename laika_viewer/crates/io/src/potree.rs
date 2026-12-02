@@ -6,7 +6,7 @@ pub use crate::potree_meta::{
     build_default_lod, is_potree2_metadata_path, potree2_sibling_paths,
 };
 use crate::potree_meta::{PotreeLayout, ScalarVec3Kind, positive_or};
-use laika_rs::{PointCloud, proto::PointCloud as ProtoCloud};
+use laika_rs::PointCloud;
 use laika_viewer_model::{Error, Result, ensure_bounded_mm, ensure_finite, ensure_finite3};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -63,8 +63,10 @@ pub fn decode_potree2(
     octree: &[u8],
     options: PotreeOptions,
 ) -> Result<PointCloud> {
-    let max_input = metadata_json.len().max(hierarchy.len()).max(octree.len());
-    validate_bytes_len(max_input, "Potree")?;
+    validate_bytes_len(
+        metadata_json.len().max(hierarchy.len()).max(octree.len()),
+        "Potree",
+    )?;
     let unit_scale = ensure_finite(options.unit_scale, "unit_scale")?;
     if unit_scale <= 0.0 {
         return Err(Error::io("Potree unit_scale must be positive"));
@@ -72,8 +74,7 @@ pub fn decode_potree2(
     let meta: PotreeMetadata =
         serde_json::from_str(metadata_json).map_err(|e| Error::io(e.to_string()))?;
     let layout = PotreeLayout::from_metadata(&meta, unit_scale)?;
-
-    let mut proto = ProtoCloud::default();
+    let mut proto = layout.alloc_proto(&meta, options.max_points, octree.len());
     let mut visited_chunks = BTreeSet::from([0_u64]);
     let mut saw_high_u16_color = layout.color.is_some_and(|c| c.shift_high_byte);
     let mut chunks = VecDeque::from([HierarchyChunk {
@@ -97,8 +98,7 @@ pub fn decode_potree2(
             let slot = *local_queue
                 .get(record_idx)
                 .ok_or_else(|| Error::io("Potree disconnected hierarchy record"))?;
-            let node_type = rec[0];
-            let child_mask = rec[1];
+            let (node_type, child_mask) = (rec[0], rec[1]);
             let point_count = u32::from_le_bytes(read_le(rec, 2));
             let byte_offset = u64::from_le_bytes(read_le(rec, 6));
             let byte_size = u64::from_le_bytes(read_le(rec, 14));

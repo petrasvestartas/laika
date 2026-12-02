@@ -1,17 +1,15 @@
-//! Cross-platform non-blocking `map_async` GPU picker (`AsyncPicker`) running identically
-//! on native `wgpu` and browser `wasm32` WebGPU without stalling the main UI thread.
+//! Cross-platform non-blocking `map_async` GPU picker (`AsyncPicker`) using a fixed
+//! `19x19 px` (`4.3 KB`) `Rg32Uint` + `Depth32Float` tile (`0` resize reallocations).
 
 use crate::device::RenderDevice;
 use crate::pick::{
-    PICK_RADIUS, PICK_ROW_BYTES, PickFilter, PickHit, PickPipelines, PickWindow,
+    MAX_PICK_DIM, PICK_ROW_BYTES, PickFilter, PickHit, PickPipelines, PickWindow,
     decode_pick_window, encode_pick_pass,
 };
 use crate::scene_gpu::SceneGpu;
 use crate::snapshot::{create_depth_texture, create_tex_2d};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-
-const MAX_PICK_DIM: u32 = 2 * PICK_RADIUS + 1;
 
 /// Caller intent associated with a queued GPU `Rg32Uint` pick query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,18 +42,13 @@ struct InflightPick {
     generation: u64,
 }
 
-struct CachedPickTargets {
-    size: [u32; 2],
-    id_tex: wgpu::Texture,
-    id_view: wgpu::TextureView,
-    depth_view: wgpu::TextureView,
-}
-
-/// Persistent `4,864`-byte staging-buffer GPU ID picker (`native` + `wasm32`).
+/// Persistent `19x19` (`4.3 KB`) tile + `4,864`-byte staging-buffer GPU ID picker (`native` + `wasm32`).
 pub struct AsyncPicker {
     pipes: PickPipelines,
     readback: wgpu::Buffer,
-    targets: Option<CachedPickTargets>,
+    id_tex: wgpu::Texture,
+    id_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
     pending: Option<PendingPick>,
     inflight: Option<InflightPick>,
     copied: bool,
@@ -64,18 +57,36 @@ pub struct AsyncPicker {
 }
 
 impl AsyncPicker {
-    pub fn new(rd: &RenderDevice, bgl: &wgpu::BindGroupLayout) -> Self {
-        let pipes = PickPipelines::new(&rd.device, bgl);
+    pub fn new(
+        rd: &RenderDevice,
+        bgl: &wgpu::BindGroupLayout,
+        nurbs_bgl: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let pipes = PickPipelines::new(&rd.device, bgl, nurbs_bgl);
         let readback = rd.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("async-pick-readback"),
             size: u64::from(PICK_ROW_BYTES) * u64::from(MAX_PICK_DIM),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
+        let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        let id_tex = create_tex_2d(
+            &rd.device,
+            "pick-id",
+            MAX_PICK_DIM,
+            MAX_PICK_DIM,
+            wgpu::TextureFormat::Rg32Uint,
+            u,
+        );
+        let depth_tex = create_depth_texture(&rd.device, MAX_PICK_DIM, MAX_PICK_DIM);
+        let id_view = id_tex.create_view(&Default::default());
+        let depth_view = depth_tex.create_view(&Default::default());
         Self {
             pipes,
             readback,
-            targets: None,
+            id_tex,
+            id_view,
+            depth_view,
             pending: None,
             inflight: None,
             copied: false,
@@ -122,17 +133,15 @@ impl AsyncPicker {
         self.pending = None;
     }
 
-    /// True while a request is waiting to be encoded into a command buffer.
     pub fn has_pending(&self) -> bool {
         self.pending.is_some()
     }
 
-    /// True while a request is waiting to encode or an async `map_async` copy is in flight.
     pub fn is_busy(&self) -> bool {
         self.pending.is_some() || self.inflight.is_some()
     }
 
-    /// Encode the scissored `19x19` `Rg32Uint` pass onto `enc` if a request is ready.
+    /// Encode the cropped `19x19` `Rg32Uint` pass onto `enc` if a request is ready.
     pub fn encode_if_pending(
         &mut self,
         rd: &RenderDevice,
@@ -150,23 +159,9 @@ impl AsyncPicker {
             viewport_px[0].clamp(1, 8_192),
             viewport_px[1].clamp(1, 8_192),
         );
-        if !matches!(&self.targets, Some(t) if t.size == [vw, vh]) {
-            let (u, fmt) = (
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                wgpu::TextureFormat::Rg32Uint,
-            );
-            let id_tex = create_tex_2d(&rd.device, "pick-id", vw, vh, fmt, u);
-            let depth_tex = create_depth_texture(&rd.device, vw, vh);
-            self.targets = Some(CachedPickTargets {
-                size: [vw, vh],
-                id_view: id_tex.create_view(&Default::default()),
-                depth_view: depth_tex.create_view(&Default::default()),
-                id_tex,
-            });
-        }
-        let Some(t) = &self.targets else { return };
         let win = PickWindow::around(req.cursor_px, [vw, vh]);
-        let tgts = (&t.id_tex, &t.id_view, &t.depth_view);
+        self.pipes.write_crop(&rd.queue, win);
+        let tgts = (&self.id_tex, &self.id_view, &self.depth_view);
         encode_pick_pass(enc, &self.pipes, gpu, tgts, &self.readback, win, req.filter);
         self.ready.store(0, Ordering::Release);
         self.inflight = Some(InflightPick {
@@ -234,7 +229,7 @@ impl AsyncPicker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pick::EDGE_SUB_TAG;
+    use crate::pick::{EDGE_SUB_TAG, NURBS_PICK_WGSL};
     use laika_viewer_model::EntityId;
 
     fn write_texel(buf: &mut [u8], x: u32, y: u32, slot: u32, sub_id: u32) {
@@ -247,6 +242,8 @@ mod tests {
     fn pick_wgsl_parses_and_decode_pick_window_resolves_object_edge_and_face_hits() {
         let module = naga::front::wgsl::parse_str(crate::pick::PICK_WGSL).unwrap();
         assert_eq!(module.entry_points.len(), 4);
+        let n_mod = naga::front::wgsl::parse_str(NURBS_PICK_WGSL).unwrap();
+        assert_eq!(n_mod.entry_points.len(), 3);
 
         let win = PickWindow::around([100, 100], [400, 300]);
         assert_eq!((win.x0, win.y0, win.w, win.h), (91, 91, 19, 19));

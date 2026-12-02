@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-io` (`L4`) to parse and serialize `laika_proto` `.pb`/`.pb.gz`/`.json` sessions, `#session=` URLs, Potree 2.0 octrees (`metadata.json`, `hierarchy.bin`, `octree.bin`), `.ply`, `.obj`, and `.xyz` files, YAML manifests, and `.laika` archives under `128 MiB` input caps.
+Build `laika-viewer-io` (`L4`) to parse and serialize `laika_proto` `.pb`/`.pb.gz`/`.json` sessions, `#session=` URLs, Potree 2.0 octrees (`metadata.json`, `hierarchy.bin`, `octree.bin`), `.ply`, `.obj`, and `.xyz` files, YAML manifests, and `.laika` archives under `512 MiB` input caps without intermediate allocation spikes.
 
 ![Dense ribbed RGB Potree/LOD PointCloud dome shaded with sky-safe Reverse-Z Eye-Dome Lighting above a perforated BRep plinth in flat unlit CAD colour](../screenshots/tutorials/t07.png)
 
@@ -10,15 +10,15 @@ Build `laika-viewer-io` (`L4`) to parse and serialize `laika_proto` `.pb`/`.pb.g
 
 `laika-viewer-io` validates untrusted `&[u8]` and `&str` buffers on desktop and `wasm32` before geometry enters `Document`:
 
-- `limits.rs` enforces `MAX_FILE_BYTES = 128 MiB` and `MAX_SCENE_OBJECTS = 500,000`, checking every scalar in `session.world_xforms()` for finiteness within `10 × MAX_COORD_MM`.
-- `laika_pb.rs` caps `.pb.gz` decompression via `GzDecoder::new(bytes).take(MAX_FILE_BYTES as u64 + 1)`, repairs missing root `TreeNode`s in `ensure_session_tree`, and decodes `#session=<base64>` URL fragments.
-- `potree_meta.rs` parses `PotreeMetadata` (`metadata.json`) into `PotreeLayout::from_metadata` (`1..=4,096 B` point stride, position/color/normal offsets) and builds `4,096`-point-leaf octree LODs in `build_default_lod`.
-- `potree.rs` walks `22`-byte records in `hierarchy.bin` via `HierarchyChunk` and `HierarchySlot` queues, guards proxy `node_type == 2` chunks against cycles, and dequantizes `octree.bin` into `ProtoCloud` in `decode_potree2`.
-- `ply.rs` parses ASCII and `binary_little_endian 1.0` `.ply` headers (`≤ 1,024` lines, `≤ 5,000,000` vertices) across `8` scalar types and slices exact `nv * stride` vertex blocks ahead of trailing `element face` sections.
-- `mesh_cloud.rs` imports and exports Wavefront `.obj` meshes (resolving 1-based positive and negative relative ring indices) and ASCII `.xyz` point clouds.
-- `archive.rs` packs hex-encoded `laika_proto` bytes and viewer state (`OrbitCamera`, `CPlane`, `DisplaySettings`, `Layer`s, `EntityRecord`s) into JSON `.laika` project archives.
+- `limits.rs` enforces `MAX_FILE_BYTES = 512 MiB` and `MAX_SCENE_OBJECTS = 500,000`, checking every scalar in `session.world_xforms()` for finiteness within `10 × MAX_COORD_MM`.
+- `laika_pb.rs` caps `.pb.gz` inflation via `GzDecoder::new(bytes).take(MAX_FILE_BYTES as u64 + 1)`, repairs missing root `TreeNode`s in `ensure_session_tree`, and decodes `#session=<base64>` fragments directly from 4-sextet `[0_u8; 4]` quanta.
+- `potree_meta.rs` parses `PotreeMetadata` (`metadata.json`, `max_points = 12,000,000`), pre-reserves `ProtoCloud` buffers in `PotreeLayout::alloc_proto`, builds `1..=4,096 B` point strides in `from_metadata`, and computes single-pass `4,096`-point-leaf octree LODs in `build_default_lod`.
+- `potree.rs` walks `22`-byte records in `hierarchy.bin` via `HierarchyChunk` and `HierarchySlot` queues, guards proxy `node_type == 2` chunks against cycles, and dequantizes `octree.bin` into `PointCloud` in `decode_potree2`.
+- `ply.rs` parses ASCII and `binary_little_endian 1.0` `.ply` headers (`≤ 1,024` lines, `≤ 12,000,000` vertices) across `8` scalar types, slices exact `nv * stride` vertex blocks ahead of trailing `element face` sections, and decodes integer RGB/RGBA directly into `colors: Vec<i32>`.
+- `mesh_cloud.rs` streams Wavefront `.obj` vertices and signed-index faces directly into `Mesh` via a zero-`String`-alloc prototype `Point`, streams `writeln!` `.obj` exports, and parses/exports ASCII `.xyz` clouds.
+- `archive.rs` packs hex-encoded `laika_proto` bytes and viewer state into JSON `.laika` project archives, validating camera/`CPlane` finiteness and restoring `EntityRecord`s in `O(N)` via a GUID `HashMap`.
 - `manifest.rs` validates affine 4×4 `ManifestItem::placement` matrices, blocks `..` and root path traversal on disk loads, and merges multi-file YAML scenes via `Session::graft`.
-- `lib.rs` re-exports all codecs and pairs `(metadata.json, hierarchy.bin, octree.bin)` in memory during multi-file drops in `import_byte_batch`.
+- `lib.rs` re-exports all codecs and pairs `(metadata.json, hierarchy.bin, octree.bin)` by zero-copy `&[u8]` slice lookup in `import_byte_batch` and `load_potree_pair`.
 
 ## Prerequisites and owned files
 
@@ -60,46 +60,67 @@ pub use laika_viewer_io as io;
 
 ## Core code walkthrough
 
-### Bounded `.pb.gz` zip-bomb firewall and `#session=` URL codecs (`crates/io/src/laika_pb.rs:16:40`)
+### `512 MiB` byte gates, `.pb.gz` zip-bomb firewall, and streaming `#session=` Base64 (`crates/io/src/limits.rs:7:43`, `crates/io/src/laika_pb.rs:16:40`, `crates/io/src/laika_pb.rs:102:169`)
+
+```rust
+--8<-- "laika_viewer/crates/io/src/limits.rs:7:43"
+```
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/laika_pb.rs:16:40"
 ```
 
-`unpack_gzip_if_needed` checks input length, returns `Cow::Borrowed(bytes)` when gzip magic `[0x1f, 0x8b]` is absent, and caps `GzDecoder` with `take((MAX_FILE_BYTES as u64).saturating_add(1))` so zip bombs fail `validate_bytes_len` at `128 MiB + 1` byte. `decode_session_pb` and `decode_session_json` attach orphan GUIDs under a root `TreeNode` in `ensure_session_tree` before running `validate_session`. `decode_hash_session` (`laika_pb.rs:102:190`) unescapes `%XX` bytes and decodes standard `+/` or URL-safe `-_` Base64 into `decode_session_pb`.
+```rust
+--8<-- "laika_viewer/crates/io/src/laika_pb.rs:102:169"
+```
 
-### Potree 2.0 layout, `22`-byte `hierarchy.bin` BFS, and `octree.bin` dequantizer (`crates/io/src/potree_meta.rs:107:202`, `crates/io/src/potree.rs:60:222`)
+`validate_bytes_len` enforces `MAX_FILE_BYTES = 512 MiB` before allocation, while `unpack_gzip_if_needed` returns `Cow::Borrowed(bytes)` when `[0x1f, 0x8b]` is absent and caps `GzDecoder` with `take((MAX_FILE_BYTES as u64).saturating_add(1))` so zip bombs fail at `512 MiB + 1` bytes. `decode_base64_bounded` unescapes `%XX` fragments and packs standard `+/` or URL-safe `-_` characters into a 4-byte `grp: [u8; 4]` accumulator, emitting 3 bytes per quantum directly into `out` without an intermediate sextet `Vec<u8>`.
+
+### Potree 2.0 pre-reserved `ProtoCloud`, `hierarchy.bin` BFS, and zero-copy batch pairing (`crates/io/src/potree_meta.rs:107:237`, `crates/io/src/potree.rs:60:222`, `crates/io/src/lib.rs:83:134`)
 
 ![3D Potree 2.0 octree child_mask subdivision and 22-byte hierarchy.bin proxy BFS decoder](../screenshots/tutorials/explain-07-formats.png)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/potree_meta.rs:107:202"
+--8<-- "laika_viewer/crates/io/src/potree_meta.rs:107:237"
 ```
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/potree.rs:60:222"
 ```
 
-- `PotreeLayout::from_metadata` rejects non-`"DEFAULT"` compressed encodings, scales `bounding_box` by `unit_scale`, and accumulates `stride` (`1..=4,096 B`) across `position` (`Int32`, `Float32`, `Float64`), `rgb`/`rgba` (`uint16` or `uint8`), and `normal` (`Float32` or `Int8Unit`).
-- `decode_potree2` parses `metadata_json` and traverses `hierarchy` in `HierarchyChunk` breadth-first order; each `RECORD_BYTES = 22` little-endian record unpacks `node_type = rec[0]`, `child_mask = rec[1]`, `point_count` (`u32`, `rec[2..6]`), `byte_offset` (`u64`, `rec[6..14]`), and `byte_size` (`u64`, `rec[14..22]`).
-- Proxy records (`node_type == 2`) verify `checked_slice(hierarchy, byte_offset, byte_size, RECORD_BYTES)` and insert `byte_offset` into `visited_chunks` (`BTreeSet` seeded with `0`) to reject cyclic chunk pointers before pushing a child `HierarchyChunk`.
-- Geometry nodes (`node_type ≤ 1`) enforce `byte_size == point_count * layout.stride`, read `octree`, map coordinates to millimetres via `(raw_pos[k] * pos_scale[k] + layout.offset[k]) * unit_scale`, normalize `uint16` RGB with `*chan >>= 8` when `saw_high_u16_color` is set, and queue child `HierarchySlot`s at `+half` along `X`/`Y`/`Z` for each set bit `octant & (4 >> k)` of `child_mask`.
+```rust
+--8<-- "laika_viewer/crates/io/src/lib.rs:83:134"
+```
 
-### Interleaved `.ply` stride parser and `Session::graft` manifests (`crates/io/src/ply.rs:14:192`, `crates/io/src/manifest.rs:39:132`)
+- `PotreeLayout::alloc_proto` bounds capacity by `meta.points.min(max_pts).min(oct_len / stride)` (`max_points = 12,000,000`) so `coords`, `colors`, and `normals` allocate once; `from_metadata` rejects non-`"DEFAULT"` compressed encodings and accumulates `1..=4,096 B` strides, and `build_default_lod` scans `cloud.coords().chunks_exact(3)` in a single pass before calling `cloud.build_lod(..., 4_096)`.
+- `decode_potree2` traverses `22`-byte `hierarchy.bin` records (`as_chunks::<RECORD_BYTES>()`) in breadth-first `HierarchyChunk` order, rejecting cyclic `node_type == 2` proxy offsets via `visited_chunks`, mapping `node_type ≤ 1` points to millimetres, and shifting `uint16` RGB channels in place (`*chan >>= 8`) when `saw_high_u16_color` is set.
+- `load_potree_pair` (`lib.rs`) borrows sibling `hierarchy.bin` and `octree.bin` buffers directly as `&[u8]` slices from `pairs` without copying multi-hundred-megabyte octree payloads.
+
+### Direct `.ply` stride decoding, streaming `.obj`, `O(N)` `.laika` restore, and manifests (`crates/io/src/ply.rs:14:204`, `crates/io/src/mesh_cloud.rs:12:120`, `crates/io/src/archive.rs:49:119`, `crates/io/src/manifest.rs:39:132`)
 
 ![Interleaved binary-LE .ply vertex stride, .obj signed ring indexing, and ManifestItem Session::graft assembly](../screenshots/tutorials/explain-07-ply-obj-manifest.png)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/ply.rs:14:192"
+--8<-- "laika_viewer/crates/io/src/ply.rs:14:204"
 ```
 
-`import_ply_bytes` scans up to `1,024` header lines, binds known `ROLES` (`x..z`, `nx..nz`, `red..alpha`) across all `8` PLY scalar widths (`1`, `2`, `4`, or `8 B`), and flips `in_vert = false` when trailing `element face` lines appear. In `binary_little_endian 1.0` mode, `body.get(..nv.checked_mul(stride)?)` slices the exact vertex block ahead of any face indices.
+`import_ply_bytes` scans up to `1,024` header lines (`≤ 12,000,000` vertices), flips `in_vert = false` on trailing `element face` sections, and slices `body.get(..nv.checked_mul(stride)?)` in `binary_little_endian 1.0` mode. Integer `uchar`/`ushort` RGBA values append directly into `colors: Vec<i32>` (shifting high-byte `ushort` channels in place via `chunks_exact_mut(4)`), allocating `f_cols` only when color properties are floating-point.
+
+```rust
+--8<-- "laika_viewer/crates/io/src/mesh_cloud.rs:12:120"
+```
+
+```rust
+--8<-- "laika_viewer/crates/io/src/archive.rs:49:119"
+```
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/manifest.rs:39:132"
 ```
 
-`ManifestItem::placement` validates finite 3-component `at` translations or affine 16-scalar column-major `xform` matrices (`[m[3], m[7], m[11], m[15] - 1.0] == [0.0; 4]`). `load_manifest_with` (`≤ 4 MiB` YAML, `≤ 100,000` items) decodes each `.pb`/`.pb.gz`, `.json`, Potree `metadata.json`, `.ply`, or `.xyz` item, left-multiplies `xf` onto top-level root children, and merges parts via `Session::graft`.
+- `import_obj_str` clones a single `Point::with_name(0.0, 0.0, 0.0, "")` (`proto_pt.pointcolor.name = String::new()`) per `"v"` line to avoid per-vertex `String`/GUID allocations, pushing vertices and resolved positive/negative `"f"` rings directly into `Mesh`; `export_document_obj` reserves per-mesh capacity and streams `writeln!` / `write!` into `out`.
+- `load_laika_archive` checks `archive.camera` (`distance_m > 0.0`) and `archive.cplane.origin_mm` for finiteness, indexes `archive.records` into `saved_by_guid: HashMap<&str, &EntityRecord>` for `O(N)` metadata restoration, and calls `doc.rebuild_record_index()`.
+- `ManifestItem::placement` validates finite `at` vectors or affine 16-scalar `xform` matrices (`[m[3], m[7], m[11], m[15] - 1.0] == [0.0; 4]`), and `load_manifest_with` (`≤ 4 MiB` YAML, `≤ 100,000` items) merges multi-format items via `Session::graft`.
 
 ## Build
 
@@ -113,7 +134,7 @@ Declare the `L4` `laika-viewer-io` manifest linking `flate2`, `model`, `geometry
 
 ### Step 2 · `crates/io/src/lib.rs`
 
-Re-export all format codecs and pair Potree `metadata.json`, `hierarchy.bin`, and `octree.bin` buffers in `import_byte_batch`.
+Re-export all format codecs and pair Potree `metadata.json`, `hierarchy.bin`, and `octree.bin` `&[u8]` slices in `import_byte_batch` and `load_potree_pair`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/lib.rs"
@@ -121,7 +142,7 @@ Re-export all format codecs and pair Potree `metadata.json`, `hierarchy.bin`, an
 
 ### Step 3 · `crates/io/src/limits.rs`
 
-Enforce `MAX_FILE_BYTES = 128 MiB`, `MAX_SCENE_OBJECTS = 500,000`, and finite bounded `world_xforms` in `validate_bytes_len` and `validate_session`.
+Enforce `MAX_FILE_BYTES = 512 MiB`, `MAX_SCENE_OBJECTS = 500,000`, and finite bounded `world_xforms` in `validate_bytes_len` and `validate_session`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/limits.rs"
@@ -129,7 +150,7 @@ Enforce `MAX_FILE_BYTES = 128 MiB`, `MAX_SCENE_OBJECTS = 500,000`, and finite bo
 
 ### Step 4 · `crates/io/src/laika_pb.rs`
 
-Encode and decode `.pb`, `.pb.gz` (`take(MAX_FILE_BYTES + 1)`), `.json`, and `#session=<base64>` sessions with root `TreeNode` repair.
+Encode and decode `.pb`, `.pb.gz` (`take(MAX_FILE_BYTES + 1)`), `.json`, and streaming 4-sextet `#session=<base64>` sessions with root `TreeNode` repair.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/laika_pb.rs"
@@ -137,7 +158,7 @@ Encode and decode `.pb`, `.pb.gz` (`take(MAX_FILE_BYTES + 1)`), `.json`, and `#s
 
 ### Step 5 · `crates/io/src/potree_meta.rs`
 
-Define `PotreeOptions` and `PotreeMetadata`, build `PotreeLayout::from_metadata` point strides, resolve sibling `.bin` paths, and construct default octree LODs in `build_default_lod`.
+Define `PotreeOptions` (`12M` max points) and `PotreeMetadata`, pre-reserve `ProtoCloud` in `PotreeLayout::alloc_proto`, build `from_metadata` point strides, and construct single-pass octree LODs in `build_default_lod`.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/potree_meta.rs"
@@ -153,7 +174,7 @@ Decode `22`-byte `hierarchy.bin` chunks and `octree.bin` point records into `Poi
 
 ### Step 7 · `crates/io/src/ply.rs`
 
-Import ASCII and `binary_little_endian 1.0` `.ply` point clouds (`≤ 5,000,000` vertices) with scaled RGB, normalized normals, and default octree LODs.
+Import ASCII and `binary_little_endian 1.0` `.ply` point clouds (`≤ 12,000,000` vertices) directly into `colors: Vec<i32>` with normalized normals and default octree LODs.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/ply.rs"
@@ -161,7 +182,7 @@ Import ASCII and `binary_little_endian 1.0` `.ply` point clouds (`≤ 5,000,000`
 
 ### Step 8 · `crates/io/src/mesh_cloud.rs`
 
-Import and export Wavefront `.obj` meshes (1-based positive and negative ring indices, world-transformed vertex offsets) and ASCII `.xyz` point clouds.
+Stream Wavefront `.obj` imports and `writeln!` exports with zero per-vertex `String` allocations, and import/export ASCII `.xyz` point clouds.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/mesh_cloud.rs"
@@ -169,7 +190,7 @@ Import and export Wavefront `.obj` meshes (1-based positive and negative ring in
 
 ### Step 9 · `crates/io/src/archive.rs`
 
-Serialize and restore `.laika` JSON project archives containing hex-encoded `laika_proto` session bytes, camera, `CPlane`, `DisplaySettings`, layers, and `EntityRecord`s.
+Serialize and restore `.laika` JSON project archives with camera/`CPlane` finiteness guards and `O(N)` GUID-indexed `EntityRecord` restoration.
 
 ```rust
 --8<-- "laika_viewer/crates/io/src/archive.rs"
@@ -215,7 +236,7 @@ cargo xtest -p laika-viewer-io -- imports_ascii_and_binary_le_ply_with_rgb_norma
 **Why does `unpack_gzip_if_needed` wrap `GzDecoder` in `.take((MAX_FILE_BYTES as u64).saturating_add(1))` instead of checking `bytes.len() <= MAX_FILE_BYTES` and calling `read_to_end`?**
 
 ??? tip "Answer"
-    `take(MAX_FILE_BYTES + 1)` stops inflation after at most `128 MiB + 1` bytes so a valid `128 MiB` stream succeeds (`out.len() == MAX_FILE_BYTES`), whereas any larger stream yields `MAX_FILE_BYTES + 1` bytes and fails `validate_bytes_len` instead of exhausting memory or silently truncating protobuf data.
+    `take(MAX_FILE_BYTES + 1)` stops inflation after at most `512 MiB + 1` bytes so a valid `512 MiB` stream succeeds (`out.len() == MAX_FILE_BYTES`), whereas any larger stream yields `MAX_FILE_BYTES + 1` bytes and fails `validate_bytes_len` instead of exhausting memory or silently truncating protobuf data.
 
 ## Validation
 

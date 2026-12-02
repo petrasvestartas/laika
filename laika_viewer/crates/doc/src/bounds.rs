@@ -1,17 +1,17 @@
-//! Selection world-space `AABB` bounds, `O(selected)` packet-backed 13-handle `Gizmo`
-//! frame resolution, and fast `InstanceRow` selection/hover flag updates.
+//! Zero-tessellation world `AABB` bounds (`selection_or_scene_bounds`, `fast_local_bounds`),
+//! precomputed `Layer` visibility/lock maps, and `O(selected)` 13-handle `Gizmo` resolution.
 
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
 use crate::layer::Layer;
-use laika_rs::{AABB, Geometry, Point, Xform};
+use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{
     ARM, Gizmo, GizmoAlign, basis_from_xform, orthonormal_basis, world_axes,
 };
-use laika_viewer_mesh::{ExtractLimits, FLAG_HOVERED, FLAG_SELECTED, extract_geometry};
+use laika_viewer_mesh::{FLAG_HOVERED, FLAG_SELECTED, fast_geometry_bounds};
 use laika_viewer_model::{EntityId, LayerId};
 use laika_viewer_render::ScenePacket;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 impl Document {
     pub fn is_layer_visible(&self, id: LayerId) -> bool {
@@ -20,6 +20,20 @@ impl Document {
 
     pub fn is_layer_locked(&self, id: LayerId) -> bool {
         self.any_layer_ancestor(id, |l| l.locked)
+    }
+
+    pub fn layer_visibility_map(&self) -> HashMap<LayerId, bool> {
+        self.layers
+            .iter()
+            .map(|l| (l.id, self.is_layer_visible(l.id)))
+            .collect()
+    }
+
+    pub fn layer_lock_map(&self) -> HashMap<LayerId, bool> {
+        self.layers
+            .iter()
+            .map(|l| (l.id, self.is_layer_locked(l.id)))
+            .collect()
     }
 
     fn any_layer_ancestor(&self, mut id: LayerId, pred: impl Fn(&Layer) -> bool) -> bool {
@@ -38,14 +52,15 @@ impl Document {
         false
     }
 
-    /// Refresh `FLAG_SELECTED` and `FLAG_HOVERED` on `pkt.instances` without re-tessellating BReps.
+    /// Refresh `FLAG_SELECTED` and `FLAG_HOVERED` on `pkt.instances` in `O(instances)`.
     pub fn refresh_packet_flags(&self, pkt: &mut ScenePacket) {
+        let sel_set: HashSet<EntityId> = self.selection.selected.iter().copied().collect();
         for inst in &mut pkt.instances {
             let Some(id) = EntityId::from_pick_slot(inst.entity_slot) else {
                 continue;
             };
             inst.flags &= !(FLAG_SELECTED | FLAG_HOVERED);
-            if self.selection.contains(id) {
+            if sel_set.contains(&id) {
                 inst.flags |= FLAG_SELECTED;
             } else if self.selection.hovered == Some(id) {
                 inst.flags |= FLAG_HOVERED;
@@ -53,37 +68,30 @@ impl Document {
         }
     }
 
-    /// World `AABB` of currently selected entities (falls back to whole-scene `AABB`).
+    /// World `AABB` of selected entities, or whole-scene `AABB` (`0` tessellations / `0` throwaway packets).
     pub fn selection_or_scene_bounds(&self) -> AABB {
-        let mut sel = AABB::empty();
         let world_xforms = self.session.world_xforms();
+        let mut sel = AABB::empty();
         for &id in &self.selection.selected {
-            let Some(rec) = self.record(id) else {
-                continue;
-            };
-            let Some(geo) = self.session.get_object(&rec.guid) else {
-                continue;
-            };
-            if let Some(mut wb) = fast_local_bounds(geo) {
-                let xf = world_xforms
-                    .get(&rec.guid)
-                    .cloned()
-                    .unwrap_or_else(Xform::identity);
-                wb.transform(&xf);
-                sel = if sel.is_valid() {
-                    AABB::merge(&sel, &wb)
-                } else {
-                    wb
-                };
+            if let Some(rec) = self.record(id) {
+                merge_guid_bounds(&mut sel, &self.session, &world_xforms, &rec.guid);
             }
         }
         if sel.is_valid() {
-            sel
-        } else {
-            self.build_scene_packet()
-                .map(|(_, b, _)| b)
-                .unwrap_or_else(|_| AABB::empty())
+            return sel;
         }
+        let vis_layers = self.layer_visibility_map();
+        let mut all = AABB::empty();
+        for rec in &self.records {
+            if !rec.visible || !vis_layers.get(&rec.layer).copied().unwrap_or(true) {
+                continue;
+            }
+            if is_clipping_plane_name(&rec.name) {
+                continue;
+            }
+            merge_guid_bounds(&mut all, &self.session, &world_xforms, &rec.guid);
+        }
+        all
     }
 
     /// `O(selected)` Gumball placement using precomputed `pkt.local_bounds` (zero BRep tessellation).
@@ -95,13 +103,12 @@ impl Document {
         {
             return self.active_gizmo();
         }
-        let sel_set: HashSet<EntityId> = self.selection.selected.iter().copied().collect();
         let origin_mm = match self.gizmo.custom_pivot_mm {
             Some(p) => p,
             None => {
                 let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-                for (row, rec) in self.records.iter().enumerate() {
-                    if sel_set.contains(&rec.id)
+                for &id in &self.selection.selected {
+                    if let Some(row) = self.row_of(id)
                         && let Some((r_lo, r_hi)) = pkt.row_world_bounds(row)
                     {
                         for k in 0..3 {
@@ -125,7 +132,7 @@ impl Document {
             GizmoAlign::Object => self
                 .selection
                 .primary()
-                .and_then(|id| self.records.iter().position(|r| r.id == id))
+                .and_then(|id| self.row_of(id))
                 .and_then(|row| pkt.instances.get(row))
                 .map(|inst| {
                     let m = &inst.model;
@@ -183,17 +190,22 @@ impl Document {
     }
 
     pub fn transform_entities(&mut self, ids: &[EntityId], delta: &Xform) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        let locked_layers = self.layer_lock_map();
         let (mut moved, mut had_clip) = (0, false);
         for &id in ids {
-            let Some(rec) = self.record(id).cloned() else {
+            let Some(rec) = self.record(id) else {
                 continue;
             };
-            if rec.locked || self.is_layer_locked(rec.layer) {
+            if rec.locked || locked_layers.get(&rec.layer).copied().unwrap_or(false) {
                 continue;
-            };
+            }
+            let guid = rec.guid.clone();
             had_clip |= is_clipping_plane_name(&rec.name);
-            let current = self.session.xform(&rec.guid);
-            self.session.set_xform(&rec.guid, delta * &current);
+            let current = self.session.xform(&guid);
+            self.session.set_xform(&guid, delta * &current);
             moved += 1;
         }
         if moved > 0 {
@@ -208,44 +220,34 @@ impl Document {
     }
 }
 
-pub(crate) fn fast_local_bounds(geo: &Geometry) -> Option<AABB> {
-    match geo {
-        Geometry::Point(p) => Some(AABB::from_point(p, 0.0)),
-        Geometry::Line(l) => Some(AABB::from_points(&[l.start(), l.end()], 0.0)),
-        Geometry::Polyline(pl) => {
-            let pts = pl.get_points();
-            (!pts.is_empty()).then(|| AABB::from_points(&pts, 0.0))
-        }
-        Geometry::Mesh(m) => {
-            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-            for p in m.vertex.values() {
-                let c = [p.x, p.y, p.z];
-                for k in 0..3 {
-                    lo[k] = lo[k].min(c[k]);
-                    hi[k] = hi[k].max(c[k]);
-                }
-            }
-            (lo[0] <= hi[0]).then(|| {
-                AABB::from_points(
-                    &[
-                        Point::new(lo[0], lo[1], lo[2]),
-                        Point::new(hi[0], hi[1], hi[2]),
-                    ],
-                    0.0,
-                )
-            })
-        }
-        _ => extract_geometry(
-            geo,
-            0,
-            [1.0; 4],
-            [0.0, 0.0, 0.0, 1.0],
-            ExtractLimits::default(),
-        )
-        .ok()
-        .map(|b| b.local_bounds)
-        .filter(AABB::is_valid),
+fn merge_guid_bounds(
+    acc: &mut AABB,
+    session: &laika_rs::Session,
+    world_xforms: &HashMap<String, Xform>,
+    guid: &str,
+) {
+    let Some(geo) = session.get_object(guid) else {
+        return;
+    };
+    if !geo.is_visible() {
+        return;
     }
+    if let Some(mut wb) = fast_local_bounds(geo) {
+        let xf = world_xforms
+            .get(guid)
+            .cloned()
+            .unwrap_or_else(Xform::identity);
+        wb.transform(&xf);
+        *acc = if acc.is_valid() {
+            AABB::merge(acc, &wb)
+        } else {
+            wb
+        };
+    }
+}
+
+pub(crate) fn fast_local_bounds(geo: &Geometry) -> Option<AABB> {
+    fast_geometry_bounds(geo)
 }
 
 pub(crate) fn geometry_kind_label(geo: &Geometry) -> &'static str {

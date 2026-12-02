@@ -8,14 +8,15 @@ use laika_viewer_model::{EntityId, Error, LayerId, Result};
 impl Document {
     /// Execute a mutating closure atomically: commits one undo step on `Ok`, or rolls back on `Err`.
     pub fn run_atomic<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let saved_redo = self.redo_stack.clone();
+        let saved_redo = std::mem::take(&mut self.redo_stack);
+        let saved_s_redo = std::mem::take(&mut self.session.history.redo_stack);
         self.snapshot_for_undo();
         match f(self) {
             Ok(val) => Ok(val),
             Err(err) => {
-                if self.undo().is_ok() {
-                    self.redo_stack = saved_redo;
-                }
+                let _ = self.cancel_last_undo();
+                self.redo_stack = saved_redo;
+                self.session.history.redo_stack = saved_s_redo;
                 Err(err)
             }
         }
@@ -83,7 +84,7 @@ impl Document {
         if !self.session.replace(&guid, geo) {
             return Err(Error::not_found("session object missing during replace"));
         }
-        if let Some(rec) = self.records.iter_mut().find(|r| r.id == id) {
+        if let Some(rec) = self.record_mut(id) {
             rec.kind = new_kind;
         }
         self.bump_revision();
@@ -173,6 +174,9 @@ impl Document {
                 } else {
                     raw_name.to_owned()
                 };
+                let r_idx = self.records.len();
+                self.id_index.insert(id, r_idx);
+                self.guid_index.insert(guid.clone(), r_idx);
                 self.records.push(EntityRecord {
                     id,
                     guid,
@@ -198,6 +202,9 @@ impl Document {
 
     /// Replace geometry, layers, and view settings from `loaded` while preserving undo history.
     pub fn adopt_loaded(&mut self, loaded: Document) {
+        self.park_wholesale_session();
+        self.batch_cache.borrow_mut().clear();
+        self.doc_id = crate::document::mint_doc_id();
         self.session = loaded.session;
         self.records = loaded.records;
         self.layers = loaded.layers;
@@ -222,6 +229,7 @@ impl Document {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
+        self.rebuild_record_index();
         self.bump_revision();
     }
 }

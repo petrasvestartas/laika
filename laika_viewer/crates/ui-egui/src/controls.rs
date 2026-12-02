@@ -6,6 +6,7 @@ use laika_viewer_doc::{ControlId, Document, SelectionMode, SubTarget};
 use laika_viewer_geometry::{Gizmo, project_anchored_pixels};
 use laika_viewer_model::EntityId;
 use laika_viewer_render::{PickFilter, PickHit, ScenePacket};
+use std::collections::HashSet;
 
 pub(crate) fn compute_selection_gizmo(
     doc: &Document,
@@ -123,8 +124,7 @@ pub fn paint_control_net(painter: &egui::Painter, doc: &Document, vp: egui::Rect
                 .map(|s| egui::pos2(vp.left() + s[0] as f32, vp.top() + s[1] as f32))
         })
         .collect();
-    let link_c = egui::Color32::from_rgba_unmultiplied(70, 82, 96, 180);
-    let link_pen = egui::Stroke::new(1.1_f32, link_c);
+    let link_pen = egui::Stroke::new(1.1_f32, egui::Color32::from_rgb(70, 82, 96));
     for &[a, b] in &net.links {
         if let (Some(Some(pa)), Some(Some(pb))) = (pts.get(a), pts.get(b)) {
             painter.line_segment([*pa, *pb], link_pen);
@@ -146,7 +146,7 @@ pub fn paint_control_net(painter: &egui::Painter, doc: &Document, vp: egui::Rect
     }
 }
 
-/// Apply `found` IDs to `SelectionState` (`Shift` adds, `Ctrl` removes, plain replaces).
+/// Apply `found` IDs to `SelectionState` in `O(N)` (`Shift` adds, `Ctrl` removes, plain replaces).
 pub fn apply_selection_set(
     sel: &mut laika_viewer_doc::SelectionState,
     found: &[EntityId],
@@ -154,10 +154,12 @@ pub fn apply_selection_set(
     ctrl: bool,
 ) -> usize {
     if ctrl {
-        sel.selected.retain(|id| !found.contains(id));
+        let drop_set: HashSet<EntityId> = found.iter().copied().collect();
+        sel.selected.retain(|id| !drop_set.contains(id));
     } else if shift {
+        let mut seen: HashSet<EntityId> = sel.selected.iter().copied().collect();
         for &id in found {
-            if !sel.selected.contains(&id) {
+            if seen.insert(id) {
                 sel.selected.push(id);
             }
         }

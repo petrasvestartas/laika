@@ -12,12 +12,14 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod bounds;
+pub(crate) mod cache;
 pub mod clip_doc;
 pub mod display;
 pub mod document;
 pub mod ext;
 pub mod layer;
 pub mod selection;
+pub mod session_load;
 pub mod sync;
 pub mod undo;
 

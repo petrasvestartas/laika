@@ -1,7 +1,8 @@
-//! Window (left-to-right, solid border + translucent fill) and Crossing (right-to-left,
-//! dashed border) rectangular viewport selection with Liang–Barsky segment clipping.
+//! Window (left-to-right, solid hairline border) and Crossing (right-to-left, dashed border)
+//! rectangular viewport selection with `O(1)` 8-corner AABB trivial accept/reject + Liang–Barsky.
 
 pub use crate::controls::apply_selection_set;
+use crate::packet_cull::{MarqueePrim, project_row_screen_aabb, visit_nurbs_marquee};
 use crate::picking::{section_ok, to_world};
 use eframe::egui::{self, PointerButton};
 use laika_viewer_doc::Document;
@@ -117,13 +118,12 @@ impl BoxSelectState {
 pub fn segment_intersects_rect(a: [f64; 2], b: [f64; 2], min: [f64; 2], max: [f64; 2]) -> bool {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
-    let edges = [
+    for (p, q) in [
         (-dx, a[0] - min[0]),
         (dx, max[0] - a[0]),
         (-dy, a[1] - min[1]),
         (dy, max[1] - a[1]),
-    ];
-    for (p, q) in edges {
+    ] {
         if p.abs() <= 1.0e-12 {
             if q < 0.0 {
                 return false;
@@ -132,9 +132,9 @@ pub fn segment_intersects_rect(a: [f64; 2], b: [f64; 2], min: [f64; 2], max: [f6
         }
         let t = q / p;
         if p < 0.0 {
-            t0 = t0.max(t)
+            t0 = t0.max(t);
         } else {
-            t1 = t1.min(t)
+            t1 = t1.min(t);
         }
         if t0 > t1 {
             return false;
@@ -176,89 +176,99 @@ pub(crate) fn select_entities_in_box(
         f64::from(sel.bottom() - vp.top()),
     ];
     let ctr = [0.5 * (min[0] + max[0]), 0.5 * (min[1] + max[1])];
-    let (sec, n) = (doc.display.section_plane, pkt.instances.len());
-    let (mut has, mut all_in, mut hit) = (vec![false; n], vec![true; n], vec![false; n]);
+    let (sec, vis_map, lock_map) = (
+        doc.display.section_plane,
+        doc.layer_visibility_map(),
+        doc.layer_lock_map(),
+    );
+    let has_spans = pkt.row_spans.len() == pkt.instances.len();
+    let mut out = Vec::new();
 
-    let proj = |r: usize, p: [f32; 3]| -> Option<[f64; 2]> {
-        let w = to_world(
-            &pkt.instances.get(r)?.model,
-            *pkt.world_translations_mm.get(r)?,
-            p,
-        );
-        section_ok(sec, w).then(|| project_anchored_pixels(w, anchor, &mvp, vw, vh))?
-    };
-
-    for (r, pos) in pkt
-        .vertices
-        .iter()
-        .map(|v| (v.object_row as usize, v.position))
-        .chain(
-            pkt.markers
-                .iter()
-                .map(|m| (m.object_row as usize, m.position)),
-        )
-    {
-        if r < n {
-            has[r] = true;
-            if proj(r, pos).is_some_and(|s| in_rect(s, min, max)) {
-                hit[r] = true;
-            } else {
-                all_in[r] = false;
-            }
+    for (r, inst) in pkt.instances.iter().enumerate() {
+        if (inst.flags & FLAG_HIDDEN) != 0 || !has_spans {
+            continue;
         }
-    }
-    for s in &pkt.strokes {
-        let r = s.object_row as usize;
-        if r < n {
-            has[r] = true;
-            let (p0, p1) = (proj(r, s.p0), proj(r, s.p1));
-            all_in[r] &= p0.is_some_and(|q| in_rect(q, min, max))
-                && p1.is_some_and(|q| in_rect(q, min, max));
-            hit[r] |= p0
-                .zip(p1)
-                .is_some_and(|(a, b)| segment_intersects_rect(a, b, min, max));
+        let Some(id) = EntityId::from_pick_slot(inst.entity_slot) else {
+            continue;
+        };
+        let Some(rec) = doc.record(id) else { continue };
+        if !rec.visible
+            || !vis_map.get(&rec.layer).copied().unwrap_or(true)
+            || lock_map.get(&rec.layer).copied().unwrap_or(false)
+        {
+            continue;
         }
-    }
-    if mode == BoxMode::Crossing {
-        let seg = |u, v| segment_intersects_rect(u, v, min, max);
-        for tri in pkt.indices.as_chunks::<3>().0 {
-            let Some(v0) = pkt.vertices.get(tri[0] as usize) else {
-                continue;
-            };
-            let r = v0.object_row as usize;
-            if r >= n || hit[r] {
+        if let Some((b_lo, b_hi)) = project_row_screen_aabb(pkt, r, anchor, &mvp, vw, vh) {
+            if b_hi[0] < min[0] || b_lo[0] > max[0] || b_hi[1] < min[1] || b_lo[1] > max[1] {
                 continue;
             }
-            let (Some(v1), Some(v2)) = (
-                pkt.vertices.get(tri[1] as usize),
-                pkt.vertices.get(tri[2] as usize),
-            ) else {
+            if sec.is_none() && in_rect(b_lo, min, max) && in_rect(b_hi, min, max) {
+                out.push(id);
                 continue;
-            };
-            if let (Some(a), Some(b), Some(c)) = (
-                proj(r, v0.position),
-                proj(r, v1.position),
-                proj(r, v2.position),
-            ) {
-                hit[r] = seg(a, b) || seg(b, c) || seg(c, a) || in_tri(ctr, a, b, c);
             }
         }
+        let wt = pkt
+            .world_translations_mm
+            .get(r)
+            .copied()
+            .unwrap_or([0.0; 3]);
+        let proj = |p: [f32; 3]| -> Option<[f64; 2]> {
+            let w = to_world(&inst.model, wt, p);
+            section_ok(sec, w).then(|| project_anchored_pixels(w, anchor, &mvp, vw, vh))?
+        };
+        let sp = pkt.row_spans[r];
+        let (mut has, mut all_in, mut hit) = (false, true, false);
+        let mut on_prim = |prim: MarqueePrim| match prim {
+            MarqueePrim::Pt(p) => {
+                has = true;
+                if proj(p).is_some_and(|s| in_rect(s, min, max)) {
+                    hit = true;
+                } else {
+                    all_in = false;
+                }
+            }
+            MarqueePrim::Seg(a0, b0) => {
+                has = true;
+                let (p0, p1) = (proj(a0), proj(b0));
+                all_in &= p0.is_some_and(|q| in_rect(q, min, max))
+                    && p1.is_some_and(|q| in_rect(q, min, max));
+                hit |= p0
+                    .zip(p1)
+                    .is_some_and(|(a, b)| segment_intersects_rect(a, b, min, max));
+            }
+        };
+        for v in &pkt.vertices[sp.vertices()] {
+            on_prim(MarqueePrim::Pt(v.position));
+        }
+        for mk in &pkt.markers[sp.markers()] {
+            on_prim(MarqueePrim::Pt(mk.position));
+        }
+        for s in &pkt.strokes[sp.strokes()] {
+            on_prim(MarqueePrim::Seg(s.p0, s.p1));
+        }
+        visit_nurbs_marquee(pkt, sp, on_prim);
+        if mode == BoxMode::Crossing && !hit {
+            let seg = |u, v| segment_intersects_rect(u, v, min, max);
+            for tri in pkt.indices[sp.indices()].as_chunks::<3>().0 {
+                let (Some(v0), Some(v1), Some(v2)) = (
+                    pkt.vertices.get(tri[0] as usize),
+                    pkt.vertices.get(tri[1] as usize),
+                    pkt.vertices.get(tri[2] as usize),
+                ) else {
+                    continue;
+                };
+                if let (Some(a), Some(b), Some(c)) =
+                    (proj(v0.position), proj(v1.position), proj(v2.position))
+                    && (seg(a, b) || seg(b, c) || seg(c, a) || in_tri(ctr, a, b, c))
+                {
+                    hit = true;
+                    break;
+                }
+            }
+        }
+        if has && if mode == BoxMode::Window { all_in } else { hit } {
+            out.push(id);
+        }
     }
-
-    pkt.instances
-        .iter()
-        .enumerate()
-        .filter_map(|(r, inst)| {
-            let id = EntityId::from_pick_slot(inst.entity_slot)?;
-            let rec = doc.record(id)?;
-            let vis = (inst.flags & FLAG_HIDDEN) == 0 && has[r] && rec.visible;
-            let matched = if mode == BoxMode::Window {
-                all_in[r]
-            } else {
-                hit[r]
-            };
-            (vis && doc.is_layer_visible(rec.layer) && !doc.is_layer_locked(rec.layer) && matched)
-                .then_some(id)
-        })
-        .collect()
+    out
 }

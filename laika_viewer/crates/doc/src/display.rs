@@ -29,6 +29,9 @@ const fn default_one() -> f32 {
 const fn default_edl() -> f32 {
     0.25
 }
+const fn default_aspect() -> f64 {
+    16.0 / 9.0
+}
 
 /// Alignment mode and optional relocated pivot for the 3D Gumball manipulator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -82,6 +85,8 @@ pub struct DisplaySettings {
     pub clip_fill: bool,
     #[serde(default)]
     pub view_names: bool,
+    #[serde(skip, default = "default_aspect")]
+    pub viewport_aspect: f64,
 }
 
 impl Default for DisplaySettings {
@@ -110,6 +115,7 @@ impl Default for DisplaySettings {
             clip_enabled: true,
             clip_fill: true,
             view_names: false,
+            viewport_aspect: default_aspect(),
         }
     }
 }
