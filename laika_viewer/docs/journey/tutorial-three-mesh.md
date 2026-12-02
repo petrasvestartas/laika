@@ -2,28 +2,25 @@
 
 ## Goal
 
-Create the `L1` `laika-viewer-mesh` crate (`octahedral`, `layout`, `rebase`, `curves`, `brep_ext`, `nurbs_ext`, `mesh_ext`, and `extract`) packing `Pod` GPU records, encoding unit normals into `32` bits, rebasing `f64` world translations around the camera, and extracting `laika_rs` `BRep` solids and open shells, rational `NurbsSurface`/`NurbsCurve` patches, boundary-only doubly-curved `Mesh` vaults, and Potree world-spaced `PointCloud` splats with zero spurious inner seams.
+Build the pure-CPU `laika-viewer-mesh` crate (`octahedral`, `layout`, `rebase`, `curves`, `brep_ext`, `nurbs_ext`, `mesh_ext`, and `extract`) defining byte-exact `Pod` GPU buffer records, Cigolle `oct32` and `oct16×2` octahedral normal codecs, `50 m`-hysteresis `f64` camera-anchor rebasing, and bounded tessellation plus sharp-crease extraction across `BRep` solids and open shells, rational `NurbsSurface`/`NurbsCurve` patches, polygonal `Mesh` vaults, timber `Element` joinery, and world-spaced `PointCloud` octrees.
 
 ![Trimmed BRep block-with-hole, analytic BRep torus, and rational NURBS spiral rail extracted with oct32 normals and oct16x2 edge facing](../screenshots/tutorials/t03.png)
 
-> **Preview note:** The render above previews this crate's trimmed BRep and NURBS tessellation inside the finished viewer; you generate your first headless GPU PNG in [Tutorial 5](tutorial-five-picking.md) and open the live interactive 3D window in [Tutorial 9](tutorial-nine-ui.md).
-
 ## How it works
 
-Calling a naive welded polygonizer on CAD models blurs `90°` box corners into `45°` Gouraud pillows, draws ugly vertical periodic seam lines down cylinders, litters curved architectural vaults with internal quad diagonals, and bloats point clouds when dense trims or millions of scan points arrive. Instead, `laika-viewer-mesh` orchestrates adaptive bounded tessellation, a **3-regime edge & boundary extractor**, and `session_viewer` Potree world-spacing:
+Turning exact CAD boundary representations and laser-scanned point clouds into crisp, 60 fps GPU draw calls requires solving four classic computer-graphics failure modes before a single WebGPU buffer is allocated:
 
-- **Adaptive bounded `BRep` tessellation (`brep_ext.rs`):** `bounded_face_meshes` tessellates each topological face independently at `BREP_QUALITY = (5.0°, 0.001)` under `limits.brep_vertex_budget` (`250,000`), cascades through `BREP_FALLBACK_QUALITIES = [(15.0°, 0.004), (30.0°, 0.01)]` when dense boolean trim curves exceed that budget, and permits one final bounded attempt at `(30.0°, 0.01)` with `BREP_LAST_BUDGET_FACTOR = 32` (`8,000,000` evaluations—for curved Delorme roof boards cut by dozens of mortises) before returning `Err(ErrorKind::OutOfBounds)`. Within each face, `push_brep` evaluates exact analytic derivatives via `brep.normal_at(fi, u, v)` oriented against the face's geometric triangle normal—preventing normal bleeding across sharp edges while keeping curved faces silky smooth.
-- **3-Regime Edge & Boundary Extraction + Uniform `1.5 px` CAD Pen (`curves.rs`, `brep_ext.rs`, `nurbs_ext.rs`, `mesh_ext.rs`, `extract.rs`):**
-  1. *Closed CAD Solids & Unwelded Timber Polyhedra (`BRep::is_solid()`, `Mesh::is_closed()`, or watertight polygon-edge manifolds `ns.len() == 2`):* Emits sharp topological/dihedral creases where `n0 · n1 < cos(25°) = 0.9063078` (`CREASE_COS`), orients unwelded polyhedra via divergence-theorem `mesh.volume()`, packs outward face normals `(n0, n1)` into `StrokeSegment.facing_oct` (`oct16×2`) for back-facing hidden-line culling, and suppresses periodic self-seams (`adj[0].index == adj[1].index` on `srf.is_closed(0 | 1)`).
-  2. *Open Multi-Face `BRep` Shells (`brep_ext.rs`):* `is_smooth_seam` walks each shared topological edge's 2D trim `pcurve` (`brep.pcurve_index` -> `m_curves_2d`) and evaluates exact `brep.normal_at(fi, u, v)` on both faces at `t ∈ {0.25, 0.50, 0.75}`, suppressing internal tangent `G1` patch seams (`dot(na, nb) > CREASE_COS` at all three quartiles) while drawing crisp naked outer and hole boundaries (`NO_FACING`).
-  3. *Freeform `NurbsSurface`, Doubly-Curved Vault `Mesh` Shells & Uniform `1.5 px` Ink (`nurbs_ext.rs`, `mesh_ext.rs`, `curves.rs`):* `nurbs_ext.rs` suppresses periodic UV borders (`srf.is_closed(border / 2)`) and opposite-border (`border ^ 1`) smooth tangent seams (`dist_sq <= (10^-4 * diag)^2` and `dot(na, nb) > CREASE_COS`). `mesh_ext.rs` walks authored polygon rings (`mesh.face` + `mesh.face_holes`, zero quad/N-gon triangulation diagonals!), activates smooth vertex normals on open curved shells (`shared_smooth * 2 > shared_total`), and suppresses `< 25°` smooth facets while **preserving genuine `>= 25°` sharp board/plate creases** so touching timber planks never lose their perimeter seams. Across every primitive (`Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, `BRep`, `Mesh`, and `Element.features`), `curve_pen_px` standardizes default lineweight (`width <= 1.0`) to a **uniform `1.5 px` CAD pen**, and `resolve_stroke_color` maps default `"black"` strokes directly to dark `edge_rgba` without pale layer wash-out.
-- **`session_viewer` Potree / `PointCloud` World-Spacing (`curves.rs`):** `push_point_cloud` takes the contiguous octree prefix `0..cap` (`step = 1`) whenever `cloud.has_lod() && n > cap` to preserve Potree coarse-to-fine hierarchy order, estimates surface-density spacing `spacing_mm = sqrt((e0 * e1) / drawn)` from the 2 longest AABB extents (`resident.rs` rule), and stores `-spacing_mm` as a **negative** `MarkerDot.radius_px`—distinguishing world-spaced Potree splats from positive-pixel CAD `Point` markers (`+4..16 px`) without enlarging the `32 B` `MarkerDot` record. Unlit cloud splats use `normal_oct = 0x8000_8001` (remapping degenerate `[0, 0, 0]` cloud normals so they never collide with CAD `Point`'s `NO_NORMAL = 0x8000_8000`), while `sub_id: cloud.point_id(i)` preserves source point indices across octree reordering.
-
-![Cigolle oct32 octahedral normal codec, f64 camera-anchor rebasing, and native laika_rs NURBS/BRep evaluators](../screenshots/tutorials/explain-03-mesh.png)
+1. **Compact unit-vector quantization (`octahedral.rs`):** Storing uncompressed `[f32; 3]` normals wastes `12` bytes per vertex and `24` bytes per two-face solid edge. Projecting `(nx, ny, nz)` onto the unit octahedron `‖n‖₁ = |nx| + |ny| + |nz| = 1` and unfolding the `nz < 0` hemisphere across the diagonals `|x| + |y| = 1` maps the entire unit sphere onto `[-1, 1]²` (Cigolle et al., 2014). Quantizing to `Snorm16x2` (`oct32`) reconstructs surface normals within `< 0.014°` in `4` bytes, while `Snorm8x4` (`oct16×2`) packs *both* adjacent outward face normals `(n0, n1)` of a solid crease into a single `u32` (`StrokeSegment.facing_oct`) so the vertex shader can hide back-facing edges in real time without geometry-shader expansion.
+2. **Padding-free GPU record layouts and `f64` origin rebasing (`layout.rs`, `rebase.rs`):** Every triangle vertex (`GpuVertex`, `24 B`), object instance (`InstanceRow`, `112 B`), screen-extruded stroke (`StrokeSegment`, `48 B`), and point/cloud marker (`MarkerDot`, `32 B`) uses `#[repr(C)]` `bytemuck::Pod` structs verified by compile-time `size_of` assertions. To prevent `1 mm` `f32` vertex quantization at `10 km` survey coordinates, `split_world_xform` zeroes the translation column of `InstanceRow.model` while `AnchorRebase` subtracts a camera-nearby `f64` anchor (`50,000 mm` re-anchoring hysteresis) before narrowing object translations to `[f32; 4]`, keeping `f32` translation ULP `≤ 3.91 µm` (`< 6 µm`).
+3. **Analytic per-face normals and spurious-seam suppression (`brep_ext.rs`, `nurbs_ext.rs`, `mesh_ext.rs`):** Welding vertices across a whole solid averages `90°` box corners into `54.7°` pillows, whereas naive triangle wireframe dumps vertical periodic seams down cylinders and diagonals across every quad. Instead:
+   - `brep_ext.rs` meshes each topological `BRep` face separately under bounded quality cascades (`5°` → `15°` → `30°`), evaluates exact `brep.normal_at(fi, u, v)` flipped when a face's topological orientation reverses, skips periodic self-seams (`adj[0].index == adj[1].index` on closed surfaces), and evaluates 2D parameter-space `pcurve` normals at `t ∈ {0.25, 0.50, 0.75}` (disambiguating forward `ta` vs reversed `tb` edge orientation) to suppress internal `G1` tangent seams (`dot3(na, nb) > cos 25°`).
+   - `nurbs_ext.rs` dehomogenizes `4D` rational control vertices `(x/w, y/w, z/w)` to estimate chord turning angles across knot spans and pairs opposite domain borders (`border ^ 1`) to suppress rolled periodic seams.
+   - `mesh_ext.rs` walks authored polygon and hole rings (`mesh.face` + `mesh.face_holes`, zero quad diagonals!), welds unwelded polyhedron faces across a canonical `0.01 mm` grid (`qa ≤ qb`), flips inward-wound solids where `mesh.volume() < 0`, accumulates area-weighted smooth vertex normals on open curved shells (`smooth_open_shell`), and emits interior edges strictly where adjacent face normals crease by `≥ 25°` (`dot3(n0, n1) < CREASE_COS`).
+4. **Curves, joinery pockets, and manifold `PointCloud` splats (`curves.rs`, `extract.rs`):** Curves standardize default widths (`≤ 1.0`) to a `1.5 px` CAD pen, reuse a single GPU end-cap SDF for `Arrowhead::START` by emitting a reversed-endpoint segment, orient `Element` joinery outlines via Newell's polygon normal so back-face pockets cull behind opaque beams, and estimate 2D manifold point-cloud spacing `spacing_mm = √((e0 · e1) / drawn)` from the two longest AABB extents—encoding `-spacing_mm` as negative `MarkerDot.radius_px` alongside `cloud.point_id(i)` LOD source indices.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md). Owns **10 files** in `crates/mesh/` (every file `<= 280` lines):
+Requires [Tutorial 1](tutorial-one-model.md) (notice that `laika-viewer-mesh` sits alongside `laika-viewer-geometry` at the same dependency depth, depending only on `laika-viewer-model`, `laika_rs`, and `bytemuck`—never on `geometry` or `wgpu`). This chapter owns **10 files** in `crates/mesh/`:
 
 1. `crates/mesh/Cargo.toml`
 2. `crates/mesh/src/lib.rs`
@@ -36,9 +33,9 @@ Requires [Tutorial 1](tutorial-one-model.md). Owns **10 files** in `crates/mesh/
 9. `crates/mesh/src/mesh_ext.rs`
 10. `crates/mesh/src/extract.rs`
 
-### Append-only checkpoint slice (`Stage 03`)
+### Appending `mesh` to the root workspace
 
-Append `bytemuck` and `laika-viewer-mesh` to root `Cargo.toml` and append `pub use laika_viewer_mesh as mesh;` to `src/lib.rs`:
+Append `"crates/mesh"`, `bytemuck` (`derive`), and `laika-viewer-mesh` to your root `Cargo.toml`, and re-export `mesh` in `src/lib.rs` (if you completed [Tutorial 2](tutorial-two-geometry.md) first, `laika_rs` is already present in `[workspace.dependencies]`):
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -59,45 +56,83 @@ pub use laika_viewer_mesh as mesh;
 
 ## Core code walkthrough
 
-### Cigolle `oct32` & `oct16×2` octahedral normal codecs (`crates/mesh/src/octahedral.rs:10:51`)
+### Cigolle `oct32` and `oct16×2` octahedral normal codecs (`crates/mesh/src/octahedral.rs:8:86`)
+
+![Cigolle octahedral projection from unit sphere to [-1, 1]² square and oct32/oct16×2 bit layout](../screenshots/tutorials/explain-03-mesh.png)
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/octahedral.rs:10:51"
+--8<-- "laika_viewer/crates/mesh/src/octahedral.rs:8:86"
 ```
 
-Projecting `(nx, ny, nz)` onto `|x| + |y| + |z| = 1` and unfolding `z < 0` across the diagonals maps the unit sphere onto `[-1, 1]^2`: `oct32_encode` quantizes vertex normals to two `i16` snorms (`< 0.014°` max error), while `pack_facing_oct16(n0, n1)` packs *two* adjacent face normals into a single `u32` (`4 × i8`) on every solid `StrokeSegment`.
+Every non-zero vector `n = [nx, ny, nz]` projects radially onto the `L₁` unit octahedron `|x| + |y| + |z| = 1` via `(ox, oy) = (nx / ‖n‖₁, ny / ‖n‖₁)` where `‖n‖₁ = |nx| + |ny| + |nz|`:
 
-### Adaptive bounded `BRep` tessellation (`crates/mesh/src/brep_ext.rs:16:53`)
+- **Forward fold (`nz < 0`):** Upper-hemisphere vectors (`nz ≥ 0`) map directly into the inscribed diamond `|ox| + |oy| ≤ 1`. Lower-hemisphere vectors (`nz < 0`) reflect across the four diamond edges `|x| + |y| = 1` into the four outer corners of `[-1, 1]²`:
+  `fx = (1.0 - |oy|) · sign(ox)`,  `fy = (1.0 - |ox|) · sign(oy)`
+  (with `0.0` assigned `+1.0`). Computing `(fx, fy)` into temporaries before updating `(ox, oy)` is essential because `fy` depends on the pre-fold `|ox|`.
+- **Inverse fold (`oct32_decode`):** After mapping `qx, qy ∈ [-32767, +32767]` back to `(x, y) ∈ [-1, 1]²`, `z = 1.0 - |x| - |y|` is non-negative inside the upper-hemisphere diamond and negative in the outer lower-hemisphere corners. Whenever `z < 0`, subtracting `t = -z` from `|x|` and `|y|` (`x += if x >= 0 { -t } else { t }`, `y += if y >= 0 { -t } else { t }`) folds `(x, y)` back across `|x| + |y| = 1` onto the lower octahedron face, and Euclidean normalization `[x, y, z] / √(x² + y² + z²)` recovers the unit normal to `< 0.014°` worst-case angular error.
+- **Collision-free `NO_NORMAL` and `NO_FACING` sentinels:** Because `oct32_encode` scales by `32,767.0` (`[-32767, +32767]`, never `-32768 = 0x8000`) and `oct16_encode` scales by `127.0` (`[-127, +127]`, never `-128 = 0x80`), `NO_NORMAL = 0x8000_8000` (unlit CAD `Point` disc) and `NO_FACING = 0x8080_8080` (free curve or open boundary edge with no solid occlusion pair) sit outside the valid code space, guarded additionally by `packed ^ 1` checks.
+
+### Byte-exact `Pod` GPU layouts and manifold `PointCloud` spacing (`crates/mesh/src/layout.rs:25:97`, `crates/mesh/src/curves.rs:145:213`)
+
+![Byte-accurate memory layouts of GpuVertex, StrokeSegment, MarkerDot, and InstanceRow](../screenshots/tutorials/explain-03-pod-buffers.png)
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:16:53"
+--8<-- "laika_viewer/crates/mesh/src/layout.rs:25:97"
 ```
 
-`bounded_face_meshes` never calls an unbounded NURBS trimmer: it tries `BREP_QUALITY = (5.0°, 0.001)` under `limits.brep_vertex_budget` (`250,000`), cascades through `BREP_FALLBACK_QUALITIES` (`15°`, `30°`), and grants one final bounded `32×` budget (`BREP_LAST_BUDGET_FACTOR`) for curved timber boards perforated by dozens of mortises before returning `Err(OutOfBounds)`.
+`layout.rs` locks four `#[repr(C)]` `bytemuck::Pod` structs to exact `16`- or `4`-byte GPU strides via compile-time `size_of` assertions:
 
-### `pcurve` analytic `G1` seam suppression on open & solid `BRep`s (`crates/mesh/src/brep_ext.rs:201:254`)
-
-```rust
---8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:201:254"
-```
-
-`is_smooth_seam` and `edge_face_nrm` resolve each shared edge's 2D parameter-space `pcurve` (`brep.pcurve_index` -> `m_curves_2d`) and evaluate exact `brep.normal_at(fi, uv[0], uv[1])` at `t ∈ {0.25, 0.50, 0.75}`, suppressing internal `G1`-tangent patch seams (`dot(na, nb) > CREASE_COS`) without losing genuine creases or naked outer/hole borders.
-
-### Potree LOD prefix & negative world-spacing `PointCloud` splats (`crates/mesh/src/curves.rs:145:213`)
+- **`GpuVertex` (`24 B`):** `position: [f32; 3]` (`12 B`), `normal: u32` (`oct32`, `4 B`), `color_rgba: u32` (little-endian `Unorm8x4`, `4 B`), and `object_row: u32` (`4 B`), allowing thousands of distinct CAD parts to share a single vertex/index buffer while indexing per-object state in an `InstanceRow` storage buffer.
+- **`InstanceRow` (`112 B`):** Begins with `model: [f32; 16]` (`64 B`, holding upper-left `3 × 3` rotation/scale with zeroed column `3`) and `tint_rgba: [f32; 4]` (`16 B`), followed by `flags: u32` (`4 B`), `entity_slot: u32` (`4 B`, 1-based `EntityId` pick ID), `line_width_px: f32` (`4 B`), `point_size_px: f32` (`4 B`), and 16-byte-aligned `reserved: [f32; 4]` (`16 B`, default `[-1.0, 0.0, 0.0, 0.0]`, carrying per-object opacity in `reserved[0]` and shader effect overrides without recompiling geometry). Its 12 bitflags (`FLAG_SELECTED`, `FLAG_HOVERED`, `FLAG_HIDDEN`, `FLAG_WIREFRAME_ONLY`, `FLAG_CONTACT`, `FLAG_CLIPPING_PLANE`, `FLAG_CLOSED_SOLID`, `FLAG_ALPHA_OVERRIDE`, `FLAG_FACE_OVERRIDE`, `FLAG_EDGE_OVERRIDE`, `FLAG_POINT_CLOUD`, `FLAG_NODE_COLOR`) drive selection, visibility culling, watertight section caps, display overrides, point-cloud EDL shading, and hierarchy-node sRGB tints directly in WGSL.
+- **`StrokeSegment` (`48 B`):** Pairs `p0` + `width_px` (`16 B`), `p1` + `object_row` (`16 B`), and `color_rgba` + `head_kind` (`0` plain segment, `STROKE_ARROWHEAD = 1 << 0`, `STROKE_SURFACE_EDGE = 1 << 1`) + `sub_id` + `facing_oct` (`16 B`).
+- **`MarkerDot` (`32 B`):** Packs `position` + `radius_px` (`16 B`) and `color_rgba` + `normal_oct` + `object_row` + `sub_id` (`16 B`).
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/curves.rs:145:213"
 ```
 
-When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous octree prefix `0..cap` (`step = 1`) to preserve Potree coarse-to-fine hierarchy order and stores original source indices via `sub_id: cloud.point_id(i)`. From the two longest AABB extents `(e0, e1)` (`resident.rs` surface-density rule), it computes `spacing_mm = sqrt((e0 * e1) / drawn)` and writes **negative** `MarkerDot.radius_px = -spacing_mm` alongside unlit sentinel `0x8000_8001` (remapping degenerate `[0, 0, 0]` cloud normals via `enc ^ u32::from(enc == NO_NORMAL)` so `0x8000_8000` remains exclusive to positive-pixel CAD `Point` markers—zero extra bytes on the `32 B` `MarkerDot` struct!).
+`push_point_cloud` populates `MarkerDot` for LiDAR and photogrammetry scans with three careful invariants:
+
+1. **Octree LOD prefix order:** When `cloud.has_lod()` is true and `n > cap`, `laika_rs` has already ordered points from coarse octree roots down to fine leaves; taking `(end = cap, step = 1)` streams a spatially balanced coarse prefix rather than skipping octree cells, while `sub_id: cloud.point_id(i)` records each point's original pre-LOD index.
+2. **2D manifold surface-density spacing (`√((e0 · e1) / drawn)`):** Scanned facades, terrain, and sculptures sample 2D surfaces rather than filling 3D volume (and a planar floor scan has `hz = 0`, which would collapse volume `e0 · e1 · e2` to zero). Sorting the AABB extents `e = [2·hx, 2·hy, 2·hz]` descending (`e[0] ≥ e[1] ≥ e[2]`) estimates surface footprint `area = e[0] · e[1]` and inter-point spacing `spacing_mm = √(area / drawn)` (with 1D collinear fallback `e[0] / drawn` and single-point fallback `20.0 mm`).
+3. **Signed `radius_px` and normal sentinels:** Writing `radius_px = -spacing_mm.max(1e-4)` tells `point.wgsl` to project world-millimetre splat discs that shrink naturally with perspective depth, whereas positive `radius_px ∈ [4.0, 16.0]` renders constant-pixel CAD `Point` markers. Remapping degenerate `[0, 0, 0]` cloud normals via `enc ^ u32::from(enc == NO_NORMAL)` (`0x8000_8001` when unlit) keeps `NO_NORMAL` (`0x8000_8000`) exclusive to CAD `Point`s.
+
+### Camera-anchored `f64` origin rebasing with `50 m` hysteresis (`crates/mesh/src/rebase.rs:13:75`)
+
+![Naive f32 quantization at 10 km vs camera-anchored f64 origin rebasing](../screenshots/tutorials/explain-03-rebase.png)
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/rebase.rs:13:75"
+```
+
+At `10 km` (`10,000,000 mm`, binary exponent `e = 23`), casting world coordinates directly to `f32` quantizes positions to `2^(23 - 23) = 1.0 mm` steps—wiping out `0.125 mm` joinery clearances (`(10_000_000.125_f64 as f32) - (10_000_000.0_f64 as f32) == 0.0`). `split_world_xform` separates each `laika_rs::Xform` into its `f32` upper-left `3 × 3` rotation/scale matrix (zeroing column `3` at `m[12..15]` so translation is never applied twice) and its exact `[f64; 3]` `world_translation_mm`.
+
+`AnchorRebase` then subtracts `self.anchor_mm` in `f64` before casting `[t - anchor_mm]` to `[f32; 4]`. Re-anchoring only when `!self.initialized` or camera target movement exceeds `REANCHOR_STEP_MM = 50_000.0` (`50 m`) avoids re-uploading the GPU translation buffer during local orbiting and panning, while guaranteeing that within `50,000 mm` of the camera (`2¹⁵ ≤ 50,000 < 2¹⁶`, `e ≤ 15`), `1 ULP` of `f32` translation never exceeds `2^(15 - 23) = 2⁻⁸ mm ≈ 3.91 µm` (`< 6 µm`).
+
+### 2D `pcurve` seam disambiguation and polygon-ring crease extraction (`crates/mesh/src/brep_ext.rs:201:254`, `crates/mesh/src/mesh_ext.rs:144:171`)
+
+![Trimmed BRep 2D pcurve quartile seam test and oct16×2 dihedral crease culling](../screenshots/tutorials/explain-03-brep-creases.png)
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:201:254"
+```
+
+When two distinct `BRep` faces meet along topological edge `ei`, mesh-vertex approximations along curved trim boundaries can jitter by fractions of a degree and leave dashed seam artifacts. Instead, `is_smooth_seam` and `edge_face_nrm` evaluate exact analytic NURBS derivatives along each face's 2D parameter-space trimming curve (`c2 = m_curves_2d[ci]` over `[t0, t1]`):
+
+- Because a shared 3D edge curve (`m_curves_3d`) may run either forward or backward relative to face `fi`'s 2D `pcurve` domain `[t0, t1]`, `edge_face_nrm` tests both `ta = t0 + frac · (t1 - t0)` and `tb = t1 - frac · (t1 - t0)` at each interior quartile `frac ∈ {0.25, 0.50, 0.75}`, evaluates `brep.point_at(fi, uv[0], uv[1])`, and selects whichever parameter maps closer in 3D (`d_at(ta) ≤ d_at(tb)`) to the 3D edge point `mid`.
+- It then evaluates `brep.normal_at(fi, uv[0], uv[1])` and aligns its sign with the face's outward-oriented mesh sample `ref_n` (`dot3(an, ref_n) < 0.0`). If `dot3(na, nb) > CREASE_COS` (`cos 25° = 0.906_307_8`) at all three quartiles, `is_smooth_seam` suppresses the tangent `G1` seam; otherwise, closed solids pack `pack_facing_oct16(na, nb)` into `facing_oct` (`NO_FACING` on open shells and naked trim loops).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/mesh_ext.rs:144:171"
+```
+
+Polygonal `Mesh` extraction in `mesh_ext.rs` applies the exact same `25°` dihedral threshold without ever emitting internal quad or N-gon triangulation diagonals: `collect_polygon_edges` walks authored `mesh.face` and `mesh.face_holes` rings, welding unwelded per-face polyhedra via canonical `0.01 mm`-quantized edge keys (`(v * 100.0).round() as i64`, ordered `qa ≤ qb`). Note the clean separation of responsibilities: `smooth_open_shell` (`!closed && mesh.face.len() > 16 && shared_smooth * 2 > shared_total && color_mode != FACECOLORS`) controls **vertex normal shading**—accumulating area-weighted smooth normals across open curved vaults—whereas **edge stroke emission** always tests `normals.as_slice()`: `[ _boundary ]` (`1` face) emits naked outer/hole borders (`NO_FACING`), while `[n0, n1, ..]` emits interior creases strictly when `dot3(*n0, *n1) < CREASE_COS` (packing `pack_facing_oct16(*n0, *n1)` on closed solids). Smooth vaults therefore emit zero interior grid edges while still preserving any genuine `≥ 25°` sharp folds!
 
 ## Build
 
 ### Step 1 · `crates/mesh/Cargo.toml`
 
-- **What you're building:** Manifest for `L1` `laika-viewer-mesh` depending only on `laika-viewer-model`, `laika_rs`, and `bytemuck`.
-- **Key invariant:** Zero dependency on `wgpu` or `laika-viewer-geometry`—GPU vertex layouts remain pure `bytemuck::Pod` structs testable on any CPU.
-- **Watch out for:** Enable `bytemuck = { workspace = true }` (`derive` feature) so `#[derive(Pod, Zeroable)]` verifies padding-free struct layouts at compile time.
+`crates/mesh/Cargo.toml` declares `laika-viewer-mesh` with `laika-viewer-model`, `laika_rs`, and `bytemuck` (`derive`) as its sole dependencies—keeping tessellation and GPU buffer layout generation 100% testable on the CPU without `wgpu`.
 
 ```toml
 --8<-- "laika_viewer/crates/mesh/Cargo.toml"
@@ -105,9 +140,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 2 · `crates/mesh/src/lib.rs`
 
-- **What you're building:** Public exports for `DisplayBatch`, `ExtractLimits`, `extract_geometry`, `Pod` layouts, `oct32`/`oct16` codecs, and `AnchorRebase`.
-- **Key invariant:** Exporting `NO_FACING` (`0x8080_8080`) and `NO_NORMAL` (`0x8000_8000`) gives shaders unambiguous sentinel bit-patterns for free curves and unlit points.
-- **Watch out for:** Keep `brep_ext`, `nurbs_ext`, `mesh_ext`, and `curves` focused under `280` lines each behind the single `extract_geometry` entry point.
+`lib.rs` wires the eight `mesh` submodules and re-exports `extract_geometry`, `DisplayBatch`, `ExtractLimits`, all four `Pod` layouts and `FLAG_*`/`STROKE_*` constants, `oct32`/`oct16` codecs plus `NO_NORMAL`/`NO_FACING`, and `AnchorRebase`.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/lib.rs"
@@ -115,9 +148,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 3 · `crates/mesh/src/octahedral.rs`
 
-- **What you're building:** `oct32_encode`, `oct32_decode`, `oct16_encode`, and `pack_facing_oct16`.
-- **Key invariant:** `NO_FACING = 0x8080_8080` (`qx = -128, qy = -128` in both halves) can never collide with valid `[-127, 127]` `oct16` encodings.
-- **Watch out for:** Fold negative-`Z` components simultaneously using the original `(x, y)` signs before updating `x` and `y`.
+`octahedral.rs` implements `oct32_encode` and `oct32_decode` (`Snorm16x2`, `< 0.014°` peak error across the unit sphere, reserving `NO_NORMAL = 0x8000_8000` for unlit CAD points) alongside `oct16_encode` and `pack_facing_oct16` (`Snorm8x4`, reserving `NO_FACING = 0x8080_8080` for free curves and open borders).
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/octahedral.rs"
@@ -125,9 +156,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 4 · `crates/mesh/src/layout.rs`
 
-- **What you're building:** Exact `#[repr(C)]` `Pod` GPU records (`GpuVertex` `24 B`, `InstanceRow` `112 B`, `StrokeSegment` `48 B`, `MarkerDot` `32 B`) plus per-instance bitflags (`FLAG_SELECTED`, `FLAG_HIDDEN`, `FLAG_CLOSED_SOLID`, `FLAG_POINT_CLOUD = 1 << 10`, and `FLAG_NODE_COLOR = 1 << 11` for inherited `TreeNode` sRGB materials).
-- **Key invariant:** Compile-time `const _: () = assert!(size_of::<...>() == ...)` assertions guarantee Rust VBO/SSBO strides never drift from WGSL `@location` offsets.
-- **Watch out for:** `StrokeSegment.facing_oct` sits at `@location(7)` (`offset 44`), completing the `16`-byte-aligned `48 B` instance record, while `MarkerDot.radius_px` encodes positive screen pixels for CAD `Point`s and negative world-millimetre spacing (`-spacing_mm`) for Potree `PointCloud`s.
+`layout.rs` defines the padding-free `#[repr(C)]` `Pod` records—`GpuVertex` (`24 B`), `InstanceRow` (`112 B` with zero-translation `model`, `tint_rgba`, all 12 `FLAG_*` bits, 1-based `entity_slot`, width/point multipliers, and `reserved` override parameters), `StrokeSegment` (`48 B`), and `MarkerDot` (`32 B`)—backed by compile-time `size_of` checks and `pack_rgba8`.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/layout.rs"
@@ -135,9 +164,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 5 · `crates/mesh/src/rebase.rs`
 
-- **What you're building:** `split_world_xform` and `AnchorRebase` (`50,000 mm` re-anchoring threshold).
-- **Key invariant:** Subtracting `anchor_mm` from `world_translations_mm` in `f64` before casting to `f32` preserves sub-micrometre relative accuracy even at `10 km` UTM/survey coordinates.
-- **Watch out for:** `laika_rs::Xform` stores its `4×4` matrix column-major (`m[12..15]` is `[tx, ty, tz]`); zero those slots in the `f32` `InstanceRow.model` matrix so translation isn't applied twice!
+`rebase.rs` provides `split_world_xform` (extracting column-major `[f32; 16]` rotation/scale with zeroed column `3` plus exact `[f64; 3]` millimetre translation) and `AnchorRebase` (`REANCHOR_STEP_MM = 50_000.0`), subtracting `anchor_mm` in `f64` before narrowing translations to `[f32; 4]`.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/rebase.rs"
@@ -145,9 +172,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 6 · `crates/mesh/src/curves.rs`
 
-- **What you're building:** Extraction of `Point`, `Line`, `Polyline`, rational `NurbsCurve`, Potree world-spaced `PointCloud` (`push_point_cloud`), stroke colour inheritance, and `ElementFeature` Newell polygon facing.
-- **Key invariant:** `push_point_cloud` preserves Potree octree order via contiguous `0..cap` prefix slicing, writes negative `radius_px = -spacing_mm` (`sqrt((e0 * e1) / drawn)`), separates `0x8000_8001` unlit cloud splats from `NO_NORMAL` (`0x8000_8000`) CAD `Point`s, and maps `sub_id: cloud.point_id(i)`; meanwhile `Arrowhead::{START, END, BOTH}` sets `STROKE_ARROWHEAD` for `12 px` SDF vector arrows.
-- **Watch out for:** `feature_outline_facing` packs the Newell loop normal `(u, u)` into `oct16×2` so timber joinery pockets on the back face of a beam cull cleanly in opaque views.
+`curves.rs` extracts `Point`, `Line`, `Polyline`, `NurbsCurve`, and `PointCloud`: standardizing default `1.5 px` CAD pen widths (`curve_pen_px`) and dark `edge_rgba` ink (`resolve_stroke_color`), emitting reversed-endpoint segments so `Arrowhead::START` and `Arrowhead::BOTH` reuse the GPU end-cap arrowhead shader, computing Newell loop normals (`feature_outline_facing`) to cull back-facing joinery pockets, and encoding contiguous Potree LOD prefixes with 2D manifold spacing `radius_px = -√((e0 · e1) / drawn)` and `cloud.point_id(i)` source IDs.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/curves.rs"
@@ -155,9 +180,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 7 · `crates/mesh/src/brep_ext.rs`
 
-- **What you're building:** Native `laika_rs::BRep` face & topological edge extractor (`bounded_face_meshes`, `push_brep`, `is_smooth_seam`, `edge_face_nrm`).
-- **Key invariant:** Cascades through `BREP_QUALITY` and `BREP_FALLBACK_QUALITIES` (`BREP_LAST_BUDGET_FACTOR = 32`), suppresses both periodic self-seams (`adj[0].index == adj[1].index` on `srf.is_closed`) and internal `G1` tangent seams (`is_smooth_seam` via `pcurve` UV normals `dot(na, nb) > CREASE_COS` on closed solids and open shells), and packs `(na, nb)` into `facing_oct` on closed-solid sharp creases.
-- **Watch out for:** Evaluating exact `brep.normal_at(fi, uv[0], uv[1])` along each edge's 2D `pcurve` avoids mesh-vertex discretization jitter that would otherwise leave intermittent inner seam dashes on curved BRep shells.
+`brep_ext.rs` tessellates each `laika_rs::BRep` face independently via `bounded_face_meshes` (`(5°, 0.001)` → `(15°, 0.004)` → `(30°, 0.01)` under `brep_vertex_budget`, with a final bounded `32×` retry for heavily perforated solids before returning `Err(OutOfBounds)`), aligns analytic `brep.normal_at(fi, u, v)` normals against reversed face orientations (`dot3(nrm, fallback) < -0.1`), skips periodic self-seams, and evaluates 2D `pcurve` quartile normals (`ta` vs `tb`) in `is_smooth_seam` and `edge_face_nrm` while gracefully truncating edge strokes at `limits.max_segments`.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/brep_ext.rs"
@@ -165,9 +188,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 8 · `crates/mesh/src/nurbs_ext.rs`
 
-- **What you're building:** Knot-span adaptive `laika_rs::NurbsSurface` (`push_nurbs_surface`) and rational `NurbsCurve` (`sample_nurbs_curve`) evaluators.
-- **Key invariant:** `build_surface_params` walks `srf.get_span_vector(dir)` and probes `srf.iso_curve` curvature, while `push_nurbs_surface` suppresses both periodic borders (`srf.is_closed`) and opposite-border (`border ^ 1`) smooth tangent seams (`dot(na, nb) > CREASE_COS`), emitting strokes strictly along naked outer borders.
-- **Watch out for:** Dehomogenize `4D` rational CVs (`cv / w`) when estimating chord turning angles on rational circular/elliptical NURBS arcs!
+`nurbs_ext.rs` evaluates untrimmed rational and polynomial `NurbsSurface` and `NurbsCurve` entities directly across `get_span_vector` knot intervals: `euclid_cv` divides homogeneous `4D` control vertices `(x, y, z, w)` by weight `w` before summing chord turning angles (`curve_turning_degrees`), `build_surface_params` probes `iso_curve` curvature to choose span subdivisions while enforcing `limits.max_triangles`, and `push_nurbs_surface` suppresses both closed parametric directions (`srf.is_closed(border / 2)`) and geometrically coincident smooth opposite borders (`border ^ 1`).
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/nurbs_ext.rs"
@@ -175,9 +196,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 9 · `crates/mesh/src/mesh_ext.rs`
 
-- **What you're building:** Polygonal `laika_rs::Mesh` extractor with polygon-ring topology (`collect_polygon_edges`), unwelded watertight polyhedron detection (`ns.len() == 2` + `mesh.volume()` orientation), `25°` (`CREASE_COS = 0.9063078`) sharp CAD creases, and smooth-shaded doubly-curved open vault shells (`push_mesh`).
-- **Key invariant:** Walking `mesh.face` + `mesh.face_holes` never emits internal quad/N-gon triangulation diagonals; welded and unwelded closed timber polyhedra pack `(n0, n1)` into `facing_oct` on `>= 25°` creases, while doubly-curved open shells (`shared_smooth * 2 > shared_total`) shade smoothly and suppress `< 25°` interior facets without losing real `>= 25°` board edges.
-- **Watch out for:** Canonicalize quantized undirected edge keys `qa <= qb` (`0.01 mm` grid) so unwelded per-face Wood polyhedra pair their adjacent face normals deterministically.
+`mesh_ext.rs` extracts polygonal `laika_rs::Mesh` objects: `collect_polygon_edges` walks `mesh.face` and `mesh.face_holes` rings without triangulation diagonals and welds unwelded polyhedra via `0.01 mm`-quantized canonical keys (`qa ≤ qb`); closed inward-wound meshes (`mesh.volume() < 0.0`) flip triangle winding and face normals outward; open curved shells (`smooth_open_shell`) accumulate area-weighted smooth vertex normals; and edge emission emits naked borders plus `≥ 25°` (`dot3(n0, n1) < CREASE_COS`) creases with `oct16×2` solid facing.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/mesh_ext.rs"
@@ -185,9 +204,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ### Step 10 · `crates/mesh/src/extract.rs`
 
-- **What you're building:** Top-level `extract_geometry` dispatcher, `Plane`/`OBB`/`Element` joinery combiners, `Color::lightgrey()` layer inheritance, and kernel unit tests.
-- **Key invariant:** `resolve_surface_color` treats `authored.name == "lightgrey"` (`laika_rs`'s default `BRep`/`Mesh` tint) as "inherit CAD `Layer` colour", so solids on `Timber` and `Steel` layers render in their true layer materials.
-- **Watch out for:** Enforce `limits.max_triangles` and `limits.max_segments` before extending buffers so hostile meshes return `Err(OutOfBounds)` cleanly.
+`extract.rs` provides `ExtractLimits`, `DisplayBatch` (initialized with `AABB::empty()` so capped/empty entities never pull scene bounds to the origin), `resolve_surface_color` (inheriting CAD `Layer` colours when an entity carries `"lightgrey"` or `a ≤ 0`), and the top-level `extract_geometry` dispatcher—including `Element` body + crimson `[0.76, 0.18, 0.16, 1.0]` Newell-oriented feature outlines, `Plane` frames (appending a normal `Arrowhead::END` vector when named `"Clipping Plane"` or `"clipping_plane"`), and 12-edge `OBB` wireframes.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/extract.rs"
@@ -195,7 +212,7 @@ When `cloud.has_lod() && n > cap`, `push_point_cloud` streams the contiguous oct
 
 ## Run and observe
 
-Compile and run all `laika-viewer-mesh` unit tests on native and `wasm32`:
+Lint, execute all native unit and doc tests in `laika-viewer-mesh`, and verify `wasm32-unknown-unknown` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-mesh --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -203,18 +220,18 @@ cargo xtest -p laika-viewer-mesh
 cargo check -p laika-viewer-mesh --target wasm32-unknown-unknown
 ```
 
-All `7` unit tests pass—verifying `< 0.014°` `oct32` accuracy, `10 km` `AnchorRebase` precision, `12` axis-aligned sharp edges with zero normal bleed on `BRep::create_box`, periodic and open-shell `pcurve` seam suppression on `BRep::create_cylinder`, boundary-only stroke extraction on `Primitives::wave_surface` and doubly-curved oculus vault meshes, and negative world-spacing + Potree LOD `point_id` preservation on `PointCloud`.
+All seven unit tests run across the crate: `oct32_round_trips_sphere_directions_below_two_hundredths_of_a_degree`, `rebasing_preserves_sub_millimetre_deltas_at_ten_kilometre_coordinates`, `point_cloud_encodes_negative_spacing_and_lod_point_ids_while_cad_point_is_positive`, `open_multi_face_brep_suppresses_smooth_seams_while_keeping_sharp_creases`, `nurbs_surface_and_curved_vault_mesh_emit_only_outer_and_hole_boundaries`, `brep_box_extracts_twelve_triangles_and_twelve_sharp_creases_without_diagonals`, and `brep_cylinder_and_nurbs_wave_surface_preserve_analytic_normals_and_clean_borders`.
 
 ## Predict and try
 
-Before running the four targeted extraction filters below, predict the exact stroke counts and `MarkerDot` fields emitted by `extract_geometry`:
+Before running the four targeted extraction filters below, predict the exact output counts and encoded fields:
 
-1. **Closed `BRep::create_box(120.0, 240.0, 600.0)`:** How many triangle indices (`indices.len()`) and sharp crease strokes (`strokes.len()`) are emitted across its `6` rectangular faces?
-2. **Closed & open `BRep::create_cylinder(100.0, 300.0)`:** How many circular cap boundary loops versus vertical `Z` seam strokes appear on the closed solid and on the open 3-face shell (`m_solids.clear()`)?
-3. **Perforated `6×6` doubly-curved oculus vault `Mesh` (`2×2` central hole removed -> `32` quad faces):** How many outer perimeter strokes + inner hole boundary strokes + interior quad/diagonal strokes are emitted?
-4. **`10×10` planar `PointCloud` spanning `100 × 100 mm` (`100` points, zero normals `[0, 0, 0]`):** What exact `radius_px` and `normal_oct` does `push_point_cloud` write?
+1. **Closed `BRep::create_box(120.0, 240.0, 600.0)`:** Across its `6` planar faces, how many triangle indices (`indices.len()`) and sharp crease strokes (`strokes.len()`) are emitted, and how closely do its decoded `oct32` vertex normals align with `±X`, `±Y`, `±Z`?
+2. **Closed vs open `BRep::create_cylinder(120.0, 300.0)`:** When `m_solids.clear()` turns the 3-face closed cylinder into an open shell, how many vertical wall seam strokes (`p0.z != p1.z`) appear?
+3. **Perforated `6×6` paraboloid oculus vault `Mesh` (`z = 220 - 0.0022·(x² + y²)`, `2×2` central hole removed → `32` quad faces):** Why are its vertex normals smooth, why are zero interior quad edges or diagonals emitted, and what is the exact `strokes.len()` count?
+4. **`10×10` planar `PointCloud` spanning `100 × 100 mm` (`100` points, zero normals `[0, 0, 0]`):** What exact `radius_px` and `normal_oct` values does `push_point_cloud` write into `MarkerDot`?
 
-Run all four test filters to verify your predictions:
+Run the four unit filters to check:
 
 ```sh
 cargo xtest -p laika-viewer-mesh -- brep_box_extracts_twelve_triangles_and_twelve_sharp_creases_without_diagonals --nocapture
@@ -223,20 +240,23 @@ cargo xtest -p laika-viewer-mesh -- nurbs_surface_and_curved_vault_mesh_emit_onl
 cargo xtest -p laika-viewer-mesh -- point_cloud_encodes_negative_spacing_and_lod_point_ids_while_cad_point_is_positive --nocapture
 ```
 
-- **`BRep::create_box`:** Emits `36` indices (`12` triangles) and **exact `12` sharp strokes** (`0` face diagonals, every decoded `oct32` face normal aligned within `> 0.999` of `±X`, `±Y`, or `±Z`).
-- **`BRep::create_cylinder`:** Both the closed solid and open shell emit **`2` horizontal circular cap rings** (`|p0.z - p1.z| < 1e-3`) and **`0` vertical seam strokes** because `srf.is_closed(0)` suppresses the periodic wall seam.
-- **`6×6` oculus vault `Mesh`:** Because `!mesh.is_closed()` and `mesh.face.len() == 32 > 16`, `boundary_only` suppresses all interior grid edges while `collect_polygon_edges` walks quad rings without triangulation diagonals—emitting **`24` outer perimeter strokes (`4 × 6`) + `8` inner oculus hole strokes (`4 × 2`) = `32` strokes total**!
-- **`10×10` `PointCloud`:** With `area = 100 × 100 = 10,000 mm^2` over `drawn = 100` points, `spacing_mm = sqrt(10,000 / 100) = 10.0 mm`, stored as **`radius_px = -10.0`** with unlit splat sentinel **`normal_oct = 0x8000_8001`** (while `cloud.build_lod(20.0, 8)` with `max_points = 25` streams the `25`-point coarse octree prefix and preserves `m.sub_id == cloud.point_id(k)`).
+- **`BRep::create_box`:** Emits `36` triangle indices (`12` triangles) and **exact `12` sharp strokes** (`0` face diagonals), with every decoded `oct32` face normal having `max(|nx|, |ny|, |nz|) > 0.999` because each topological face emits unshared corner vertices.
+- **Open & closed `BRep::create_cylinder`:** Both emit **`0` vertical wall seam strokes** (every emitted stroke satisfies `|p0.z - p1.z| < 10⁻³` along the top and bottom circular cap rings) because `adj[0].index == adj[1].index` on `srf.is_closed(0)` suppresses the periodic wall seam while keeping the `90°` cap-to-wall rings.
+- **`6×6` oculus vault `Mesh`:** Because `!closed`, `face.len() == 32 > 16`, and `shared_smooth * 2 > shared_total`, `smooth_open_shell` accumulates area-weighted smooth vertex normals. Meanwhile, `collect_polygon_edges` walks quad rings without triangulation diagonals, and every shared interior edge between adjacent paraboloid quads bends by far less than `25°` (`dot3(n0, n1) >= CREASE_COS`), leaving **only** the naked single-face edges: **`24` outer perimeter strokes (`4 × 6`) + `8` inner oculus hole strokes (`4 × 2`) = `32` strokes**!
+- **`10×10` planar `PointCloud`:** Sorting extents `[100.0, 100.0, 0.0]` gives `area = 100 × 100 = 10,000 mm²` over `drawn = 100`, so `spacing_mm = √(10,000 / 100) = 10.0 mm`, stored as **`radius_px = -10.0`** with unlit cloud sentinel **`normal_oct = 0x8000_8001`**.
 
 ## Question and answer
 
-**Why must `push_brep` tessellate each `BRep` face separately (`bounded_face_meshes`) instead of calling a welded whole-solid `brep.mesh()`?**
+**Why does `push_brep` mesh each topological `BRep` face separately and evaluate 2D `pcurve` surface normals (`ta` vs `tb`) along shared edges instead of welding a single solid mesh and testing triangle normals?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Consider a corner vertex `(60, 120, 300)` of `BRep::create_box(120, 240, 600)` shared by the `+X`, `+Y`, and `+Z` faces. If those three faces share a single welded vertex, its normal averages to `(1, 1, 1) / sqrt(3)` (`54.7°` off every face!).
+    **How to work it out:** Trace what happens at two places on a perforated block-with-hole: (1) at a `90°` corner vertex `(60, 120, 300)` shared by `+X`, `+Y`, and `+Z` planar faces, welding into a single vertex averages the normal to `(1, 1, 1) / √3`—tilted `54.7°` away from all three planes; and (2) along a curved `G1` fillet seam between two NURBS faces, independent face triangulations place vertices at slightly mismatched chordal samples whose discretized facet normals can differ across the `25°` threshold, while one face's 2D trim `pcurve` may be parameterized `t0 → t1` opposite to the shared 3D edge curve.
 
-    **The answer:** Extracting per topological face keeps separate vertex records along `90°` BRep edges while evaluating exact smooth `brep.normal_at(fi, u, v)` *within* each curved face (cylinders, fillets, spheres, through-holes), giving both razor-sharp planar creases and silky curved NURBS highlights simultaneously.
+    **The answer:** Meshing per topological face keeps distinct vertex records along sharp `BRep` boundaries while evaluating smooth `brep.normal_at(fi, u, v)` inside curved faces (flipping `nrm` when `dot3(nrm, fallback) < -0.1` on reversed hole/bottom faces). Then, resolving each shared edge's exact `(u, v)` locus on both faces by matching `ta = t0 + frac·(t1 - t0)` vs `tb = t1 - frac·(t1 - t0)` against the 3D edge curve evaluates true analytic surface normals at `frac ∈ {0.25, 0.50, 0.75}`, eliminating false facet seams without blurring sharp CAD creases.
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-mesh -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-mesh` (`7/7` passed), `cargo check -p laika-viewer-mesh --target wasm32-unknown-unknown`, and `laika-viewer-cli verify-stages` (`Stage 03`).
+Confirm before moving to [Tutorial 4](tutorial-four-render.md) that:
+
+- `crates/mesh/Cargo.toml` compiles cleanly on native and `wasm32-unknown-unknown` targets while depending exclusively on `laika-viewer-model`, `laika_rs`, and `bytemuck`.
+- Compile-time `Pod` size assertions (`24 B`, `112 B`, `48 B`, `32 B`), `< 0.014°` `oct32` round-trip accuracy, `50 m` `AnchorRebase` sub-millimetre precision at `10 km`, bounded `BRep` quality fallbacks, `pcurve` and `border ^ 1` seam suppression, unwelded polyhedron `0.01 mm` edge pairing, and negative `-spacing_mm` `PointCloud` splat encoding all hold under `cargo xtest -p laika-viewer-mesh`.

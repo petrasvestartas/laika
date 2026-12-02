@@ -12,7 +12,7 @@ use laika_viewer_engine::{run_by_id, run_command_line};
 use laika_viewer_geometry::{Gizmo, GizmoAxis, GizmoHandle};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 use laika_viewer_render::{
-    DisplayStyle, GizmoDrawState, RenderDevice, compose_stage_split_png, encode_rgba_png,
+    GizmoDrawState, RenderDevice, compose_stage_split_png, encode_rgba_png,
     render_scene_with_options, render_technical_sheet_png,
 };
 use serde_json::json;
@@ -87,6 +87,7 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             doc.active_layer = steel;
             exec(&mut doc, "solid.block_with_hole 30,0,0 260 260 96 72")?;
             exec(&mut doc, "solid.sphere 360,0,120 120")?;
+            doc.display.lighting = true;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }
@@ -103,7 +104,7 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             let shell = doc.create_layer("Rings", Rgba8::rgb(132, 174, 198), None);
             let crv_layer = doc.create_layer("Spiral", Rgba8::rgb(0, 124, 85), None);
             doc.active_layer = bronze;
-            exec(&mut doc, "solid.block_with_hole -380,0,0 280 280 130 84")?;
+            exec(&mut doc, "solid.block_with_hole -380,0,0 280 280 110 92")?;
             doc.active_layer = shell;
             exec(&mut doc, "solid.torus 20,0,80 165 48")?;
             doc.active_layer = crv_layer;
@@ -111,8 +112,10 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             spiral.transform(&Xform::translation(380.0, 0.0, 0.0));
             doc.add_nurbs_curve(spiral, "HelixRail")
                 .map_err(|e| e.to_string())?;
+            doc.display.lighting = true;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
+            doc.camera.pitch_rad = 0.62;
         }
         4 => {
             for sx in [-360.0, 360.0] {
@@ -138,7 +141,7 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             exec(&mut doc, "solid.cone 0,0,180 120 260")?;
             exec(&mut doc, "solid.torus 0,0,90 290 36")?;
             doc.selection.select_single(main_id, None);
-            doc.display.style = DisplayStyle::XRay;
+            exec(&mut doc, "arctic")?;
             let bounds = doc.build_scene_packet().map_err(|e| e.to_string())?.1;
             let _ = doc.camera.fit_bounds(&bounds, 16.0 / 9.0);
         }
@@ -158,7 +161,7 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
                     let rad = r2.sqrt();
                     let rib = (y.atan2(x) * 6.0).cos() * 22.0;
                     let z = 110.0 + 220.0 * (1.0 - r2 / (480.0 * 480.0)).max(0.0).sqrt() + rib;
-                    coords.extend_from_slice(&[x, y, z]);
+                    coords.extend_from_slice(&[x + 240.0, y, z]);
                     let t = ((z - 100.0) / 250.0).clamp(0.0, 1.0);
                     colors.extend_from_slice(&[
                         (182.0 + 48.0 * t) as i32,
@@ -175,7 +178,7 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             doc.active_layer = solid_layer;
             doc.add_point_cloud(cloud, "PotreeRibbedDome")
                 .map_err(|e| e.to_string())?;
-            exec(&mut doc, "solid.block_with_hole 0,0,0 360 360 64 120")?;
+            exec(&mut doc, "solid.block_with_hole -460,0,0 320 320 96 95")?;
             doc.selection.clear();
             let _ = run_by_id(&mut doc, "view.fit", &json!({}));
         }

@@ -1,4 +1,4 @@
-//! 6-tier CAD object snap (`OSnap`: `Endpoint`, `Midpoint`, `Center`, `Perpendicular`,
+//! 7-tier CAD object snap (`OSnap`: `Endpoint`, `Vertex`, `Midpoint`, `Center`, `Perpendicular`,
 //! `Nearest`, `Grid`) evaluated in screen-pixel aperture (`12 px` default).
 
 use crate::camera::OrbitCamera;

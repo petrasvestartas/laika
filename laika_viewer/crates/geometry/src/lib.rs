@@ -1,6 +1,6 @@
 //! L1 `laika-viewer-geometry`: Z-up CAD camera (`OrbitCamera`), Infinite Reverse-Z
 //! projection (`projection`), construction planes (`CPlane`), CAD coordinate parser
-//! (`coords`), 6-tier `OSnap`, and 13-handle 3D Gumball (`gizmo`, `gizmo_drag`).
+//! (`coords`), 7-tier `OSnap`, and 13-handle 3D Gumball (`gizmo`, `gizmo_drag`).
 //!
 //! ```rust
 //! use laika_viewer_geometry::{CPlane, OrbitCamera, parse_coord, resolve_coord};

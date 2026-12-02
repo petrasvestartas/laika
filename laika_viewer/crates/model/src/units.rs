@@ -2,9 +2,9 @@
 //!
 //! Cited constants:
 //! - Exact SI definition (CGPM / BIPM SI Brochure 9th ed.): `1 m = 1_000 mm`.
-//! - Survey coordinate ceiling `MAX_COORD_MM = 1.0e9 mm` (`1,000 km`) prevents IEEE-754
-//!   `f64` squared-distance overflow (`(1e9)^2 = 1e18 << f64::MAX`) while accommodating
-//!   national geodetic grids (e.g. Swiss LV95 easting `2,600,000 m = 2.6e9 mm` -> `1.0e10 mm`).
+//! - Survey coordinate ceiling `MAX_COORD_MM = 1.0e10 mm` (`10,000 km`) prevents IEEE-754
+//!   `f64` squared-distance overflow (`(2e10)^2 = 4e20 << f64::MAX`) while accommodating
+//!   national geodetic grids (e.g. Swiss LV95 easting `2,600,000 m = 2.6e9 mm`).
 
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};

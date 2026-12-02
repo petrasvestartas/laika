@@ -1,25 +1,22 @@
-# Tutorial 11 · Headless CLI, diagram generator and 13-stage compiler verifier
+# Tutorial 11 · Headless CLI, 26-figure gallery and 13-stage compiler verifier
 
 ## Goal
 
-Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `verify`, and `render_pb`) providing headless CAD automation (`exec`, `render-pb`), stdio MCP serving (`mcp`), JSON Schema export (`schema`), graceful-font tutorial figure generation (`render-tutorials`), `<= 280`-line & `L0..L6` architecture audits, and the isolated 13-stage Student-Simulator (`verify-stages`).
+Build `apps/laika-viewer-cli` (`main`, `sheets`, `scenes`, `gallery`, `audit`, `verify`, and `render_pb`) providing zero-window CAD batch execution (`exec`), gzip-guarded `.pb` session rendering (`render-pb`), stdio MCP serving (`mcp`), JSON Schema export (`schema`), automated `26`-PNG tutorial diagram and `wgpu` scene generation (`render-tutorials`), static architecture & line-budget audits (`audit`), and the isolated `13`-stage compiler verifier (`verify-stages`).
 
 ![Analytical BRep::cut_by_plane bevelled column and truncated pyramid alongside an extruded rational NURBS arc wall rendered headlessly at 1280x720](../screenshots/tutorials/t11.png)
 
 ## How it works
 
-`apps/laika-viewer-cli` drives the exact same `L0..L6` crates as `apps/laika-viewer` without linking `egui`, `eframe`, or `winit`:
+`apps/laika-viewer-cli` links the `L0`–`L5` modeling and rendering crates plus `laika-viewer-mcp` without pulling in `egui`, `eframe`, or `winit`, so every subcommand executes headlessly on SSH machines, containers, and CI runners:
 
-- **`exec` (`main.rs`):** Runs batch `--cmd` pipelines and writes `.laika`, `.obj`, and headless `1280×720` `.png` snapshots on any SSH server or CI runner.
-- **`mcp` & `schema` (`main.rs`):** Serves pure-Rust MCP JSON-RPC 2.0 over stdio and dumps all `114` command JSON Schemas.
-- **`render-tutorials` (`sheets.rs`, `scenes.rs`, `gallery.rs`):** Discovers `NotoSans`/`DejaVuSans` from `assets/text/` or system font paths (`load_diagram_font`), rasterizes all `13` Wood-style technical diagrams (`explain-01..13.png` with anti-aliased `0.60`-aspect vector arrowheads), and renders all `13` real `wgpu` viewport scenes (`t01..t13.png`, including the dense RGB+EDL Potree dome in `t07.png` and the 3D-Left / 2D-Right Stage split frame in `t13.png`).
-- **`verify-stages` (`audit.rs`, `verify.rs`):** Enforces `MAX_FILE_LINES = 280` across all `214` files, `100%` single-owner `--8<--` tutorial parity, strict `L0..L6` dependency boundaries, and isolated empty-folder builds across Stages `01..=13` (including a standalone zero-hook `trunk build` in `Stage 13`!).
-
-![Native wgpu desktop binary, headless CLI subcommands, and automated 13-stage compiler verifier](../screenshots/tutorials/explain-11-cli.png)
+- **Headless batch modeling and `.pb` session rendering (`main.rs`, `render_pb.rs`):** `exec` chains `--open`, repeatable `--cmd` scripts, `--save <out.laika>`, `--export-obj <out.obj>`, and `--render <out.png>` (including `--gizmo` and `--gizmo-handle <0..=12>` via `GizmoHandle::from_shader_id` to highlight any of the 13 Gumball handles in regression snapshots). `render-pb` unpacks raw or gzipped `.pb`/`.pb.gz` protobuf sessions behind a `128 MiB + 1` decompression guard, frames orthographic or perspective views to the exact `width / height` output aspect ratio before applying optional millimetre `VIEWER_TARGET` overrides in SI metres, and writes either compressed `.png` or raw `P6` `.ppm` frames.
+- **26-image gallery and analytical half-space cuts (`sheets.rs`, `scenes.rs`, `gallery.rs`):** `render-tutorials` locates a sans-serif TrueType face (`load_diagram_font` checking `assets/text/` first with Linux/macOS system font fallbacks), rasterizes all `13` 3-panel technical sheets (`explain-01..13.png`), and renders all `13` headless `wgpu` viewport scenes (`t01..t13.png`), exercising analytical `BRep::cut_by_plane` half-space frusta, rational `NURBS` lofts, Potree LOD splats with Eye-Dome Lighting, and the split Stage composition.
+- **Static `< 15 ms` audit and 13-stage isolated compiler verifier (`audit.rs`, `verify.rs`):** `audit_retypeability_and_snippets` enforces the `280`-line ceiling across all `214` workspace files, `1:1` `### Step` to full-file `--8<--` parity inside `## Build`, valid line-sliced snippet bounds, and acyclic `L0`–`L6` `Cargo.toml` boundaries. `verify-stages` then materializes Stages `01..=13` one by one into clean temporary directories—including Stage `04`'s split `crates/render` subset and Stage `13`'s standalone `trunk build`—sharing `CARGO_TARGET_DIR` so third-party crates compile once.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md). Owns **8 files** in `apps/laika-viewer-cli/` (every file `<= 280` lines):
+Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md). Owns **8 files** in `apps/laika-viewer-cli/`:
 
 1. `apps/laika-viewer-cli/Cargo.toml`
 2. `apps/laika-viewer-cli/src/main.rs`
@@ -32,7 +29,7 @@ Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md
 
 ### Append-only checkpoint slice (`Stage 11`)
 
-Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (all `11` crate/app subdirectories are now registered!):
+Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (`11` of the workspace's `12` crate/app subdirectories are now registered, leaving `crates/stage` for [Tutorial 12](tutorial-thirteen-stage.md)):
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -41,21 +38,43 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ## Core code walkthrough
 
-### `< 15 ms` retypeability and `--8<--` single-owner gate (`apps/laika-viewer-cli/src/audit.rs:29:121`)
+### Analytical `BRep::cut_by_plane` half-space frusta and gzip-guarded aspect framing (`apps/laika-viewer-cli/src/gallery.rs:212:247`, `apps/laika-viewer-cli/src/render_pb.rs:12:26`, `apps/laika-viewer-cli/src/render_pb.rs:94:147`)
+
+![3D analytical BRep::cut_by_plane half-space frustum cap and aspect-matched orthographic framing](../screenshots/tutorials/explain-11-cli.png)
+
+```rust
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/gallery.rs:212:247"
+```
+
+Stage `11`'s viewport scene (`t11.png`) slices a translated `220 × 220 × 400 mm` `BRep` column and a `280 × 360 mm` `BRep` pyramid analytically via `BRep::cut_by_plane(&plane)` alongside an extruded rational `NURBS` arc wall. In `laika_rs`, `Plane::from_point_normal(p0, n, Some(true))` normalizes `n` and `cut_by_plane` retains the closed half-space `(x - p0) · n >= 0` while sealing the oblique intersection loop with a planar cap face. Passing downward-pointing normals `n_1 = (0.32, -0.28, -0.90)` at `p0 = (-360, 0, 270) mm` and `n_2 = (-0.18, 0.22, -0.96)` at `p0 = (0, 0, 210) mm` (`n_z < 0`) satisfies `(x - p0) · n >= 0` for `z <= z_0`, keeping the grounded lower column and truncated pyramid frustum rather than the severed upper apex.
+
+```rust
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs:12:26"
+```
+
+```rust
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs:94:147"
+```
+
+In `render_pb.rs`, `unpack_maybe_gzip` checks for the two-byte RFC 1952 gzip magic `[0x1f, 0x8b]` and wraps `GzDecoder` in `.take(cap + 1)` (`cap = 128 * 1024 * 1024` bytes = `128 MiB`): reading at most one byte past `128 MiB` catches zip bombs deterministically without unbounded heap growth. Next, `run_render_pb` selects orthographic projection unless `VIEWER_VIEW=eye` or `VIEWER_PERSP` is active, applies `view.standard`, fits the scene bounding box to the exact output aspect ratio `f64::from(width) / f64::from(height).max(1.0)`, and *then* applies any `VIEWER_TARGET=x,y,z` override—dividing CAD millimetres by `1_000.0` into SI `doc.camera.target_m` so custom focal centres preserve the fitted zoom distance. Finally, `.ppm` targets stream a binary Netpbm `P6\n{width} {height}\n255\n` header followed by RGB byte triplets (`&px[..3]`), while `.png` targets encode compressed RGBA8 via `encode_rgba_png`.
+
+### Static `< 15 ms` audit and Stage 04 split-crate materializer (`apps/laika-viewer-cli/src/audit.rs:29:121`, `apps/laika-viewer-cli/src/verify.rs:109:180`)
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:29:121"
 ```
 
-`audit_retypeability_and_snippets` walks every `.rs`, `.wgsl`, `.toml`, and `.html` file across `src/`, `crates/`, and `apps/`, rejects any file over `280` lines, verifies every `--8<-- "laika_viewer/...:start:end"` range against the live file's line count, enforces `1 ### Step = 1 full-file snippet`, and confirms `100%` single-owner closure across Tutorials `1..=13`.
+```rust
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:109:180"
+```
+
+`audit_retypeability_and_snippets` collects every `.rs`, `.wgsl`, `.toml`, and `.html` file across root config files, `src/`, `crates/`, and `apps/`, verifies `line_count <= MAX_FILE_LINES` (`280`), checks every `--8<-- "laika_viewer/<path>[:start:end]"` directive across `TUTORIAL_FILES`, confirms `step_count == full_in_build` inside each tutorial's `## Build` section, and verifies that every workspace file has a unique owner across Tutorials `1..=13`. In `verify.rs`, `ALL_CRATE_DIRS` lists all `12` crate and app subdirectories in cumulative course order; when `materialize_stage` builds Stage `04` (`04-render-passes`), it copies only the `9` Stage `04` `.rs` modules and `7` `.wgsl` shaders of `crates/render` and writes the interim `9`-module `crates/render/src/lib.rs` stub—proving Tutorial 4 compiles standalone before Tutorial 5 adds the remaining `6` picking, snapshot, and diagram modules (`8` files). At Stage `13`, `materialize_stage` copies the complete root `Cargo.toml`, `src/`, `Trunk.toml`, `index.html`, `assets/`, and `examples/stage/` into `target/stage-verify/13-web-stage-complete` and runs a zero-hook `trunk build`.
 
 ## Build
 
 ### Step 1 · `apps/laika-viewer-cli/Cargo.toml`
 
-- **What you're building:** Headless CLI & verifier binary manifest linking `model`, `geometry`, `render`, `doc`, `io`, `engine`, `mcp`, and `laika_rs`.
-- **Key invariant:** Zero `eframe`, `egui`, or `winit` dependencies—`laika-viewer-cli` runs cleanly on SSH servers, Docker containers, and CI runners without X11/Wayland!
-- **Watch out for:** Include `serde_json.workspace = true` for structured command output and MCP framing.
+Link `model`, `geometry`, `mesh`, `render`, `doc`, `io`, `engine`, `mcp`, `laika_rs`, `flate2`, `serde`, and `serde_json` with zero `egui`, `eframe`, or `winit` dependencies.
 
 ```toml
 --8<-- "laika_viewer/apps/laika-viewer-cli/Cargo.toml"
@@ -63,9 +82,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 2 · `apps/laika-viewer-cli/src/main.rs`
 
-- **What you're building:** Subcommand router (`exec`, `render-pb`, `mcp`, `schema`, `render-tutorials`, `verify-stages`) with multi-format `--open` (`.yaml` scene manifests such as `assets/scenes/view_floor.yaml`, `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.xyz`) and automatic output parent-directory creation.
-- **Key invariant:** `render-tutorials` defaults `out_dir` to `"docs/screenshots/tutorials"` when omitted so `laika-viewer-cli render-tutorials` works zero-config from `laika_viewer/`.
-- **Watch out for:** Flush `stdout` after every MCP JSON-RPC response line so stdio agent clients never deadlock on buffered pipes!
+Route `exec` (supporting `--open`, repeatable `--cmd`, `--save`, `--export-obj`, `--render`, `--width`, `--height`, `--gizmo`, and `--gizmo-handle <0..=12>` via `GizmoHandle::from_shader_id`), `render-pb`, `mcp` (flushing `stdout` after each newline-delimited JSON-RPC reply), `schema`, `render-tutorials`, and `verify-stages`, plus a `wasm32` `main()` stub.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/main.rs"
@@ -73,9 +90,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 3 · `apps/laika-viewer-cli/src/sheets.rs`
 
-- **What you're building:** Declarative `TechnicalSheet` catalog (`explain-01-model.png` .. `explain-13-stage.png`) pairing each of the `13` tutorials with 3 Wood-style vector cards (`26` total PNGs with `t01..t13.png`).
-- **Key invariant:** Uses `DiagramVisual::CPlaneGrid` (Tutorial 4), `DiagramVisual::PotreeOctreeEdl` (Tutorial 7), and `DiagramVisual::McpJsonRpcSchema` (Tutorial 10).
-- **Watch out for:** Keep formulas and bullets concise (`<= 34` chars) so every card fits its `438 × 404 px` drafting frame cleanly.
+Define `tutorial_sheets()`, pairing each of the `13` tutorials (`01-model` .. `13-stage`) with a declarative 3-card `TechnicalSheet` rendered into `explain-01..13.png`.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/sheets.rs"
@@ -83,9 +98,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 4 · `apps/laika-viewer-cli/src/scenes.rs`
 
-- **What you're building:** `load_diagram_font` (graceful TrueType fallback to system `NotoSans`/`DejaVuSans`), `build_mcp_timber_portal_scene` (Tutorial 10), and `build_two_bay_colonnade_scene` (Tutorial 13).
-- **Key invariant:** `load_diagram_font` checks `assets/text/NotoSans-Regular.ttf` first and falls back automatically to `/usr/share/fonts/...` or macOS system fonts so standalone learners don't need extra asset folders to run `render-tutorials`.
-- **Watch out for:** Loft vertical `YZ` NURBS arches in both portal and colonnade canopies so roofs curve cleanly above the timber beams.
+Implement `load_diagram_font` (checking `assets/text/NotoSans-Regular*.ttf` before falling back to standard Linux/macOS `NotoSans`, `DejaVuSans`, or `Arial` paths) alongside `build_mcp_timber_portal_scene` and `build_two_bay_colonnade_scene`.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/scenes.rs"
@@ -93,9 +106,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 5 · `apps/laika-viewer-cli/src/gallery.rs`
 
-- **What you're building:** Generator for all `13` distinct `laika_rs` viewport scenes (`t01.png` .. `t13.png`), exercising flat unlit CAD colour by default, `Arctic` half-res GTAO, `XRay`, section caps, dense RGB+LOD Potree `PointCloud` splat + `fs_edl` (`t07.png`), plane-cut BReps (`t11.png`), and the 3D-Left / 2D-Right Stage split composition (`t13.png`).
-- **Key invariant:** Every stage `1..=13` builds a distinct, non-overlapping engineering scene verifying a specific crate capability without linking `egui` or `crates/stage`.
-- **Watch out for:** Remember `BRep::cut_by_plane` retains the half-space the plane normal points *toward* (`nz < 0` keeps the lower frustum).
+`render_all_tutorials` generates all `26` PNGs (`13` `explain-*.png` sheets + `13` `t01..t13.png` `wgpu` renders), building distinct per-stage CAD and point-cloud assemblies including `BRep::cut_by_plane` half-space frusta in Stage `11` and the `640 × 720` left-pane funicular network composited via `compose_stage_split_png` in Stage `13`.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/gallery.rs"
@@ -103,9 +114,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 6 · `apps/laika-viewer-cli/src/audit.rs`
 
-- **What you're building:** `MAX_FILE_LINES = 280`, `audit_retypeability_and_snippets`, `lower_crates_never_depend_on_higher_layers_or_ui_toolkits`, and `retypeability_and_snippet_coverage_gates_pass`.
-- **Key invariant:** Both audit gates run automatically inside `cargo xtest` in `< 15 ms`, catching oversized files, broken `--8<--` line slices, or forbidden UI dependencies immediately.
-- **Watch out for:** Guard `retypeability_and_snippet_coverage_gates_pass` with `.exists()` on `docs/journey/tutorial-one-model.md` so Stage `11`'s isolated temp directory skips `docs/` cleanly.
+Enforce `MAX_FILE_LINES = 280`, `1:1` `### Step` to full-file `--8<--` ownership across `TUTORIAL_FILES`, valid line-range bounds, and acyclic `L0`–`L6` `Cargo.toml` dependency rules in two `< 15 ms` unit tests.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs"
@@ -113,9 +122,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 7 · `apps/laika-viewer-cli/src/verify.rs`
 
-- **What you're building:** Isolated empty-folder compiler verifier (`verify_all_thirteen_stages`) materializing monotonic `Stage 01..=13` workspaces (`clippy -D warnings`, `cargo test`, `wasm32`, and standalone `trunk build`).
-- **Key invariant:** Stage `13` copies `Cargo.toml`, `Cargo.lock`, `src/`, `crates/`, `apps/`, `assets/`, `examples/stage/`, `Trunk.toml`, and `index.html` into `target/stage-verify/13-web-stage-complete` and runs `trunk build`—proving the web app bundles cleanly outside the monorepo!
-- **Watch out for:** Pass `CARGO_TARGET_DIR` to both `cargo` and `trunk` so all `13` stages reuse compiled third-party crates in seconds.
+`verify_all_thirteen_stages` materializes Stages `01..=13` across all `12` `ALL_CRATE_DIRS` subdirectories (handling Stage `04`'s split `crates/render` stub and Stage `13`'s standalone `trunk build`), running `cargo clippy -- -D warnings`, `cargo test`, and `cargo check --target wasm32-unknown-unknown` against a shared `CARGO_TARGET_DIR`.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs"
@@ -123,9 +130,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ### Step 8 · `apps/laika-viewer-cli/src/render_pb.rs`
 
-- **What you're building:** Headless `.pb` session renderer (`render-pb <out.png|out.ppm> <in.pb>`) opening in flat unlit CAD colour by default and supporting `VIEWER_VIEW` presets (`iso`, `top`, `bottom`, `front`, `back`, `left`, `right`, and perspective `eye`), `VIEWER_LIT`, `VIEWER_ARCTIC`, `VIEWER_EDL`, opacity/X-Ray passes, and PNG/PPM output.
-- **Key invariant:** Fits orthographic camera bounds using the output image's exact `width / height` aspect ratio before applying any optional `VIEWER_TARGET` override in millimetres.
-- **Watch out for:** Convert `VIEWER_TARGET` millimetres to SI metres (`/ 1_000.0`) when assigning `doc.camera.target_m`.
+`run_render_pb` decodes raw or `.pb.gz` sessions (`128 MiB + 1` cap in `unpack_maybe_gzip`), configures flat, lit, `Arctic`, or `XRay` shading and `VIEWER_EDL` from environment variables, fits bounds to `width / height` before applying SI-converted `VIEWER_TARGET` millimetre coordinates, and writes `.png` or binary `P6` `.ppm` output.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs"
@@ -133,40 +138,40 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml` (
 
 ## Run and observe
 
-Run a headless batch CAD pipeline that creates a perforated BRep block and a revolved NURBS shell, measures exact SI volume, saves a `.laika` archive, and renders a `1280×720` PNG:
+Execute a headless batch pipeline that constructs a perforated `BRep` block and a revolved `NURBS` shell, highlights Gumball handle `2` (`Translate(Z)`), measures exact SI volume, saves a `.laika` archive, and renders a `1280 × 720` PNG:
 
 ```sh
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- exec \
   --cmd "solid.block_with_hole -220,0,0 260 260 110 72" \
   --cmd "surface.revolve 220,0,0 120 260" \
-  --cmd "select.clear" \
   --cmd "view.fit" \
   --cmd "measure.volume" \
+  --gizmo-handle 2 \
   --save target/assembly.laika \
   --render target/assembly.png
 ```
 
-Inspect `target/assembly.png` (rendered in crisp flat unlit CAD colour by default; add `--cmd "view.arctic true"` or `--cmd "view.lighting true"` for AO/lit shading, or `--cmd "view.edl 0.35"` for point clouds), or open `target/assembly.laika` interactively in either the standalone desktop app (`cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- target/assembly.laika`) or by dragging `target/assembly.laika` into the browser WebGPU viewer!
+Inspect `target/assembly.png` to see the active `+Z` Gumball arrow highlighted on the revolved surface, or open `target/assembly.laika` interactively in `laika-viewer`.
 
 ## Predict and try
 
-Predict what `cargo xtest -p laika-viewer-cli` reports if any `.rs` file grows past `280` lines or if someone accidentally adds `egui.workspace = true` to `crates/engine/Cargo.toml`:
+Predict what `cargo xtest -p laika-viewer-cli` reports if any workspace source file exceeds `280` lines, if a `--8<--` line slice points past end-of-file, or if `egui.workspace = true` is added to `crates/engine/Cargo.toml`:
 
 ```sh
 cargo xtest -p laika-viewer-cli -- --nocapture
 ```
 
-Both `lower_crates_never_depend_on_higher_layers_or_ui_toolkits` and `retypeability_and_snippet_coverage_gates_pass` run in `< 15 ms`—failing immediately with the exact offending file path and rule!
+Both `lower_crates_never_depend_on_higher_layers_or_ui_toolkits` and `retypeability_and_snippet_coverage_gates_pass` execute in `< 15 ms`, pinpointing the exact file path, line count, or forbidden crate dependency.
 
 ## Question and answer
 
-**Why does `verify-stages` share `CARGO_TARGET_DIR` across all 13 materialized stage directories while deleting each temporary `stage_dir` after checking?**
+**Why does `verify-stages` share `CARGO_TARGET_DIR` across all 13 materialized stage directories while deleting each temporary `stage_dir` immediately after checking?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Multiply a `2.5 GiB` `wgpu` + `egui` + `laika_rs` dependency build directory by `13` independent tutorial stages (`> 32 GiB` of duplicated `.rlib` artifacts).
+    **How to work it out:** Multiply a `2.5 GiB` `wgpu` + `naga` + `egui` + `laika_rs` build cache by `13` separate `target/` directories (`> 32 GiB` of duplicated `.rlib` artifacts and minutes of repeated dependency compilation).
 
-    **The answer:** Sharing `CARGO_TARGET_DIR` compiles third-party crates (`wgpu`, `naga`, `egui`, `laika_rs`) once while still recompiling each materialized stage's own workspace crates from scratch in total isolation—keeping disk usage under a few gigabytes and verifying all `13` stages rapidly.
+    **The answer:** Pointing `CARGO_TARGET_DIR` at one shared cache compiles third-party dependencies once while recompiling each stage's own materialized workspace crates from scratch with `CARGO_INCREMENTAL=0`, keeping disk usage small and verifying all `13` stages rapidly.
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-cli -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-cli` (`2/2` architecture & `<= 280`-line retypeability gates passed), and headless CLI `exec --render` PNG output.
+Run `cargo clippy -p laika-viewer-cli --all-targets -- -D warnings` and `cargo xtest -p laika-viewer-cli` to confirm `0` warnings and `2/2` passing architecture and `--8<--` snippet ownership gates.

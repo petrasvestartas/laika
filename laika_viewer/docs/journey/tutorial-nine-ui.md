@@ -1,22 +1,21 @@
-# Tutorial 9 · Minimal Session Viewer egui interface, Command Dock, and Layers panel
+# Tutorial 9 · Interactive egui workbench, Command Dock, Layers tree and 3D gestures
 
 ## Goal
 
-Build the `L6` `laika-viewer-ui-egui` crate (`28` modular UI files) together with the `56`-line native `apps/laika-viewer` desktop binary (`30` files total, every file `<= 280` lines)—delivering the clean, minimal Session Viewer CAD interface: full-window 3D canvas opening in crisp **flat unlit CAD color** by default, bundled `Noto Sans` typography, a thin `32 px` white bottom `Command:` bar with inline ghost completion and floating option popups, Rhino-style type-anywhere keyboard handoff, `7-tier` manipulation-only `OSnap` with zero passive hover queries, and an on-demand hierarchical right-side `Layers` panel hidden at startup until requested!
+Build the `L6` `laika-viewer-ui-egui` crate (`28` modules) and the `157`-line standalone `apps/laika-viewer` desktop executable (`30` files total), turning the `L0`–`L5` CAD and point-cloud stack into an interactive desktop and WebAssembly workbench: a full-window Reverse-Z `ViewportTarget`, bundled `Noto Sans` typography, a `32 px` bottom `Command:` bar with inline ghost completion and type-anywhere keyboard handoff, an on-demand hierarchical `Layers` tree with an adjacency graph, CPU/GPU picking, horizon-safe `CPlane` and `F10` control-point dragging with 7-tier `OSnap`, Window/Crossing marquee and Jordan even-odd `Lasso` selection, and a 13-handle 3D Gumball supporting both desktop pointers and mobile multi-touch gestures.
 
 ![Showcase pavilion rendered into ViewportTarget with cross-lapped timber Elements, selected beam highlight, and live 3D Gumball](../screenshots/tutorials/t09.png)
 
 ## How it works
 
-`UiState` holds only pure serializable view state (`show_toolbar = false`, `show_layers_panel = false`, `show_inspector_panel = false`, `show_command_dock = true`, `command_expanded = false`, `command_input`, `last_command`, `status_line`, bounded `64`-entry `history`, active/hovered Gumball handle, active `OSnap` badge label, and `frames_rendered`). `fonts.rs` embeds `NotoSans-Regular.subset.ttf` and `NotoSansSymbols*.subset.ttf` via `include_bytes!`, while `theme.rs` applies crisp white paper `ThemeTokens` (`#ffffff` dock, `1 px` `#d2d2d2` hairlines, `#c8def5` completion highlight).
+`LaikaWorkbench` (`eframe::App`) separates pure serializable interface state from GPU and kernel resources so the same crate drives the native desktop binary (`apps/laika-viewer`), the browser WebGPU bundle ([Tutorial 13](tutorial-twelve-web.md)), and headless JSON inspection:
 
-At startup, `LaikaWorkbench` shows **only** the full-window 3D `ViewportTarget` (defaulting to crisp flat unlit `DisplayStyle::ShadedEdges` with `lighting = false`) and the thin `32 px` bottom `Command:` bar (`30 px` collapsed strip plus its `1 px` top hairline rule, inline clickable option words, muted inline ghost completion suffix, and a single `+`/`–` history toggle on the far right). Typing any printable command letter directly on the focused canvas hands focus to `Command:` on the very first keystroke and opens the floating completion popup above the bar; typing `layer`, `Layers`, `Layers On`, or `Layers All` opens the hierarchical right-side `Layers` tree with independent parent/child lamps, padlocks, 9-swatch + RGB `Faces`/`Edges` colour popups, inline rename, right-click context menus, expandable child object rows, and a collapsible `Graph · N edges` adjacency table. Moving an idle cursor across the 3D canvas issues **zero passive GPU hover queries** and draws **zero pre-selection boxes**—selection occurs strictly on click, left-to-right Window / right-to-left Crossing box drag, `Select Lasso`, or `Layers` click, while `7-tier` `OSnap` (`End`, `Vtx`, `Mid`, `Cen`, `Perp`, `Near`, `Grid`) activates solely during active object, `F10` control-point, and Gumball manipulation!
-
-![Serializable UiState, offscreen Rgba8Unorm + Depth32Float egui texture registration, and command-driven panels](../screenshots/tutorials/explain-09-ui.png)
+- **Serializable view state and minimal chrome (`state.rs`, `fonts.rs`, `theme.rs`, `command_dock.rs`, `layers_panel.rs`):** `UiState` holds only `serde`-serializable view state—panel visibility flags, `command_input`, `last_command`, `status_line`, a bounded `64`-entry command `history`, active/hovered Gumball handles, `GizmoNumberBox`, active `OSnap` badge text, and `frames_rendered`—with zero GPU handles or geometry pointers. At startup, only the full-window 3D canvas and the collapsed `32 px` bottom `Command:` bar (`30 px` `Panel::bottom` plus its `1 px` top hairline rule and single `+`/`–` history toggle) are visible (`show_toolbar = false`, `show_layers_panel = false`, `show_inspector_panel = false`). Typing any printable command character on the focused canvas hands focus to `Command:` on that very frame; running `layer`, `Layers`, `Layers On`, or `Layers All` opens the right-side hierarchical `Layers` panel with vector-painted visibility bulbs, padlocks, `Faces`/`Edges` colour popups, inline rename, and a collapsible `Graph · N edges` connectivity table.
+- **On-demand GPU rendering and manipulation-only snapping (`viewport.rs`, `stage_ext.rs`, `hover.rs`, `object_drag.rs`):** `Document::new()` opens in unlit `DisplayStyle::ShadedEdges` (`lighting = false`, `uses_post_pass() == false`) so authored layer and face colours read cleanly without shading bias or ambient-occlusion post-passes until `Arctic` (`A`) or `Shadows` is enabled. `ViewportTarget::draw` hashes camera matrices, document revisions, pixel dimensions, `RenderOptions`, and Gumball pose into a 64-bit `frame_signature` so stationary viewports submit `0` GPU passes and pure `Xform` drags update instance buffers in `O(records)` without re-tessellating solids. Similarly, cropped `19×19` `Rg32Uint` GPU readbacks run only on explicit clicks rather than continuous cursor hover, and the 7-tier `OSnap` solver (`Endpoint > Vertex > Midpoint > Center > Perpendicular > Nearest > Grid`) activates solely during active object or `F10` control-point drags so idle navigation stays free of readback stalls and snap-badge clutter.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **30 files** across `crates/ui-egui/` and `apps/laika-viewer/` in bottom-up topological dependency order (every file `<= 280` lines):
+Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **30 files** across `crates/ui-egui/` and `apps/laika-viewer/` in bottom-up dependency order:
 
 1. `crates/ui-egui/Cargo.toml`
 2. `crates/ui-egui/src/state.rs`
@@ -51,7 +50,7 @@ Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-
 
 ### Append-only checkpoint slice (`Stage 09`)
 
-Append `"crates/ui-egui"` and `"apps/laika-viewer"` (`L6` + desktop app—the first crates permitted by `AGENTS.md` to depend on `egui`/`eframe`) plus `egui`/`eframe` and the `wasm32` file/clipboard web bindings to root `Cargo.toml`, and append `pub use laika_viewer_ui_egui as ui;` to `src/lib.rs`:
+Append `"crates/ui-egui"` and `"apps/laika-viewer"` (`L6` + native desktop binary—the first workspace crates permitted to depend on `egui` and `eframe`) together with `egui`/`eframe` `=0.34.3` and the `wasm32` DOM/fetch bindings to root `Cargo.toml`, and append `pub use laika_viewer_ui_egui as ui;` to `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in Cargo.toml:
@@ -104,40 +103,89 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### Dirty-cached offscreen Reverse-Z + `SsaoPass` viewport (`crates/ui-egui/src/viewport.rs:93:155`)
+### CPU ray picking, horizon-safe `slide_plane`, and 7-tier `OSnap` (`crates/ui-egui/src/picking.rs:45:98`, `crates/ui-egui/src/picking.rs:177:244`, `crates/ui-egui/src/hover.rs:166:185`, `crates/ui-egui/src/object_drag.rs:223:262`)
+
+![3D Kay-Kajiya AABB slab culling, Möller-Trumbore ray-triangle hit, and horizon-safe slide_plane switch](../screenshots/tutorials/explain-09-ui.png)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:93:155"
+--8<-- "laika_viewer/crates/ui-egui/src/picking.rs:45:98"
 ```
 
-`ViewportTarget::draw` hashes camera pose, `doc.revision`, `doc.geom_revision`, `[pw, ph]`, `RenderOptions` (opening in flat unlit `DisplayStyle::ShadedEdges` with `lighting = false` until `A` / `Arctic` or `Shadows` is toggled), and active Gumball state into `frame_signature`: stationary viewports submit **`0` GPU passes**, pure `Xform` drags refresh `ScenePacket` in `O(records)` without re-tessellating solids, and `AsyncPicker::has_pending()` triggers a single GPU `Rg32Uint` pick encode strictly on click while scheduling `12 ms` repaint checks until `map_async` resolves.
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/picking.rs:177:244"
+```
 
-### Manipulation-only `7-tier` `OSnap` target resolution (`crates/ui-egui/src/object_drag.rs:223:262`)
+When the user starts dragging directly on a selected solid or curve (`ObjectDragState::try_start`), the UI needs an immediate synchronous hit test without waiting a frame for an asynchronous GPU readback. `ray_pick_packet` provides exact CPU ray intersection across `ScenePacket` triangles, strokes, and point markers in three stages:
+
+1. **Kay–Kajiya 3-slab AABB culling (`ray_hits_aabb`):** For each visible `InstanceRow`, the ray `p(t) = o + t d` (`t >= 0`) is clipped against the padded world bounding box `[lo_k - pad, hi_k + pad]` (`pad = 1.5 * tol_mm`) along axes `k ∈ {0, 1, 2}`. On axes where `|d_k| <= 1e-12`, the ray is parallel to the slab and misses immediately if `o_k ∉ [b0, b1]`; otherwise `(s0, s1) = ((b0 - o_k) / d_k, (b1 - o_k) / d_k)` narrows the active interval `t0 = max(t0, min(s0, s1))` and `t1 = min(t1, max(s0, s1))`, rejecting the entire object as soon as `t0 > t1`.
+2. **Möller–Trumbore ray–triangle intersection (`ray_triangle_t`):** Triangles belonging to surviving `InstanceRow`s solve `o + t d = a + u e1 + v e2` (`e1 = b - a`, `e2 = c - a`) via `p = d × e2` and determinant `det = e1 · p`. Degenerate or grazing rays (`|det| <= 1e-10`) reject early; valid hits satisfy barycentric bounds `u ∈ [0, 1]`, `v >= 0`, `u + v <= 1`, forward ray distance `t > 1e-5`, and active section half-space `section_ok(sec, hit)` (`s · hit + s_3 >= 0`).
+3. **Skew-ray segment distance (`ray_segment_hit`):** Wireframe curves and `Nearest` snap strokes have zero surface area, so `ray_segment_hit` minimizes squared Euclidean distance between the unit-direction ray `o + t d` and segment `a + u ab` (`u ∈ [0, 1]`). Setting the partial derivatives of `|(a + u ab) - (o + t d)|²` to zero yields the clamped segment parameter `u = clamp(((o - a)·ab - (d·ab)((o - a)·d)) / (|ab|² - (d·ab)²), 0, 1)` (falling back to `u = 0` when `|ab|² <= 1e-10` for point markers or when the ray and segment are nearly parallel), projects `seg_pt = a + u ab` onto the ray at `t = (seg_pt - o) · d`, and accepts hits within `gap² <= tol_mm²` where `tol_mm` corresponds to `9 px` of orthographic viewport height.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/hover.rs:166:185"
+```
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:223:262"
 ```
 
-Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OSnap` or hover GPU readbacks. Only while `ObjectDragState` is actively translating selected objects or `F10` control points across `slide_plane` does `resolve_target` combine static unselected `Endpoint`/`Vertex`/`Midpoint`/`Center`/`Perpendicular`/`Grid` candidates with AABB-culled dynamic `Nearest` stroke hits (`collect_ray_nearest`), evaluate `snap_point` across all `7` `SnapKind` tiers inside the `12 px` aperture, and project the amber square marker + dark pill badge (`End`, `Vtx`, `Mid`, `Cen`, `Perp`, `Near`, `Grid`) via camera-anchored coordinates.
+Once a direct object drag or `F10` `ControlNet` grip drag begins, `slide_plane` chooses a well-conditioned translation plane through the grab origin: whenever the camera views `doc.cplane` at a healthy elevation (`|fwd · z| >= 0.18`, above `~10.4°`), motion stays parallel to the active `CPlane`, whereas near-horizon views (`|fwd · z| < 0.18`) automatically flip to `CPlane::world_xz()` (when `|fwd_y| >= |fwd_x|`) or `CPlane::world_yz()` so ray–plane intersections never race off to infinity. On each motion frame, `resolve_target` merges static unselected `Center`, `Endpoint`, `Midpoint`, and stride-decimated `Vertex` candidates (`collect_packet_snaps` with `exclude_sel = true` so dragged geometry never snaps to itself) with AABB-culled dynamic `Nearest` stroke hits (`collect_ray_nearest`), evaluates `snap_point` across all 7 `SnapKind` tiers inside `doc.snap.aperture_px` (`12 px`), and projects the winning `[x, y, z]` coordinate through camera-anchored `f64` math (`project_anchored_pixels`) to paint the amber `9×9 px` square and dark pill badge (`End`, `Vtx`, `Mid`, `Cen`, `Perp`, `Near`, `Grid`).
 
-### Native `eframe::run_native` launcher with CLI flags & Potree folder support (`apps/laika-viewer/src/main.rs:20:141`)
+### Window vs Liang–Barsky Crossing marquee and dyadic-decimated Jordan `Lasso` (`crates/ui-egui/src/box_select.rs:127:165`, `crates/ui-egui/src/lasso.rs:30:48`, `crates/ui-egui/src/lasso.rs:160:176`)
+
+![Window vs Liang-Barsky Crossing marquee selection and dyadic-decimated Jordan even-odd Lasso](../screenshots/tutorials/explain-09-marquee-lasso.png)
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer/src/main.rs:20:141"
+--8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:127:165"
 ```
 
-`desktop::run()` parses startup paths and parity flags (`--lit`, `--arctic`, `--edl`, `--point-size`, repeatable `--cmd`, and `--capture`), constructs a fresh `Document::new()` (flat unlit CAD shading by default, `show_layers_panel = false`), routes any CLI path—`.laika` archives, `.yaml` multi-file manifests (`view_floor.yaml`), `.pb`/`.pb.gz`/`.json` sessions, `.obj` meshes, `.xyz`/`.ply` point clouds, or Potree 2.0 `metadata.json` directories—through `open_document_path` / `import_into_document_path` (auto-fitting `doc.camera` to `1360 × 840`), and hands the `Document` to `LaikaWorkbench::new` inside a native `wgpu` window.
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/lasso.rs:30:48"
+```
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/lasso.rs:160:176"
+```
+
+Dragging on empty canvas space starts `BoxSelectState`, whose selection semantics depend on horizontal drag direction:
+
+- **Left-to-right `Window` (`cursor.x >= down.x`, solid blue border):** Selects an entity if and only if `all_in[r]` remains `true` across every unclipped mesh vertex, point marker, and stroke endpoint of `InstanceRow` `r`.
+- **Right-to-left `Crossing` (`cursor.x < down.x`, dashed `8 px / 5 px` border):** Selects an entity if any projected sample falls inside `[min, max]`, if any stroke or triangle edge clips into the rectangle under **Liang–Barsky parametric clipping** (`segment_intersects_rect`, intersecting `t ∈ [0, 1]` against the four directed inequalities `p_k t <= q_k` for `(-dx, a_x - min_x)`, `(dx, max_x - a_x)`, `(-dy, a_y - min_y)`, `(dy, max_y - a_y)`), *or* if a large projected triangle completely surrounds the marquee without any of its three edges touching the rectangle boundary—caught by evaluating the marquee centre `ctr` against the three 2D half-plane edge functions `in_tri(ctr, a, b, c)`!
+
+When `select.lasso` (`Lasso` / `Select Lasso`) arms freehand polygon selection, `LassoState::follow` enforces a minimum step `MIN_SPACING_PT = 2.0` pt and bounds vertex storage at `MAX_LASSO_POINTS = 4_096` via **dyadic decimation**: whenever the 4,096th sample arrives, `retain` keeps odd 1-based indices (`idx % 2 == 1`, compacting the polyline to `2,048` vertices in place) while doubling `self.spacing = 2.0 * min_d`, preserving uniform arc-length density over arbitrarily long strokes in bounded `O(1)` memory. On mouse release, `point_in_polygon_even_odd` casts a `+X` horizontal Jordan ray from `pt = [x, y]`; testing half-open vertical straddling `(a_y <= y && y < b_y) || (b_y <= y && y < a_y)` guarantees shared polygon vertices are counted at most once and handles concave U-notches and self-intersecting bowties cleanly.
+
+### Desktop `8 px` vs mobile `18 px` touch Gumball, `GizmoNumberBox`, and pinch cancellation (`crates/ui-egui/src/touch.rs:108:154`)
+
+![8 px mouse vs 18 px mobile fingertip 3D Gumball hit cylinders, GizmoNumberBox, and 2-finger pinch cancellation](../screenshots/tutorials/explain-09-touch-gumball.png)
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/touch.rs:108:154"
+```
+
+Desktop mice and mobile fingertips require different hit tolerances and multi-finger state transitions:
+
+- **Dual hit apertures (`viewport_input.rs`, `touch.rs`):** Primary mouse drags hit-test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), whereas the first finger touching down on a touchscreen (`TouchPhase::Start` when `self.fingers.is_empty()`) evaluates `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) *before* falling back to camera orbit. When a handle hits, `TouchState::step_gizmo` sets `gizmo_captured = true` and emits `TouchAction::GizmoDown(pos, h)`. Subsequent 1-finger `TouchPhase::Move` events emit `TouchAction::GizmoMove { down, pos }`—engaging `GizmoDragSession::begin` once finger excursion exceeds `4.0 pt` while keeping camera yaw and pitch completely locked (`0.0 rad` drift).
+- **Tap-to-type `GizmoNumberBox` & 2-finger pinch handoff (`number_box.rs`, `keys.rs`):** Releasing that single finger within `TAP_SLOP_PT = 12.0` pt and `TAP_MAX_MS = 300.0` ms emits `TouchAction::GizmoTap(pos)` (matching a stationary desktop handle click), opening the floating `GizmoNumberBox` (`Move X (mm): [____] [OK] [×]`) clamped within `vp_rect.right() - 276.0` so `390 px` mobile viewports always keep the touch `[OK]` and `[×]` buttons on screen. While `gizmo_number_box.is_some()`, `keys.rs` calls `surrender_focus(cmd_id)` and returns early so typed digits, `-`, `Backspace`, and `Escape` never leak into `Command:` or `transform.delete`. Conversely, if a second finger touches down mid-drag (`self.fingers.len() >= 2`), `step_gizmo` atomically clears `gizmo_captured` and emits `TouchAction::GizmoCancel`, rolling back the in-flight transform via `GizmoDragSession::cancel` (`cancel_last_undo`) and transitioning directly into 2-finger midpoint pan + clamped (`0.5..=2.0`) `zoom_at_ndc` pinch-zoom.
+
+### 6-pass `ViewportTarget` encoder and standalone CLI launcher (`crates/ui-egui/src/viewport.rs:157:243`, `apps/laika-viewer/src/main.rs:39:93`)
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:157:243"
+```
+
+```rust
+--8<-- "laika_viewer/apps/laika-viewer/src/main.rs:39:93"
+```
+
+Whenever `frame_signature` detects a scene, camera, resize, display-option, or Gumball change (or `picker.has_pending()` is set after a click), `ViewportTarget::encode_and_submit` records up to **6 ordered GPU passes** into one `wgpu::CommandEncoder`: **(1)** `begin_cad_pass` + `draw_base_pass` clearing Reverse-Z `Depth32Float` to `0.0` and drawing meshes, points, and the finite `CPlane` grid, **(2)** `section.encode_caps` filling solid section planes, **(3)** `ssao.encode` running half-res `R8Unorm` GTAO, floor shadows, and exterior silhouettes when `opts.uses_post_pass()` is active, **(4)** `section.encode_points_edl` applying Reverse-Z Eye-Dome Lighting over point-cloud splats, **(5)** `scene_gpu.encode_overlay_pass` drawing screen-affine CAD creases and `12 px` SDF arrowheads, and **(6)** `scene_gpu.draw_gizmo_pass` (`4x MSAA` 13-handle Gumball) followed by `picker.encode_if_pending` (`19×19` scissored `Rg32Uint` click pick, polling repaints every `12 ms` while `picker.is_busy()`). On the native desktop side, `apps/laika-viewer/src/main.rs` (`157` lines) parses positional file/Potree paths alongside `--lit`/`--lighting`, `--arctic`, `--edl`, `--point-size`, repeatable `--cmd`, and `--capture <out.png>` (which renders 4 live `wgpu` window frames in `DesktopShell`, invokes `view.screenshot`, and closes cleanly).
 
 ## Build
 
-> **Part I — Crate Manifest, Pure `UiState`, Bundled `Noto Sans` & Paper Theme (`Steps 1–4`)**
-> Establish the `L6` dependency boundary, JSON-serializable view state, embedded typography, and `ThemeTokens` light sheet before building any interactive widgets.
+> **Part I — Crate Manifest, Serializable `UiState`, Bundled `Noto Sans` & Paper Theme (`Steps 1–4`)**
 
 ### Step 1 · `crates/ui-egui/Cargo.toml`
 
-- **What you're building:** `L6` UI manifest pinning `egui`, `egui-wgpu`, and `eframe` (`=0.34.3`) alongside `wgpu 29` and `L0..L5` crates.
-- **Key invariant:** Keep `default-features = false` on `eframe` (`features = ["default_fonts", "wgpu"]`) so `crates/ui-egui` compiles cleanly for *both* native desktop and `wasm32-unknown-unknown`.
-- **Watch out for:** Matching `egui-wgpu 0.34.3` with `wgpu 29.0` lets `ViewportTarget` borrow the exact `wgpu::Device` and `wgpu::Queue` inside `cc.wgpu_render_state`.
+Pin `egui`, `egui-wgpu`, and `eframe` (`=0.34.3` with `default-features = false`) alongside `wgpu 29`, gating browser `web-sys`/`wasm-bindgen` crates under `cfg(target_arch = "wasm32")` and `eframe`'s `wayland`/`x11` display features under `cfg(target_os = "linux")` so the crate compiles cleanly across Linux, macOS, Windows, and `wasm32-unknown-unknown`.
 
 ```toml
 --8<-- "laika_viewer/crates/ui-egui/Cargo.toml"
@@ -145,9 +193,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 2 · `crates/ui-egui/src/state.rs`
 
-- **What you're building:** Pure `#[derive(Serialize, Deserialize)]` `UiState` struct defaulting to a minimal full-window canvas (`show_toolbar = false`, `show_layers_panel = false`, `show_inspector_panel = false`, `show_command_dock = true`).
-- **Key invariant:** `AGENTS.md` mandates that `UiState` hold zero geometry or GPU handles so automated tests, WebAssembly (`ui_state_json`), and MCP resources (`laika://ui/state`) can inspect the workbench state as JSON.
-- **Watch out for:** `push_log` and `record_command` cap `history` at `64` lines, while `highlighted_gizmo_handle` orders Gumball handle priority cleanly (`active_gizmo_handle` > `gizmo_number_box` > `hovered_gizmo_handle`).
+`UiState` stores pure `#[derive(Serialize, Deserialize)]` view state—defaulting to a full-bleed canvas (`show_toolbar = false`, `show_layers_panel = false`, `show_inspector_panel = false`, `show_command_dock = true`), capping `history` at `MAX_HISTORY_LINES = 64`, and resolving Gumball highlight precedence (`active_gizmo_handle` > `gizmo_number_box` > `hovered_gizmo_handle`) in `highlighted_gizmo_handle`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/state.rs"
@@ -155,9 +201,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 3 · `crates/ui-egui/src/fonts.rs`
 
-- **What you're building:** Bundled `NotoSans-Regular.subset.ttf` + `NotoSansSymbols*.subset.ttf` loader (`include_bytes!`) placing `Noto Sans` at index `0` of `Proportional` and `Monospace` font families.
-- **Key invariant:** Zero runtime machine-font discovery—desktop and WebAssembly render identical `Noto Sans` glyph advances and metrics.
-- **Watch out for:** Keep `eframe`'s built-in fallback faces at the tail of each family list so exotic user layer names never render `.notdef` boxes.
+Embed `NotoSans-Regular.subset.ttf`, `NotoSansSymbols2-Regular.subset.ttf`, and `NotoSansSymbols-Regular.subset.ttf` via `include_bytes!` at the head of both `Proportional` and `Monospace` `FontDefinitions` families while keeping `eframe`'s built-in fallback faces at the tail.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/fonts.rs"
@@ -165,22 +209,17 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 4 · `crates/ui-egui/src/theme.rs`
 
-- **What you're building:** `apply_theme_tokens(ctx, &ThemeTokens)` installing `Noto Sans` and configuring the minimal white Session Viewer `Visuals::light()` sheet.
-- **Key invariant:** Every background, `1 px` `#d2d2d2` hairline, and `#c8def5` selection fill comes from `ThemeTokens` (`AGENTS.md`).
-- **Watch out for:** Disable `vis.text_cursor.blink` so on-demand frames and headless screenshots paint a deterministic crisp caret.
+`apply_theme_tokens` installs `Noto Sans` and maps every `ThemeTokens` ink, surface, border, and selection colour into `Visuals::light()`, disabling `text_cursor.blink` so on-demand repaints and automated screenshots render a deterministic `1.5 px` caret.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"
 ```
 
-> **Part II — `32 px` Bottom `Command:` Bar, Inline Ghost Completion & Keyboard Handoff (`Steps 5–8`)**
-> Build the dual classic/dotted completion engine, Rhino-style type-anywhere shortcut router, thin `Command:` bar, and floating completion popup.
+> **Part II — `32 px` Bottom `Command:` Bar, Ghost Completion & Keyboard Handoff (`Steps 5–8`)**
 
 ### Step 5 · `crates/ui-egui/src/completion.rs`
 
-- **What you're building:** Dual classic Session Viewer / Rhino3D (`Arctic`, `Layers`, `Box`, `Fit`, `Top`, `Wireframe`, `Opacity`, `ClippingPlane`, `Stage`, ...) and dotted `<area>.<thing>` completion vocabulary plus `active_option_chips` (`On` / `Off` / `All`).
-- **Key invariant:** Trailing-space queries (`"Layers "`) switch the completion popup to the command's sub-options (`Layers On`, `Layers Off`, `Layers All`), and `resolve_submitted_line` completes unambiguous bare prefixes (`"Lay"` -> `"Layers"`).
-- **Watch out for:** Cap completion candidates at `16` items so popup layout and inline ghost suffix measurement stay instantaneous on every keystroke.
+`completion_choices` unifies classic CAD shorthand (`CLASSIC_VERBS`: `Arctic`, `Layers`, `Box`, `ClippingPlane`, `Stage`, ...) with all `114` dotted `COMMANDS`, switching to sub-option completions (`Layers On`, `Layers Off`, `Layers All`) after a trailing space, exposing clickable `active_option_chips`, capping results at `16` items, and completing unambiguous bare prefixes (`"Lay"` → `"Layers"`) in `resolve_submitted_line`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/completion.rs"
@@ -188,9 +227,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 6 · `crates/ui-egui/src/keys.rs`
 
-- **What you're building:** Canvas keyboard shortcuts (`F` Fit, `A` Arctic, `H` Hide, `S` Show, `F10` Controls, `Delete`/`Backspace` Delete, `Esc` step-down/clear, `Enter` repeat `last_command`, `Ctrl/Cmd+Z` Undo, `Ctrl+Y`/`Ctrl+Shift+Z` Redo, `Ctrl/Cmd+A` Select All) plus Rhino-style type-anywhere handoff to `Command:`.
-- **Key invariant:** Calling `ui.memory_mut(|m| m.request_focus(cmd_id))` *before* `show_bottom_command_dock` runs in the same frame lets `egui::TextEdit` consume the very first typed character cleanly.
-- **Watch out for:** Return immediately whenever `self.ui_state.gizmo_number_box.is_some()`, inline layer renaming, or a popup is open so typing digits, pressing `Backspace`, or pressing `Escape` inside `GizmoNumberBox` is never hijacked by `Command:` or `transform.delete`.
+`handle_canvas_keys` dispatches single-key canvas shortcuts (`F` Fit, `A` Arctic, `H` Hide, `S` Show), `F10` `SelectionMode::Controls` toggling, `Ctrl/Cmd+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` undo/redo, `Delete`/`Backspace`, `Escape` step-down, and `Enter` repeat-last-command, surrendering `Command:` focus immediately whenever `gizmo_number_box` is open and calling `request_focus(cmd_id)` on the first printable keystroke so `TextEdit` captures type-anywhere input in the same frame.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/keys.rs"
@@ -198,9 +235,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 7 · `crates/ui-egui/src/command_dock.rs`
 
-- **What you're building:** Minimal `32 px` bottom `Command:` bar (`30 px` collapsed `Panel::bottom` + `1 px` top hairline rule, borderless `TextEdit`, clickable inline option words, inline ghost completion suffix, expandable scrollable history, and **only** the single `+`/`–` toggle on the far right).
-- **Key invariant:** Zero extra button chrome—`Tab`, `Enter`, `Escape`, `ArrowUp`/`ArrowDown`, and mouse-wheel cycling drive completion and submission directly inside `Command:`.
-- **Watch out for:** When collapsed, `hint_text` displays the latest `status_line` feedback (`"Arctic Off"`, `"Layers On"`) or `"Type a command"` when empty.
+`show_bottom_command_dock` renders the `30 px` collapsed `Panel::bottom` (expanding to a resizable `64..=0.75*h` history log when `+`/`–` is toggled) with its `1 px` top hairline rule, inline clickable option words, borderless `TextEdit` showing `status_line` feedback when idle, mouse-wheel and arrow-key completion cycling (`read_dock_keys`), and headless key-to-text synthesis.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/command_dock.rs"
@@ -208,22 +243,17 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 8 · `crates/ui-egui/src/dock_popup.rs`
 
-- **What you're building:** `paint_inline_ghost` (painting the muted completion suffix directly after the typed prefix inside `Command:`), `apply_dock_key_nav`, and `draw_completion_popup` (`egui::Area` anchored `LEFT_BOTTOM` above `Command:`).
-- **Key invariant:** `Tab` completes the highlighted item and moves the `TextEdit` caret to the end of the inserted string, keeping the popup open when the completed verb expects sub-options (`"Box "`).
-- **Watch out for:** `Order::Foreground` ensures the completion popup floats cleanly above the 3D viewport texture.
+`paint_inline_ghost` measures the pixel advance of `command_input` to draw the muted completion suffix directly after the caret, `apply_dock_key_nav` handles `Up`/`Down`/`Tab`/`Enter` selection, and `draw_completion_popup` anchors a `216 px` `Order::Foreground` `Area` above `dock_top`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/dock_popup.rs"
 ```
 
 > **Part III — On-Demand Hierarchical `Layers` Panel & Connectivity Graph (`Steps 9–12`)**
-> Keep the right-side `Layers` panel hidden at startup (`show_layers_panel = false`) until opened via `layer` / `Layers` / `Layers On` / `Layers All`.
 
 ### Step 9 · `crates/ui-egui/src/layer_widgets.rs`
 
-- **What you're building:** Vector-painted Session Viewer layer icons (`draw_expand_arrow`, `draw_vis_icon`, `draw_lock_icon`) and `draw_color_swatch_popup` (3×3 9-swatch grid + `Faces`/`Edges` toggle + `R`/`G`/`B` sliders + `"Original"` reset).
-- **Key invariant:** When a parent layer is hidden while a child layer's own `visible` lamp is `true`, `draw_vis_icon` paints a translucent bulb so the user sees the child's preserved lamp state.
-- **Watch out for:** Paint icons as resolution-independent `ui.painter()` vector primitives rather than platform-dependent emoji glyphs.
+Paint resolution-independent vector layer controls (`draw_expand_arrow`, `draw_vis_icon`, `draw_lock_icon`) plus `draw_color_swatch_popup` (`Faces`/`Edges` channel selector, `"Original"` reset, `3×3` `SWATCH_GRID`, and `0..=255` `R`/`G`/`B` sliders); when a child layer's own `visible` flag is `true` under a hidden ancestor, `draw_vis_icon` renders a translucent `alpha = 95` bulb to distinguish inherited hiding from explicit hiding.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_widgets.rs"
@@ -231,9 +261,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 10 · `crates/ui-egui/src/layer_actions.rs`
 
-- **What you're building:** Right-click layer context menu (`Set Current`, `New Layer`, `New Sublayer`, `Rename`, `Duplicate Layer`, `Delete Layer`, `Change Object Layer`, `Copy Object Layer`), inline layer rename box, expandable child `EntityRecord` object rows, and `LayerAction`.
-- **Key invariant:** Deferring mutations into `Vec<LayerAction>` until after the `ScrollArea` closure finishes avoids borrowing `self.doc` mutably during tree traversal.
-- **Watch out for:** Disable `Delete Layer` on the root `LayerId::DEFAULT` (`0`) layer and guard against hiding the active current layer.
+Queue tree mutations into a deferred `Vec<LayerAction>` (`Set Current`, `New Layer`, `New Sublayer`, inline `Rename Layer`, `Duplicate Layer`, `Delete Layer`, `Change Object Layer`, `Copy Object Layer`, and expandable child `EntityRecord` rows) so UI traversal borrows `self.doc` immutably; `layer_context_menu` disables `Delete Layer` on both the active current layer (`is_current`) and the root layer (`LayerId::DEFAULT`) and requires a two-step submenu confirmation when `obj_count > 0`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs"
@@ -241,9 +269,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 11 · `crates/ui-egui/src/layer_graph.rs`
 
-- **What you're building:** Collapsible `Graph · N edges` two-column (`From` / `To`) adjacency table at the foot of the `Layers` panel plus `apply_layer_action` (`SelectLayer`, `ChangeObjectLayer`, `CopyObjectLayer`, per-layer & per-object `Faces`/`Edges` colour updates).
-- **Key invariant:** Clicking a graph edge row dispatches `LayerAction::SelectPair(a, b)`, selecting both connected timber elements in `Document`.
-- **Watch out for:** Wrap multi-entity `CopyObjectLayer` inside `doc.run_atomic(...)` so duplicating an entire selection pushes a single undo snapshot.
+`draw_graph_section` renders the collapsible `Graph · N edges` two-column (`From` / `To`) adjacency table backed by `doc.session.graph.get_edges()`—selecting connected element pairs via `LayerAction::SelectPair(a, b)` on click—while `apply_layer_action` executes layer/object colour overrides and wraps `CopyObjectLayer` inside `doc.run_atomic` for single-step undo.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs"
@@ -251,22 +277,17 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 12 · `crates/ui-egui/src/layers_panel.rs`
 
-- **What you're building:** Minimal Session Viewer right-side hierarchical `Layers` panel (`#f5f5f5` strip with only `–`/`+` at top-left, checkmark `✓` / bulb / lock / swatch rows, full-width bright yellow selection highlight, and collapsible `Graph · N edges` table).
-- **Key invariant:** Hidden at startup (`show_layers_panel = false`) and opened on demand via `layer` / `Layers` / `Layers On` / `Layers All`; ignores hidden Boolean cutters (`!r.visible`) when computing yellow group selection so clicking `quarter_0` highlights the row cleanly!
-- **Watch out for:** Bumping `doc.display.layers_expand_all` (`Layers All`) unfolds every layer subtree in one step, while capping recursion at `depth <= 12` prevents runaway layout on deeply nested trees.
+`show_right_layers_panel` mounts the collapsible right-side `Layers` tree when `ui_state.show_layers_panel` is `true`, unfolding all subtrees when `doc.display.layers_expand_all` increments (`Layers All`), capping recursion at `depth <= 12`, guarding the current layer's checkmark against visibility clicks (`!is_current`), and computing full-width yellow row highlights across visible unlocked subtree objects (`r.visible && !is_entity_locked(r.id)`).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs"
 ```
 
-> **Part IV — Offscreen WebGPU Viewport, Selection Modes & Manipulation-Only `7-tier` `OSnap` (`Steps 13–23`)**
-> Build CPU/GPU ray picking, `F10` control cages, drag-only `7-tier` `OSnap`, Window/Crossing & Lasso selection, 13-handle Gumball number boxes, multi-touch gestures, and the dirty-cached Reverse-Z `ViewportTarget`.
+> **Part IV — Ray Picking, `F10` Grips, `OSnap`, Marquee/Lasso, Touch Gumball & `ViewportTarget` (`Steps 13–23`)**
 
 ### Step 13 · `crates/ui-egui/src/picking.rs`
 
-- **What you're building:** `pointer_ray`, `compute_selection_gizmo` (`active_gizmo_with_packet`), AABB-culled Möller–Trumbore `ScenePacket` triangle/curve/point picker (`ray_pick_packet` + `ray_hits_aabb`), and `(Rgba8Unorm, Depth32Float)` target allocation (`alloc_targets`).
-- **Key invariant:** `ray_hits_aabb` culls non-intersected `InstanceRow`s in `9` multiplies before testing triangles, keeping ray picks instant even on `654`-object timber assemblies.
-- **Watch out for:** Scale `tol_mm` proportionally to `camera.ortho_half_height_mm() / viewport_height_px` (`9 px` screen tolerance) so curve and point picks feel identical across zoom levels.
+Implement `pointer_ray`, camera-anchored `project_world_to_viewport`, Kay–Kajiya 3-slab `ray_hits_aabb`, `ray_pick_packet` (Möller–Trumbore `ray_triangle_t` + skew-ray `ray_segment_hit` with `section_ok` clipping), and `alloc_targets` creating the `(Rgba8Unorm, Depth32Float)` viewport textures with `RENDER_ATTACHMENT | TEXTURE_BINDING` usage.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/picking.rs"
@@ -274,9 +295,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 14 · `crates/ui-egui/src/controls.rs`
 
-- **What you're building:** `effective_pick_filter` (`Ctrl` edge, `Ctrl+Shift` face, `F10` control points), `apply_click_pick`, `apply_selection_set`, `pick_control_point`, and `paint_control_net` (`7×7 px` NURBS/polyline CV grips).
-- **Key invariant:** Projects control-polygon cages with camera-anchored `f64` rebasing so grips stay locked onto curves and surfaces at large world coordinates.
-- **Watch out for:** Filter out entities on hidden or locked layers via `is_selectable` before mutating `doc.selection`.
+`effective_pick_filter` maps `Ctrl` to `PickFilter::Edges` and `Ctrl+Shift` to `PickFilter::Faces`, `apply_click_pick` updates object or sub-object selection on selectable layers, and `pick_control_point` / `paint_control_net` project `F10` `ControlNet` cages and `7×7 px` CV grips (`10 pt` hit radius) using camera-anchored `f64` rebasing.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/controls.rs"
@@ -284,9 +303,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 15 · `crates/ui-egui/src/hover.rs`
 
-- **What you're building:** `HoverState`, `apply_harvested_hover`, drag-only `collect_packet_snaps` + AABB-culled `collect_ray_nearest`, view-adaptive `slide_plane`, and `paint_osnap_badge` (`End`, `Vtx`, `Mid`, `Cen`, `Perp`, `Near`, `Grid` HUD).
-- **Key invariant:** Zero passive hover `OSnap` queries—`collect_packet_snaps`, `collect_ray_nearest`, and `paint_osnap_badge` run strictly during active object or control-point manipulation, excluding the currently dragged selection (`exclude_sel = true`) so objects never snap to themselves!
-- **Watch out for:** When the camera views the active `CPlane` nearly edge-on (`|fwd · z| < 0.18`), `slide_plane` automatically switches to `world_xz()` or `world_yz()` so planar drags never shoot to infinity.
+Provide `HoverState::clear`, `apply_harvested_hover`, unselected-only `collect_packet_snaps` (`Center`, `Endpoint`, `Midpoint`, decimated `Vertex`), AABB-culled `collect_ray_nearest`, the horizon-safe `slide_plane` (`|fwd · z| < 0.18` switch to `WorldXZ`/`WorldYZ`), and `paint_osnap_badge`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/hover.rs"
@@ -294,9 +311,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 16 · `crates/ui-egui/src/object_drag.rs`
 
-- **What you're building:** `ObjectDragState` translating selected objects or `F10` control points directly across `slide_plane` with live `7-tier` `OSnap` target locking (`resolve_target` -> `snap_point`).
-- **Key invariant:** Commits **1** `UndoStack` entry on mouse release (`end`), leaves `UndoStack` untouched on zero-distance clicks (`<= 1e-6 mm`), and clears `active_snap` immediately when the drag finishes or cancels (`Esc`).
-- **Watch out for:** During live motion, update `doc.session.set_xform` + `doc.bump_instance_revision()` so `ScenePacket` refreshes in `O(records)` without re-tessellating BReps on every mouse frame.
+`ObjectDragState` drives live `slide_plane` translations for both selected objects (`MovingObjects`) and `F10` control vertices (`MovingControl`), resolving 7-tier `OSnap` targets via `resolve_target`, previewing object motion in `O(records)` via `doc.session.set_xform` + `bump_instance_revision()`, and committing a single `UndoStack` snapshot on release whenever excursion exceeds `1e-6 mm`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs"
@@ -304,9 +319,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 17 · `crates/ui-egui/src/box_select.rs`
 
-- **What you're building:** `BoxSelectState` implementing Rhino3D / Session Viewer left-to-right **Window** (solid blue border, all projected vertices strictly inside) and right-to-left **Crossing** (dashed border, Liang–Barsky segment/triangle clip) marquee selection.
-- **Key invariant:** Respects active `section_plane` clipping and skips hidden or locked layers.
-- **Watch out for:** Require a minimum drag excursion before engaging marquee selection so slight finger jitter during a primary click still routes cleanly to `queue_click`.
+`BoxSelectState` implements left-to-right `Window` (`all_in[r]`) and right-to-left `Crossing` (`hit[r]` via Liang–Barsky `segment_intersects_rect` plus `in_tri(ctr, a, b, c)` triangle-engulfment testing) marquee selection, ignoring tiny `< 2 pt` click jitter.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/box_select.rs"
@@ -314,9 +327,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 18 · `crates/ui-egui/src/lasso.rs`
 
-- **What you're building:** `LassoState` (`Select Lasso` freehand polygon selection with even-odd Jordan ray-casting containment) and `paint_sub_target_edge` sub-object edge highlight.
-- **Key invariant:** Thins incoming pointer samples (`>= 3 px` step, capped at `2,048` vertices) for bounded memory and instant polygon closure on mouse release.
-- **Watch out for:** Disarm `doc.selection.lasso_armed` automatically once the lasso stroke completes or cancels on `Escape`.
+`LassoState` samples freehand `select.lasso` drags at `MIN_SPACING_PT = 2.0` pt with in-place dyadic decimation at `MAX_LASSO_POINTS = 4_096` (`idx % 2 == 1`, doubling `spacing`), classifies projected entities with `point_in_polygon_even_odd`, disarms `lasso_armed` on completion, and provides `paint_sub_target_edge` for gold sub-edge highlights.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/lasso.rs"
@@ -324,9 +335,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 19 · `crates/ui-egui/src/number_box.rs`
 
-- **What you're building:** `GizmoDragSession` (13-handle translate, planar translate, rotate with `Shift` `15°` snap, 1D scale, and uniform scale) plus the floating typed `GizmoNumberBox` (`Move X (mm): [____] [OK] [×]`) opened when clicking or tapping a Gumball handle without dragging.
-- **Key invariant:** Records **one** undo snapshot for an entire multi-frame Gumball drag and rolls back cleanly via `cancel_last_undo()` if `Escape` is pressed or a second finger starts a pinch gesture mid-drag!
-- **Watch out for:** Always compose `delta * base_xf` against the pre-drag `initial_xforms` captured in `begin` so floating-point rounding never accumulates across drag frames, and include explicit touch-friendly `OK` / `×` buttons clamped within `vp_rect.right() - 276.0` so `390 px` mobile phone viewports commit or dismiss values without needing a physical `Enter`/`Esc` key.
+`GizmoDragSession` composes closed-form `GizmoDrag` deltas against pre-drag `initial_xforms`—pushing at most one undo entry per gesture and restoring cleanly via `cancel_last_undo()` on `Escape` or 2-finger pinch—while `show_number_box` renders the floating `GizmoNumberBox` (`[____] [OK] [×]`) beside the active handle.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/number_box.rs"
@@ -334,9 +343,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 20 · `crates/ui-egui/src/touch.rs`
 
-- **What you're building:** Multi-touch viewport gesture recognizer (`1`-finger 3D Gumball handle drag & tap, `1`-finger turntable orbit off-Gumball, `2`-finger midpoint pan + clamped `0.5..=2.0` pinch-zoom, single-tap pick, and double-tap `view.fit`).
-- **Key invariant:** `handle_ui_touches_gizmo` tests `gizmo_hit` (`hit_handle_touch` with `18 px` fingertip aperture) on the first finger `TouchPhase::Start`—capturing 1-finger drags as `GizmoDown` -> `GizmoMove` -> `GizmoEnd` (or `GizmoTap` to open `GizmoNumberBox`) without orbiting the camera, while automatically emitting `GizmoCancel` if a second finger lands for pinch-zoom!
-- **Watch out for:** Skip touches starting on foreground UI popups (`over_ui`), return chronological `Vec<TouchAction>` so same-frame `[Start, End]` mobile tap bursts never drop transitions, and short-circuit pointer handlers whenever `saw_touch || self.touch.has_fingers()` so synthesized mobile mouse events never double-fire.
+`TouchState` tracks chronological multi-touch streams: `step_gizmo` captures 1-finger 3D Gumball drags and taps (`GizmoDown`, `GizmoMove`, `GizmoTap`, `GizmoEnd`), emits `GizmoCancel` as soon as a second finger starts a pinch, orbits off-Gumball 1-finger drags, pans and zooms (`PINCH_MAX_RATIO = 2.0`) on 2-finger pinches, and recognizes single-tap picks and double-tap `view.fit`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs"
@@ -344,9 +351,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 21 · `crates/ui-egui/src/viewport_input.rs`
 
-- **What you're building:** Unified `ViewportTarget::handle_input` priority chain: `Esc` drag cancel -> multi-touch (`1`-finger Gumball drag/tap + `2`-finger pinch/pan + `1`-finger orbit/tap) -> desktop 13-handle Gumball drag/click -> `Select Lasso` -> direct `CPlane`/CV drag -> Window/Crossing box select -> cursor-pinned scroll zoom & orbit/pan -> async `Rg32Uint` click selection.
-- **Key invariant:** Zero passive hover pre-selection—moving an idle pointer only checks 13-handle Gumball cursor feedback (`PointingHand`) and immediately clears any stale `hovered` or `active_osnap` state, while mobile 1-finger touches hit-test Gumball handles via `hit_handle_touch` (`TOUCH_GRAB_PX = 18.0`) before falling back to camera orbit!
-- **Watch out for:** Guard both touch and mouse presses over `self.last_nb_rect` and `Order::Foreground` layers (`over_ui`) so tapping `OK`, `×`, or the text field inside an open `GizmoNumberBox` never triggers a background viewport pick.
+`ViewportTarget::handle_input` sequences input in deterministic priority order—`Escape` cancel, multi-touch (`18 px` `hit_handle_touch`), desktop Gumball (`8 px` `hit_handle`), armed `Lasso`, direct `CPlane`/`F10` drag, `Window`/`Crossing` marquee, scroll zoom, middle/right pan & orbit, and async `Rg32Uint` click pick—shielding foreground UI layers via `over_ui`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"
@@ -354,9 +359,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 22 · `crates/ui-egui/src/stage_ext.rs`
 
-- **What you're building:** `StageIntegration` extension trait, `frame_signature` dirty-frame hasher, `sync_packet` (`O(records)` fast path via `refresh_packet_instances`), `ViewportTarget::draw_passive_rect`, `harvest_pick`, and fallback 3D `Text` / `View Names` labels.
-- **Key invariant:** Keeps `crates/ui-egui` `100%` decoupled from peer `L6` crate `laika-viewer-stage` ([Tutorial 12](tutorial-thirteen-stage.md)) so `Stage 09` compiles standalone while [Tutorial 13](tutorial-twelve-web.md) can plug in `StageHost` + `CadTextPainter`!
-- **Watch out for:** `draw_passive_rect` renders `Scene3` into any sub-rectangle (`rect_3d`) with `egui` clip-rect scoping and zero CAD gizmo overhead.
+Define the `StageIntegration` trait (allowing [Tutorial 13](tutorial-twelve-web.md) to plug in `StageHost` and `CadTextPainter` without coupling `ui-egui` to `crates/stage`), the 64-bit `frame_signature` dirty-frame hasher, `sync_packet`'s `O(records)` `refresh_packet_instances` fast path, `ViewportTarget::draw_passive_rect`, `harvest_pick`, and `paint_fallback_cad_text`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs"
@@ -364,22 +367,17 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 23 · `crates/ui-egui/src/viewport.rs`
 
-- **What you're building:** `ViewportTarget` owning the offscreen `(Rgba8Unorm, Depth32Float)` render target, `SceneGpu`, `SectionPass` (clipping caps + Reverse-Z point-cloud Eye-Dome Lighting), half-res `SsaoPass`, and `AsyncPicker`.
-- **Key invariant:** Stationary viewports hit the `frame_signature` cache (`0` GPU passes when idle), while active drags update `SceneGpu` in place without re-tessellating solids.
-- **Watch out for:** Multiply `avail.x` and `avail.y` by `ui.ctx().pixels_per_point()` so HiDPI displays render crisp `1 px` silhouettes and CAD wires at full physical resolution.
+`ViewportTarget` owns the offscreen `(Rgba8Unorm, Depth32Float)` textures registered with `egui_wgpu::Renderer`, scaling `[pw, ph]` by `pixels_per_point()` for sharp HiDPI edges, skipping GPU work whenever `sig == self.last_render_sig && !picker.has_pending()`, and submitting the 6-pass `encode_and_submit` pipeline when dirty.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport.rs"
 ```
 
-> **Part V — Cross-Platform File I/O, PNG Capture, `LaikaWorkbench` & Headless Tests (`Steps 24–28`)**
-> Wire drag-and-drop file import, viewport PNG readback, the top-level `eframe::App` shell, crate root exports, and GPU-less selection/drag unit tests.
+> **Part V — Cross-Platform File & Potree I/O, Offscreen PNG Capture, `LaikaWorkbench` & Tests (`Steps 24–28`)**
 
 ### Step 24 · `crates/ui-egui/src/web_io.rs`
 
-- **What you're building:** Browser & desktop file I/O bridge (`poll_file_io`, drag-and-drop `DroppedFile` import, multi-file `<input type="file" multiple>` picker, Potree 2.0 `metadata.json` + `hierarchy.bin` + `octree.bin` batch pairing, and Blob download triggers for `.laika` and `.obj`).
-- **Key invariant:** Routes dropped or selected `.laika`, `.pb`, `.pb.gz`, `.json`, `.obj`, `.ply`, `.xyz`, Potree 2.0 octree batches, and `.yaml` buffers through `laika_viewer_io` validation gates (`128 MiB` cap) while recording a single undo snapshot per batch and auto-fitting empty scenes.
-- **Watch out for:** Prefer `df.path` on native desktop so dropped Potree folders and `.yaml` manifests resolve sibling files on disk, and revoke the previous `Blob` object URL (`Url::revoke_object_url`) on WebAssembly so repeated exports never leak browser memory.
+Bridge desktop drag-and-drop paths (`apply_native_drop`) and browser `<input type="file" multiple>` / `Blob` downloads (`wasm`), routing multi-file drops—such as a Potree 2.0 `metadata.json` + `hierarchy.bin` + `octree.bin` trio—through `import_byte_batch` (and prefetching Potree siblings on `open <url>/metadata.json` via `potree2_sibling_paths`) with a single undo snapshot and `Url::revoke_object_url` cleanup.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/web_io.rs"
@@ -387,9 +385,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 25 · `crates/ui-egui/src/web_capture.rs`
 
-- **What you're building:** Cross-platform `ViewportTarget` PNG screenshot encoder (`capture_viewport_png`) reading back the rendered `Rgba8Unorm` CAD target on both native desktop and WebAssembly (`view.screenshot`).
-- **Key invariant:** Pads `bytes_per_row` to WebGPU's `256`-byte `COPY_BYTES_PER_ROW_ALIGNMENT` requirement and uses non-blocking `map_async` on `wasm32` to trigger an instant PNG browser download.
-- **Watch out for:** Strip per-row `256`-byte alignment padding before passing tight `w * h * 4` RGBA pixels to `encode_rgba_png`.
+`capture_viewport_png` renders `view.screenshot` into dedicated offscreen targets rather than reading back `ViewportTarget::color_tex` (which stays lean with `RENDER_ATTACHMENT | TEXTURE_BINDING`): native desktop renders through `RenderDevice::open_headless()` and `render_scene_with_options`, while `wasm32` (`wasm_shot::screenshot_viewport`) renders into a fresh `RENDER_ATTACHMENT | COPY_SRC` texture, copies `256`-byte-aligned rows (`bpr = (w * 4).div_ceil(256) * 256`) into a `MAP_READ` buffer, strips row padding after `map_async`, and triggers a PNG download.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/web_capture.rs"
@@ -397,9 +393,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 26 · `crates/ui-egui/src/workbench.rs`
 
-- **What you're building:** `LaikaWorkbench` (`eframe::App::ui` + `raw_input_hook`) synchronizing `doc.display.layers_panel` with `ui_state.show_layers_panel`, dispatching `Stage` commands, and orchestrating `keys`, `command_dock`, `layers_panel`, and the full-window `CentralPanel`.
-- **Key invariant:** Zero top toolbar, zero left panel, and zero right inspector clutter—only the 3D canvas, thin `32 px` bottom `Command:` bar, and on-demand `Layers` panel!
-- **Watch out for:** Implement both `#[cfg(target_arch = "wasm32")] fn as_any_mut` (for `WebRunner::app_mut::<LaikaWorkbench>()`) and `#[cfg(target_arch = "wasm32")] fn raw_input_hook` syncing `screen_rect` and `native_pixels_per_point` with `canvas.width() / get_bounding_client_rect().width()` so mobile touch coordinates and `Rg32Uint` pick pixels align `1:1` even when `ResizeObserver` `devicePixelContentBoxSize` differs from `window.devicePixelRatio`.
+`LaikaWorkbench` orchestrates command execution (`execute_line`, including `Stage` deck switching), bidirectional `doc.display.layers_panel` synchronization, `keys` / `command_dock` / `layers_panel`, and the full-bleed `CentralPanel`; on `wasm32`, `raw_input_hook` computes `dpr = (canvas.width() / get_bounding_client_rect().width()).clamp(0.5, 8.0)` so `screen_rect` and `native_pixels_per_point` stay locked `1:1` with physical WebGPU backing pixels.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/workbench.rs"
@@ -407,9 +401,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 27 · `crates/ui-egui/src/lib.rs`
 
-- **What you're building:** Crate root wiring all `27` `ui-egui` modules and re-exporting `UiState`, `GizmoNumberBox`, `StageIntegration`, `install_fonts`, `apply_theme_tokens`, `ViewportTarget`, and `LaikaWorkbench`.
-- **Key invariant:** `LaikaWorkbench` implements `eframe::App`, making both the native desktop binary (`Steps 29–30`) and the zero-JS WebAssembly shell ([Tutorial 13](tutorial-twelve-web.md)) thin ~50-line launchers.
-- **Watch out for:** Gate `mod tests_select_drag` under `#[cfg(test)]` and re-export `entity_label_anchor_mm` + `project_mm_to_rect` so `CadTextPainter` shares identical 3D label anchoring.
+Wire all `27` production `ui-egui` modules (plus `#[cfg(test)] mod tests_select_drag`) and re-export `LaikaWorkbench`, `ViewportTarget`, `UiState`, `GizmoNumberBox`, `StageIntegration`, `install_fonts`, `apply_theme_tokens`, `entity_label_anchor_mm`, and `project_mm_to_rect`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/lib.rs"
@@ -417,22 +409,17 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 28 · `crates/ui-egui/src/tests_select_drag.rs`
 
-- **What you're building:** Headless unit tests locking left-to-right Window vs right-to-left Crossing Liang–Barsky selection, single-undo `CPlane` direct object dragging, and mobile phone 1-finger 3D Gumball touch drag, tap-to-`GizmoNumberBox`, and 2-finger pinch cancellation.
-- **Key invariant:** Exercises `select_entities_in_box`, `ObjectDragState`, and `TouchState::step_gizmo` (`hit_handle_touch` `18 px` fingertip tolerance) directly against `ScenePacket` without requiring a GPU adapter.
-- **Watch out for:** Verify `doc.undo().unwrap() && !doc.undo().unwrap()` after multi-step drags and verify `GizmoCancel` rolls back uncommitted transforms when a second finger lands for pinch-zoom.
+Verify `Window` vs Liang–Barsky `Crossing` marquee classification, single-undo `CPlane` object dragging, and `390×844` mobile 1-finger Gumball dragging (`14 CSS px` off-axis hitting `18 px` `hit_handle_touch` while missing `8 px` `hit_handle`), tap-to-`GizmoNumberBox`, and 2-finger `GizmoCancel` rollback without requiring a GPU adapter.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/tests_select_drag.rs"
 ```
 
-> **Part VI — Native Desktop `apps/laika-viewer` Binary (`Steps 29–30`)**
-> Now that all `28` `crates/ui-egui` files are in place, wire the native `wgpu` desktop executable last so its dependency on `laika-viewer-ui-egui` resolves bottom-up.
+> **Part VI — Standalone Desktop `apps/laika-viewer` Executable (`Steps 29–30`)**
 
 ### Step 29 · `apps/laika-viewer/Cargo.toml`
 
-- **What you're building:** Native desktop binary manifest enabling `eframe`'s `wayland` and `x11` display backends on non-`wasm32` targets.
-- **Key invariant:** Keeping `wayland`/`x11` confined to `apps/laika-viewer` prevents Linux windowing crates from breaking `wasm32` builds of `crates/ui-egui`.
-- **Watch out for:** Inherit `[lints] workspace = true` so the desktop entry point obeys the same zero-`unwrap` safety gates as library crates.
+Define the standalone `laika-viewer` binary package linking `model`, `doc`, `io`, `engine`, and `ui-egui`, pulling `eframe`'s native `wgpu`, `wayland`, and `x11` backend features under `cfg(not(target_arch = "wasm32"))`.
 
 ```toml
 --8<-- "laika_viewer/apps/laika-viewer/Cargo.toml"
@@ -440,9 +427,7 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ### Step 30 · `apps/laika-viewer/src/main.rs`
 
-- **What you're building:** Native standalone desktop entry point opening `.laika`, `.yaml`, `.pb`/`.pb.gz`, `.json`, `.obj`, `.xyz`, `.ply`, or Potree 2.0 `metadata.json` directories via `open_document_path` into `LaikaWorkbench` (in crisp flat unlit CAD color by default, with `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and `--capture` flags).
-- **Key invariant:** Includes a `#[cfg(target_arch = "wasm32")] fn main() {}` stub so `cargo check --workspace --target wasm32-unknown-unknown` succeeds across the entire workspace.
-- **Watch out for:** Return `std::process::ExitCode::FAILURE` with a clean `stderr` diagnostic on unreadable CLI paths instead of panicking.
+The `157`-line native desktop entry point (`desktop::run`) opens `.laika`, `.yaml`, `.pb`/`.pb.gz`, `.json`, `.obj`, `.xyz`, `.ply`, or Potree 2.0 directories into `LaikaWorkbench` at `1360 × 840`, applies `--lit`/`--lighting`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and 4-frame `--capture` screenshot automation (`DesktopShell`), and provides a `#[cfg(target_arch = "wasm32")] fn main() {}` stub so workspace-wide `wasm32` checks succeed.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs"
@@ -450,28 +435,31 @@ Idle cursor motion in `viewport_input.rs` clears `HoverState` and never runs `OS
 
 ## Run and observe
 
-Lint, run all `15` `laika-viewer-ui-egui` unit tests plus the `laika-viewer` desktop flag test, verify `wasm32` compilation, and **launch your live standalone 3D desktop CAD window**:
+Lint, run the `15` `laika-viewer-ui-egui` unit tests plus the `laika-viewer` CLI flag test, check `wasm32` compilation, and open the live standalone 3D desktop window:
 
 ```sh
 cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
 cargo xtest -p laika-viewer-ui-egui -p laika-viewer
 cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown
 
-# Open the standalone desktop 3D window in crisp flat unlit color (connected 654-object Wood C++ floor):
+# Open the connected 654-object timber floor assembly in a native wgpu window:
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
 
-# Or open any Potree 2.0 directory / metadata.json, .ply, .xyz, or .pb point cloud with splat + EDL:
+# Open a Potree 2.0 directory, .ply, or .xyz scan with world-spaced splats and EDL:
 # cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- path/to/potree_dir --point-size 5 --edl 0.35
 
-# Capture a live native desktop viewport PNG automatically after 4 rendered WGPU frames:
+# Render 4 live window frames and save a viewport PNG automatically:
 # cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml --capture target/desktop-floor.png
 ```
 
-Notice how the standalone desktop viewer opens with the exact same minimal full-window 3D canvas and `32 px` bottom `Command:` bar as the browser WebGPU build (`Layers` hidden at startup, flat unlit CAD colour by default!). Press `A` to toggle Arctic contact shadows, type `view.lighting` for headlight Lambert, `F` to fit, drag any `.laika` / `.yaml` / `.pb` / `.ply` / `.xyz` / Potree 2.0 directory directly onto the window, or type `layer` + `Enter` to open the right-side `Layers` panel, click `quarter_0`, and drag an entire connected bay with live `7-tier` `OSnap`! On mobile phones and touchscreens, single-tapping an object displays the 13-handle 3D Gumball, 1-finger dragging any handle transforms the selection smoothly without spinning the camera, single-tapping a handle opens `Move X/Y/Z (mm): [____] [OK] [×]`, and landing a second finger mid-gesture cleanly cancels the grab into 2-finger pinch-zoom.
+Press `A` to toggle Arctic GTAO and floor contact shadows, `F` to fit the scene, or type `layer` + `Enter` to open the right-side `Layers` tree, select `quarter_0`, and drag a connected timber bay across `CPlane` with live 7-tier `OSnap` badges (`End`, `Mid`, `Cen`, `Near`). Click any Gumball arrow or arc without dragging to type an exact millimetre or degree offset in `GizmoNumberBox`.
 
 ## Predict and try
 
-Run the keyboard & type-anywhere handoff test, the manipulation-only `OSnap` test, the mobile 1-finger Gumball touch test, and the multi-file Potree 2.0 drag-and-drop test (shared between Web and Desktop):
+Before running the four targeted UI tests below, predict:
+
+1. When `GizmoNumberBox` is open over the `+Z` handle and the user types `"250"`, why does `command_input` remain empty instead of triggering type-anywhere handoff?
+2. On a `390 × 844` mobile viewport in `Top` orthographic view, a fingertip lands `14 CSS px` below the `+X` Gumball shaft (`p_down = (255, 436)`). What do `g.hit_handle(...)` and `g.hit_handle_touch(...)` return, and what happens to the transform if a second finger lands at `(100, 422)` mid-drag?
 
 ```sh
 cargo xtest -p laika-viewer-ui-egui -- canvas_shortcuts_and_type_anywhere --nocapture
@@ -480,17 +468,18 @@ cargo xtest -p laika-viewer-ui-egui -- mobile_touch_gizmo_drags_handle --nocaptu
 cargo xtest -p laika-viewer-ui-egui -- dropped_potree2_trio_decodes_octree_and_fits_camera --nocapture
 ```
 
-Pressing `A` on the focused canvas toggles `DisplayStyle::Arctic` while keeping `command_input` empty, whereas typing `"L"` focuses `Command:` and populates `"L"` with `completion_visible == true` in the very same frame (unless `GizmoNumberBox` is open, in which case digits stay inside the handle prompt!)—and on mobile touchscreens, a fingertip landing `14 CSS px` from the `+X` shaft misses desktop `hit_handle` (`8 px`) yet engages `hit_handle_touch` (`18 px`), translating the solid with `0.0 rad` camera yaw drift and rolling back cleanly if a second finger initiates pinch-zoom!
+- **Focus isolation:** `handle_canvas_keys` checks `self.ui_state.gizmo_number_box.is_some()` at the top of the frame, calls `surrender_focus(cmd_id)`, and returns before reading `Event::Text("250")`, keeping numeric input strictly inside `GizmoNumberBox`.
+- **Touch aperture & pinch rollback:** `14 CSS px` exceeds desktop `GRAB_PX = 8.0` (`hit_handle == None`) but falls inside mobile `TOUCH_GRAB_PX = 18.0` (`hit_handle_touch == Some(Translate(X))`), translating the box with `0.0 rad` camera yaw change; when finger `#4` touches down mid-gesture, `step_gizmo` returns `TouchAction::GizmoCancel` and `GizmoDragSession::cancel` restores the pre-drag `Xform` (`x = 75.0 mm`).
 
 ## Question and answer
 
-**Why does `ViewportTarget` render into its own `Rgba8Unorm` + `Depth32Float` offscreen target instead of issuing 3D draw calls inside `egui`'s main window render pass?**
+**Why does `ViewportTarget` render into its own `(Rgba8Unorm, Depth32Float)` offscreen textures instead of issuing 3D draw calls directly inside `egui`'s window render pass?**
 
 ??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Compare `egui`'s 2D UI pass requirements (no depth buffer by default, swapchain-dependent `Bgra8Unorm` vs `Rgba8Unorm` format) against our 3D CAD pass (`Depth32Float` cleared to `0.0` with `CompareFunction::GreaterEqual`, plus post-process `SectionPass` EDL and half-res `SsaoPass` sampling `depth_view`).
+    **How to work it out:** Compare `egui`'s 2D swapchain pass (platform-dependent `Bgra8Unorm` vs `Rgba8Unorm` surface format, no persistent `Depth32Float` attachment) against our 6-pass CAD pipeline (`Depth32Float` cleared to `0.0` with `GreaterEqual`, plus `SectionPass` EDL, `SsaoPass` GTAO, and `ribbon.wgsl` sampling `depth_view` as a texture).
 
-    **The answer:** Owning a dedicated `(Rgba8Unorm, Depth32Float)` viewport texture decouples Reverse-Z depth clearing (`0.0`), depth-sampled post passes (EDL & Arctic GTAO), dirty-frame caching (`0` GPU passes when idle), and pipeline formats (`Rgba8Unorm`) from OS/browser swapchain quirks, guaranteeing bit-identical pipeline setup across headless CLI PNGs, Linux Vulkan, macOS Metal, Windows DX12, and Chrome WebGPU.
+    **The answer:** Owning dedicated `(Rgba8Unorm, Depth32Float)` textures decouples Reverse-Z depth clearing, depth-sampled post passes (EDL, GTAO, and screen-affine edge visibility), and `frame_signature` caching (`0` GPU passes when stationary) from OS and browser swapchain formats, keeping pipeline state identical across Linux Vulkan, macOS Metal, Windows DX12, headless CLI snapshots, and Chrome WebGPU.
 
 ## Validation
 
-Verified via `cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` (`0` warnings), `cargo xtest -p laika-viewer-ui-egui` (`15/15` passed), `cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown`, and desktop + mobile Chrome WebGPU (`390×844` touch) visual verification.
+Run `cargo clippy -p laika-viewer-ui-egui -p laika-viewer --all-targets -- -D warnings`, `cargo xtest -p laika-viewer-ui-egui -p laika-viewer`, and `cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unknown` to confirm all `30` files compile cleanly and pass every keyboard, selection, `OSnap`, Potree drop, and touch-Gumball test.
