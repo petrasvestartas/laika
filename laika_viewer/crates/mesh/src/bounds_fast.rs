@@ -16,8 +16,8 @@ pub fn fast_geometry_bounds(geo: &Geometry) -> Option<AABB> {
             grow_bounds_xyz(&mut b, [e[0], e[1], e[2]]);
         }
         Geometry::Polyline(pl) => {
-            for c in pl.coords.chunks_exact(3) {
-                grow_bounds_xyz(&mut b, [c[0], c[1], c[2]]);
+            for &c in pl.coords.as_chunks::<3>().0 {
+                grow_bounds_xyz(&mut b, c);
             }
         }
         Geometry::Mesh(m) => {
@@ -28,8 +28,8 @@ pub fn fast_geometry_bounds(geo: &Geometry) -> Option<AABB> {
         Geometry::PointCloud(pc) => {
             let raw = pc.coords();
             let n = raw.len() / 3;
-            for c in raw.chunks_exact(3).step_by((n / 65_536).max(1)) {
-                grow_bounds_xyz(&mut b, [c[0], c[1], c[2]]);
+            for &c in raw.as_chunks::<3>().0.iter().step_by((n / 65_536).max(1)) {
+                grow_bounds_xyz(&mut b, c);
             }
         }
         Geometry::NurbsCurve(nc) => {

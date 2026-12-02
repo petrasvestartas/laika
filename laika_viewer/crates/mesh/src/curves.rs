@@ -107,9 +107,9 @@ pub(crate) fn push_coord_segments(
     if n_pts < 2 {
         return Ok(());
     }
-    for c in coords[..n_pts * 3].chunks_exact(3).take(128) {
+    for &c in coords[..n_pts * 3].as_chunks::<3>().0.iter().take(128) {
         if out.snap_endpoints.len() < 256 {
-            out.snap_endpoints.push([c[0], c[1], c[2]]);
+            out.snap_endpoints.push(c);
         }
     }
     let (packed, seg_total) = (pack_rgba8(rgba), n_pts - 1);

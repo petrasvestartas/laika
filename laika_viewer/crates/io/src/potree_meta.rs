@@ -227,7 +227,7 @@ pub fn potree2_sibling_paths(entry: &str) -> Option<(String, String)> {
 pub fn build_default_lod(cloud: &mut PointCloud) {
     if !cloud.is_empty() && !cloud.has_lod() {
         let (mut mn, mut mx) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for c in cloud.coords().chunks_exact(3) {
+        for c in cloud.coords().as_chunks::<3>().0 {
             mn = [mn[0].min(c[0]), mn[1].min(c[1]), mn[2].min(c[2])];
             mx = [mx[0].max(c[0]), mx[1].max(c[1]), mx[2].max(c[2])];
         }

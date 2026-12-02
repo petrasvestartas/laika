@@ -185,7 +185,7 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
             colors.extend([conv(r), conv(g), conv(b), if has_a { conv(a) } else { 255 }]);
         }
     } else if ck == 3 {
-        for c in colors.chunks_exact_mut(4) {
+        for c in colors.as_chunks_mut::<4>().0 {
             for (k, v) in c.iter_mut().enumerate() {
                 *v = if k == 3 && !has_a {
                     255

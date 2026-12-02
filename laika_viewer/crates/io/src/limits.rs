@@ -52,8 +52,8 @@ fn validate_geometry(geo: &Geometry) -> Result<()> {
             chk([e[0], e[1], e[2]])?;
         }
         Geometry::Polyline(pl) => {
-            for c in pl.coords.chunks_exact(3) {
-                chk([c[0], c[1], c[2]])?;
+            for &c in pl.coords.as_chunks::<3>().0 {
+                chk(c)?;
             }
         }
         Geometry::Mesh(m) => {
@@ -63,11 +63,13 @@ fn validate_geometry(geo: &Geometry) -> Result<()> {
         }
         Geometry::PointCloud(pc) => {
             let raw = pc.coords();
-            for c in raw
-                .chunks_exact(3)
+            for &c in raw
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .step_by(((raw.len() / 3) / 65_536).max(1))
             {
-                chk([c[0], c[1], c[2]])?;
+                chk(c)?;
             }
         }
         Geometry::NurbsCurve(nc) => {
