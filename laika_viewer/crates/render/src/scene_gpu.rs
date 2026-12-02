@@ -3,8 +3,9 @@
 //! `4x MSAA` 3D Gumball overlay compositing.
 
 use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice, RenderOptions};
+use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
-use crate::packet::{GizmoOverlayGpu, tex_bgl_entry};
+use crate::pass_util::tex_bgl_entry;
 pub use crate::pipelines::DEPTH_FORMAT;
 use crate::pipelines::{
     bgl_entry, build_pipeline, empty_buf, make_bind_group, marker_vbo_layout, mesh_vbo_layout,

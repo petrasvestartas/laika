@@ -1,12 +1,12 @@
-//! Pure-Rust generator for all 13 real `wgpu` tutorial viewport screenshots (`t01..t13.png`)
-//! and all 13 Wood-style 3-panel technical diagrams (`explain-01..13.png`), using authentic
-//! `laika_rs` BRep, trimmed hole, plane-cut, rational NURBS, Potree/LOD `PointCloud`, and Stage geometry.
+//! Headless `wgpu` generator for the 13 tutorial viewport screenshots (`t01..t13.png`)
+//! and 13 vector technical sheets (`explain-01-model.png` .. `explain-13-stage.png`).
 
 use crate::scenes::{
-    build_mcp_timber_portal_scene, build_two_bay_colonnade_scene, load_diagram_font,
+    WOOD_GREEN, WOOD_GREY, WOOD_TIMBER, build_mcp_timber_portal_scene, build_plane_cut_scene,
+    build_potree_dome_scene, build_two_bay_colonnade_scene, load_diagram_font,
 };
 use crate::sheets::tutorial_sheets;
-use laika_rs::{BRep, Plane, Point, PointCloud, Primitives, Vector, Xform};
+use laika_rs::{Primitives, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_engine::{run_by_id, run_command_line};
 use laika_viewer_geometry::{Gizmo, GizmoAxis, GizmoHandle};
@@ -41,9 +41,11 @@ pub fn render_all_tutorials(out_dir: &Path) -> Result<Vec<String>, String> {
         } else {
             (1_280, 720)
         };
-        if stage == 13 {
-            let b = doc.selection_or_scene_bounds();
-            let _ = doc.camera.fit_bounds(&b, 640.0 / 720.0);
+        let bounds = doc.build_scene_packet().map_err(|e| e.to_string())?.1;
+        if bounds.is_valid() {
+            let _ = doc
+                .camera
+                .fit_bounds(&bounds, f64::from(w_px) / f64::from(h_px));
         }
         let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
         let opts = doc.display.to_render_options();
@@ -75,37 +77,59 @@ fn exec(doc: &mut Document, cmd: &str) -> Result<laika_viewer_engine::CommandOut
     run_command_line(doc, cmd).map_err(|e| e.to_string())
 }
 
+fn apply_wood_studio(doc: &mut Document, show_grid: bool) {
+    doc.theme.viewport_bg = Rgba8::rgb(248, 248, 248);
+    doc.camera.orthographic = true;
+    doc.display.show_grid = show_grid;
+    doc.display.shadows = true;
+    doc.display.ground_shadow = true;
+}
+
+fn recolor_layers_wood(doc: &mut Document) {
+    for (idx, layer) in doc.layers.iter_mut().enumerate() {
+        layer.color = match idx % 3 {
+            0 => WOOD_GREY,
+            1 => WOOD_TIMBER,
+            _ => WOOD_GREEN,
+        };
+    }
+}
+
 fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), String> {
     let mut doc = Document::new();
     let mut gizmo = None;
     match stage {
         1 => {
-            let timber = doc.create_layer("Timber", Rgba8::rgb(212, 178, 136), None);
-            let steel = doc.create_layer("Steel", Rgba8::rgb(138, 174, 196), None);
+            let timber = doc.create_layer("Timber", WOOD_TIMBER, None);
+            let grey = doc.create_layer("Solids", WOOD_GREY, None);
+            let accent = doc.create_layer("Accent", WOOD_GREEN, None);
             doc.active_layer = timber;
             exec(&mut doc, "solid.box -320,0,0 200 200 420")?;
-            doc.active_layer = steel;
+            doc.active_layer = accent;
             exec(&mut doc, "solid.block_with_hole 30,0,0 260 260 96 72")?;
+            doc.active_layer = grey;
             exec(&mut doc, "solid.sphere 360,0,120 120")?;
             doc.display.lighting = true;
             doc.selection.clear();
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
+            apply_wood_studio(&mut doc, false);
         }
         2 => {
             let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
-            doc.camera.orthographic = true;
+            recolor_layers_wood(&mut doc);
+            doc.selection.clear();
+            apply_wood_studio(&mut doc, true);
             gizmo = Some(GizmoDrawState {
                 gizmo: Gizmo::world_at([0.0, -320.0, 580.0]),
                 active_handle: Some(GizmoHandle::Translate(GizmoAxis::Z)),
             });
         }
         3 => {
-            let bronze = doc.create_layer("Machined", Rgba8::rgb(206, 174, 134), None);
-            let shell = doc.create_layer("Rings", Rgba8::rgb(132, 174, 198), None);
-            let crv_layer = doc.create_layer("Spiral", Rgba8::rgb(0, 124, 85), None);
-            doc.active_layer = bronze;
+            let timber = doc.create_layer("Machined", WOOD_TIMBER, None);
+            let grey = doc.create_layer("Rings", WOOD_GREY, None);
+            let crv_layer = doc.create_layer("Spiral", WOOD_GREEN, None);
+            doc.active_layer = timber;
             exec(&mut doc, "solid.block_with_hole -380,0,0 280 280 110 92")?;
-            doc.active_layer = shell;
+            doc.active_layer = grey;
             exec(&mut doc, "solid.torus 20,0,80 165 48")?;
             doc.active_layer = crv_layer;
             let mut spiral = Primitives::spiral(95.0, 95.0, 105.0, 2.5);
@@ -114,8 +138,8 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
                 .map_err(|e| e.to_string())?;
             doc.display.lighting = true;
             doc.selection.clear();
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
-            doc.camera.pitch_rad = 0.62;
+            apply_wood_studio(&mut doc, false);
+            doc.camera.pitch_rad = 0.58;
         }
         4 => {
             for sx in [-360.0, 360.0] {
@@ -128,74 +152,48 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
             exec(&mut doc, "surface.wave 0,0,545 860 72")?;
             doc.selection.clear();
             exec(&mut doc, "arctic")?;
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
-            doc.camera.pitch_rad = 0.40;
-            doc.camera.distance_m *= 1.06;
+            apply_wood_studio(&mut doc, true);
+            doc.camera.pitch_rad = 0.42;
         }
         5 => {
-            let warm = doc.create_layer("Assembly", Rgba8::rgb(212, 178, 138), None);
-            let cool = doc.create_layer("Core", Rgba8::rgb(126, 170, 198), None);
-            doc.active_layer = warm;
-            let main_id = exec(&mut doc, "solid.block_with_hole 0,0,0 440 440 180 135")?.created[0];
-            doc.active_layer = cool;
+            let accent = doc.create_layer("Picked", WOOD_GREEN, None);
+            let grey = doc.create_layer("Context", WOOD_GREY, None);
+            doc.active_layer = accent;
+            exec(&mut doc, "solid.block_with_hole 0,0,0 440 440 180 135")?;
+            doc.active_layer = grey;
             exec(&mut doc, "solid.cone 0,0,180 120 260")?;
             exec(&mut doc, "solid.torus 0,0,90 290 36")?;
-            doc.selection.select_single(main_id, None);
-            exec(&mut doc, "arctic")?;
-            let bounds = doc.build_scene_packet().map_err(|e| e.to_string())?.1;
-            let _ = doc.camera.fit_bounds(&bounds, 16.0 / 9.0);
+            doc.selection.clear();
+            doc.display.lighting = true;
+            apply_wood_studio(&mut doc, false);
         }
         6 => {
             let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
+            recolor_layers_wood(&mut doc);
+            doc.selection.clear();
             doc.display.section_plane = Some([0.0, 0.0, -1.0, 595.0]);
+            apply_wood_studio(&mut doc, false);
         }
         7 => {
-            let (mut coords, mut colors) = (Vec::new(), Vec::new());
-            for ix in -64..=64 {
-                for iy in -64..=64 {
-                    let (x, y) = (f64::from(ix) * 7.5, f64::from(iy) * 7.5);
-                    let r2 = x * x + y * y;
-                    if !(68.0 * 68.0..=480.0 * 480.0).contains(&r2) {
-                        continue;
-                    }
-                    let rad = r2.sqrt();
-                    let rib = (y.atan2(x) * 6.0).cos() * 22.0;
-                    let z = 110.0 + 220.0 * (1.0 - r2 / (480.0 * 480.0)).max(0.0).sqrt() + rib;
-                    coords.extend_from_slice(&[x + 240.0, y, z]);
-                    let t = ((z - 100.0) / 250.0).clamp(0.0, 1.0);
-                    colors.extend_from_slice(&[
-                        (182.0 + 48.0 * t) as i32,
-                        (148.0 + 42.0 * (1.0 - (rad / 480.0))) as i32,
-                        (112.0 + 76.0 * (1.0 - t)) as i32,
-                        255,
-                    ]);
-                }
-            }
-            let mut cloud = PointCloud::from_coords(coords, colors, Vec::new());
-            cloud.point_size = 3.6;
-            cloud.build_lod(24.0, 2_048);
-            let solid_layer = doc.create_layer("Monument", Rgba8::rgb(212, 180, 140), None);
-            doc.active_layer = solid_layer;
-            doc.add_point_cloud(cloud, "PotreeRibbedDome")
-                .map_err(|e| e.to_string())?;
-            exec(&mut doc, "solid.block_with_hole -460,0,0 320 320 96 95")?;
-            doc.selection.clear();
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
+            build_potree_dome_scene(&mut doc)?;
+            apply_wood_studio(&mut doc, false);
         }
         8 => {
-            let solids = doc.create_layer("Solids", Rgba8::rgb(212, 180, 140), None);
-            let nurbs = doc.create_layer("NURBS", Rgba8::rgb(132, 174, 198), None);
-            doc.active_layer = solids;
+            let timber = doc.create_layer("Solids", WOOD_TIMBER, None);
+            let grey = doc.create_layer("NURBS", WOOD_GREY, None);
+            let accent = doc.create_layer("Active", WOOD_GREEN, None);
+            doc.active_layer = timber;
             exec(&mut doc, "solid.box -640,0,0 180 180 280")?;
             exec(&mut doc, "solid.block_with_hole -320,0,0 220 220 120 62")?;
-            let picked = exec(&mut doc, "solid.cylinder 0,0,0 95 260")?.created[0];
-            doc.active_layer = nurbs;
+            doc.active_layer = accent;
+            exec(&mut doc, "solid.cylinder 0,0,0 95 260")?;
+            doc.active_layer = grey;
             exec(&mut doc, "surface.revolve 320,0,0 110 260")?;
             exec(&mut doc, "solid.torus 640,0,110 125 38")?;
             exec(&mut doc, "curve.arc -640,0,340 0,0,520 640,0,340")?;
             doc.selection.clear();
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
-            doc.selection.select_single(picked, None);
+            doc.display.lighting = true;
+            apply_wood_studio(&mut doc, false);
             gizmo = Some(GizmoDrawState {
                 gizmo: Gizmo::world_at([0.0, 0.0, 260.0]),
                 active_handle: None,
@@ -203,52 +201,30 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
         }
         9 => {
             let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
+            recolor_layers_wood(&mut doc);
+            doc.selection.clear();
+            apply_wood_studio(&mut doc, false);
             gizmo = Some(GizmoDrawState {
                 gizmo: Gizmo::world_at([0.0, -320.0, 580.0]),
                 active_handle: None,
             });
         }
-        10 => build_mcp_timber_portal_scene(&mut doc)?,
-        11 => {
-            let solids = doc.create_layer("CutSolids", Rgba8::rgb(212, 178, 136), None);
-            let shells = doc.create_layer("Shells", Rgba8::rgb(132, 174, 198), None);
-            doc.active_layer = solids;
-
-            let mut box_b = BRep::create_box(220.0, 220.0, 400.0);
-            box_b.transform(&Xform::translation(-360.0, 0.0, 200.0));
-            let p1 = Plane::from_point_normal(
-                Point::new(-360.0, 0.0, 270.0),
-                Vector::new(0.32, -0.28, -0.90),
-                Some(true),
-            );
-            doc.add_brep(box_b.cut_by_plane(&p1), "BevelColumn")
-                .map_err(|e| e.to_string())?;
-
-            let pyr_b = BRep::create_pyramid(280.0, 360.0);
-            let p2 = Plane::from_point_normal(
-                Point::new(0.0, 0.0, 210.0),
-                Vector::new(-0.18, 0.22, -0.96),
-                Some(true),
-            );
-            doc.add_brep(pyr_b.cut_by_plane(&p2), "TruncatedFrustum")
-                .map_err(|e| e.to_string())?;
-
-            doc.active_layer = shells;
-            let arc = Primitives::arc(
-                &Point::new(280.0, -170.0, 0.0),
-                &Point::new(430.0, 0.0, 0.0),
-                &Point::new(280.0, 170.0, 0.0),
-            );
-            let wall = Primitives::create_extrusion(&arc, &Vector::new(0.0, 0.0, 320.0));
-            doc.add_nurbs_surface(wall, "CurvedWall")
-                .map_err(|e| e.to_string())?;
-            doc.selection.clear();
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
+        10 => {
+            build_mcp_timber_portal_scene(&mut doc)?;
+            apply_wood_studio(&mut doc, false);
         }
-        12 => build_two_bay_colonnade_scene(&mut doc)?,
+        11 => {
+            build_plane_cut_scene(&mut doc)?;
+            apply_wood_studio(&mut doc, false);
+        }
+        12 => {
+            build_two_bay_colonnade_scene(&mut doc)?;
+            doc.display.lighting = true;
+            apply_wood_studio(&mut doc, false);
+        }
         _ => {
-            let net = doc.create_layer("FunicularNet", Rgba8::rgb(0, 123, 196), None);
-            let forces = doc.create_layer("ThrustVectors", Rgba8::rgb(255, 45, 122), None);
+            let net = doc.create_layer("FunicularNet", Rgba8::rgb(26, 26, 26), None);
+            let forces = doc.create_layer("ThrustVectors", WOOD_GREEN, None);
             doc.active_layer = net;
             for sy in [-240.0, 240.0] {
                 exec(
@@ -269,9 +245,7 @@ fn build_stage_scene(stage: u8) -> Result<(Document, Option<GizmoDrawState>), St
                 doc.active_layer = net;
             }
             doc.selection.clear();
-            doc.display.show_grid = false;
-            doc.camera.orthographic = true;
-            let _ = run_by_id(&mut doc, "view.fit", &json!({}));
+            apply_wood_studio(&mut doc, false);
         }
     }
     Ok((doc, gizmo))

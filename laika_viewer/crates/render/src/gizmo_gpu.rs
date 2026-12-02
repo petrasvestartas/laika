@@ -39,7 +39,7 @@ impl GizmoOverlayGpu {
         let tex_bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gizmo-tex-bgl"),
             entries: &[
-                crate::packet::tex_bgl_entry(0, flt),
+                crate::pass_util::tex_bgl_entry(0, flt),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -245,7 +245,7 @@ impl crate::scene_gpu::SceneGpu {
                 resource: wgpu::BindingResource::TextureView(depth_view),
             }],
         });
-        let mut pass = crate::packet::begin_color_pass(enc, "ribbon-overlay", color_view, false);
+        let mut pass = crate::pass_util::begin_color_pass(enc, "ribbon-overlay", color_view, false);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_bind_group(1, &dbg, &[]);
         pass.set_pipeline(&self.ribbon_pipe);

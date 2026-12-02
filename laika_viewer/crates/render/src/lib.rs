@@ -11,6 +11,7 @@ pub mod device;
 pub mod diagram;
 pub mod gizmo_gpu;
 pub mod packet;
+pub(crate) mod pass_util;
 pub mod pick;
 pub mod pick_async;
 pub mod pipelines;

@@ -1,7 +1,7 @@
 //! Offscreen `RGBA8` CAD viewport snapshot renderer (`render_scene_with_options`,
 //! `render_scene_rgba8`), `256`-byte row-aligned GPU staging readback, and `PNG` encoder.
 
-pub(crate) use crate::packet::create_tex_2d;
+pub(crate) use crate::pass_util::create_tex_2d;
 use crate::pipelines::DEPTH_FORMAT;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::{

@@ -65,20 +65,17 @@ pub fn verify_all_thirteen_stages() -> Result<(), String> {
         materialize_stage(&root, &laika_rs, &stage_dir, num, n_dirs, n_deps)?;
 
         println!("=== Verifying Stage {num:02} ({slug}) ===");
-        run_cargo(
-            &stage_dir,
-            &shared_target,
-            &[
-                "clippy",
-                "--workspace",
-                "--all-targets",
-                "--target",
-                host,
-                "--",
-                "-D",
-                "warnings",
-            ],
-        )?;
+        let clippy = &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--target",
+            host,
+            "--",
+            "-D",
+            "warnings",
+        ];
+        run_cargo(&stage_dir, &shared_target, clippy)?;
         run_cargo(
             &stage_dir,
             &shared_target,
@@ -135,6 +132,7 @@ fn materialize_stage(
                 "device.rs",
                 "gizmo_gpu.rs",
                 "packet.rs",
+                "pass_util.rs",
                 "pipelines.rs",
                 "shaders.rs",
                 "ssao.rs",
@@ -157,7 +155,7 @@ fn materialize_stage(
                     r_dir.join("shaders").join(f),
                 )?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod device;\npub mod gizmo_gpu;\npub mod packet;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod device;\npub mod gizmo_gpu;\npub mod packet;\npub(crate) mod pass_util;\npub mod pipelines;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;

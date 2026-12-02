@@ -13,6 +13,7 @@ pub mod manifest;
 pub mod mesh_cloud;
 pub mod ply;
 pub mod potree;
+pub mod potree_meta;
 
 pub use archive::{
     LaikaArchive, SceneManifest, StageSlideSummary, load_laika_archive, parse_scene_manifest,

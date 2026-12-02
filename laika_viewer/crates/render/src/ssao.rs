@@ -2,7 +2,7 @@
 //! shadows + depth-aware bilateral upsample + full-resolution crisp Arctic silhouettes.
 
 use crate::device::RenderDevice;
-use crate::packet::{begin_color_pass, build_entry_pipeline, create_tex_2d, tex_bgl_entry};
+use crate::pass_util::{begin_color_pass, build_entry_pipeline, create_tex_2d, tex_bgl_entry};
 use crate::pipelines::bgl_entry;
 use crate::shaders::SSAO_WGSL;
 use bytemuck::{Pod, Zeroable};

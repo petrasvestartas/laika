@@ -2,7 +2,7 @@
 //! (`vs_count`/`fs_count` + `vs_fs`/`fs_cap`) and PointCloud Eye-Dome Lighting (`fs_edl`).
 
 use crate::device::{DisplayStyle, MAX_CLIP_PLANES, RenderDevice, RenderOptions};
-use crate::packet::{begin_color_pass, build_entry_pipeline, create_tex_2d, tex_bgl_entry};
+use crate::pass_util::{begin_color_pass, build_entry_pipeline, create_tex_2d, tex_bgl_entry};
 use crate::pipelines::{DEPTH_FORMAT, begin_cad_pass, bgl_entry, mesh_vbo_layout};
 use crate::scene_gpu::SceneGpu;
 use crate::shaders::CLIP_WGSL;
