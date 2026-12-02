@@ -174,7 +174,7 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
                 cards: [
                     card("WASM", "eframe::WebRunner Entry", "#[wasm_bindgen(start)] pub fn run_web()", ["Flat-color default on #canvas", "Parses ?cmd=, ?lit=, ?edl=, ?stage=", "Exports execute_command_json()"], DiagramVisual::WebAndDesktopParity),
                     card("HTML", "Zero-JS Trunk Shell", "<link data-trunk rel=\"rust\" .../>", ["Zero handwritten .js/.ts in viewer", "Zero-hook standalone Trunk.toml", "Corner link opens /laika/docs/"], DiagramVisual::LayeredStack),
-                    card("CI", "Verified Pages Pipeline", "viewer-check.yml -> viewer-pages.yml", ["wasm32 + xtest + clippy -D warnings", "wasm-opt -O3 + SPA 404.html route", "Verified in Chrome Vulkan WebGPU"], DiagramVisual::DottedCommandBus),
+                    card("CI", "Verified Pages Pipeline", "viewer-check.yml -> viewer-pages.yml", ["wasm32 + xtest + clippy -D warnings", "wasm-opt -Oz + SPA 404.html route", "Verified in Chrome Vulkan WebGPU"], DiagramVisual::DottedCommandBus),
                 ],
             },
         ),

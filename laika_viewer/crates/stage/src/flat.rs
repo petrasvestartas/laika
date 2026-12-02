@@ -1,5 +1,5 @@
 //! 2D orthographic construction drawings (`drawing:`) with paper-filled open nodes and
-//! elongated `24 × 7.2` solid triangle arrowheads.
+//! elongated `24 × 14.4` solid triangle arrowheads.
 
 use crate::deck::{Content, FlatKind};
 use crate::run_types::{Draw, Stage};

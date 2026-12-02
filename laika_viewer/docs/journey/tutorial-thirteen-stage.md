@@ -10,7 +10,7 @@ Build the `L6` `laika-viewer-stage` crate (`61` files) uniting an embedded **Ope
 
 `laika-viewer-stage` authors interactive structural-mechanics and computer-graphics lectures on a virtual `1600 × 900` slide canvas (`Frame` letterboxes landscape monitors and stacks 3D-above-2D on portrait viewports when `w < 0.85 * h` or `h >= 1.1 * w`), organized around five mathematical pillars:
 
-1. **OpenType `MATH` box layout and Knuth `8×8` `mu` spacing (`font_types.rs`, `font.rs`, `tex_symbols.rs`, `tex_box.rs`, `tex_stretch.rs`, `tex_frac_delim.rs`):** `Fonts::embedded()` parses four bundled New Computer Modern `8.1.1` faces (`MATH`, `TEXT`, `BOLD`, `MONO`) via `ttf-parser` with zero runtime I/O, normalizing all `41` `MATHConstants` parameters (`Constants`) plus `MathVariants.min_connector_overlap` (`Fonts::overlap`) by `units_per_em()` into resolution-independent `em` units. `Ctx` typesets Knuth `1/18 em` (`mu`) spaced atom lists, axis-centred fractions, cramped radicals, joint superscript/subscript clearances, and multi-piece extensible delimiters into `Expr` primitive lists.
+1. **OpenType `MATH` box layout and Knuth `8×8` `mu` spacing (`font_types.rs`, `font.rs`, `tex_symbols.rs`, `tex_box.rs`, `tex_stretch.rs`, `tex_frac_delim.rs`):** `Fonts::embedded()` parses four New Computer Modern `8.1.1` faces (`MATH`, `TEXT`, `BOLD`, `MONO` — embedded via `include_bytes!` on native targets and installed via `Fonts::install_web_fonts` on `wasm32`) using `ttf-parser`, normalizing `39` design-unit `MATHConstants` fields (plus `MathVariants.min_connector_overlap` in `Fonts::overlap`) by `units_per_em()` and `2` percentage scale fields (`script`, `script_script`) by `100.0` into resolution-independent `em` ratios. `Ctx` typesets Knuth `1/18 em` (`mu`) spaced atom lists, axis-centred fractions, cramped radicals, joint superscript/subscript clearances, and multi-piece extensible delimiters into `Expr` primitive lists.
 2. **Quantized unhinted `swash` atlas, subpixel Euclidean halos, and 4-layer arrowhead pullback (`paint_atlas.rs`, `paint_prims.rs`, `paint_logos.rs`, `paint_slide.rs`, `flat.rs`, `spatial.rs`):** `Atlas` rasterizes unhinted `swash` alpha masks at quantized pixel sizes into a premultiplied-alpha `2048 × 2048` linear-filtered texture alongside subpixel Euclidean contour halos `cov = clamp(R + 0.5 - d, 0, 1)`. On the 3D pane, WebGPU line shafts pull back ahead of node rims and arrowheads while `paint_slide.rs` composites label halos *underneath* `24.0 × 14.4 px` (`0.60`-aspect) arrowheads and `r = 5.4 px` open-ring nodes, stamping crisp glyph ink last.
 3. **3-pass `LCS` formula morphing and rounded sign matrices (`morph.rs`, `matrix.rs`, `run_overlays.rs`):** Across `morph`, `becomes`, `derive`, and `fly` transitions, `match_prims` pairs explicit `map:` rules first, shared `{{part}}` spans second, and dynamic-programming `lcs` over `64`-bit `Shape::ident()` keys third—gliding matched symbols along quintic `smootherstep` trajectories. `Stage::matrix` compiles `28`-vertex rounded matrix cells (`#ff5c9a` positive pink, `#4c9bff` negative blue, neutral zero, `#ffc400` yellow highlights) with BT.601 luminance-contrasted ink (`0.299 R + 0.587 G + 0.114 B`) and `> 14 × 14` sparsity `pattern` views.
 4. **Schek (1974) Force Density and Block (2007) Thrust Network Analysis (`net.rs`, `net_matrices.rs`, `eval.rs`, `deck_macros.rs`):** Prescribing cable force-to-length ratios `q_k = f_k / l_k` linearizes 3D pin-jointed equilibrium into `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F`, solved by Gaussian elimination (`eliminate`) and exposed as `15` eager named matrices (`net.matrix(name)`). Complementing `compas_fd`, the `project` and `walk` teaching macros construct Block's `compas_tna` parallel reciprocal diagrams `Γ ↔ Γ*` (`e*_k ∥ e_k`, horizontal thrust `F_H = l*_H / r`, vertical balance `∑ F_V = P_i`).
@@ -114,7 +114,7 @@ pub use laika_viewer_stage as stage;
 --8<-- "laika_viewer/crates/stage/src/tex_frac_delim.rs:7:76"
 ```
 
-In `font.rs`, `Fonts::embedded()` reads `NewCMMath-Book.otf`'s OpenType `MATH` table once, normalizing `41` `MATHConstants` fields (`Constants`) plus `MathVariants.min_connector_overlap` (`Fonts::overlap`) by `upem = face.units_per_em()`. Inside `Ctx`, box layout works in `em` coordinates (`+y` downward from the baseline):
+In `font.rs`, `from_faces` reads `NewCMMath-Book.otf`'s OpenType `MATH` table once, normalizing `39` design-unit `MATHConstants` fields (plus `MathVariants.min_connector_overlap` in `Fonts::overlap`) by `upem = face.units_per_em()` and `2` percentage scales (`script`, `script_script`) by `100.0`. Inside `Ctx`, box layout works in `em` coordinates (`+y` downward from the baseline):
 
 - **Fractions (`Ctx::frac`):** With style scale `fsc`, fraction rule thickness is `t = c.rule * fsc` and its vertical centre is locked onto the math axis `axis = c.axis * fsc` via `rect(pad, axis + t / 2.0, w, t)`. The numerator baseline rises to `u = max(num_up * fsc, axis + t / 2 + g_n + nb.d)` and the denominator baseline drops to `v = max(den_down * fsc, db.h + g_d - (axis - t / 2))`, guaranteeing at least `g_n` and `g_d` of clear ink gap above and below the bar.
 - **Cramped radicals and stretchy assemblies (`Ctx::sqrt`, `Ctx::stretch_v`):** Radicands are typeset in cramped style `st.cramp()` (`sup_up_cramped`) so exponents stay tucked beneath the horizontal vinculum `rect(rw - 0.02 * s, top, bw + 0.06 * s, t)`. `stretch_v` steps through discrete optical `variants` in `MathVariants` first and falls back to `assemble`, repeating `extender` glyphs overlapped by at least `min_connector_overlap` so bilinear texture sampling never reveals seams inside tall brackets or surds.
@@ -146,12 +146,12 @@ Cross-fading whole equation bitmaps blurs symbols in place and hides algebraic s
 
 While `Fx::Morph` is active (`copy: false` for in-place `Morph` / `becomes`, and `copy: true` for `Derive` / `then` / `Fly` where the source object stays visible), `run_frame.rs` suppresses destination `set` alpha to `0.0` and `append_morph_overlays` interpolates `(x, y, size, color)` via `lerp_prim` (`tween::mix` linear RGBA) along Perlin's C2 quintic `smooth(p) = 6p⁵ - 15p⁴ + 10p³`.
 
-### Schek (1974) Force Density and Block (2007) Thrust Network Analysis (`crates/stage/src/net.rs:118:162`)
+### Schek (1974) Force Density and Block (2007) Thrust Network Analysis (`crates/stage/src/net.rs:118:161`)
 
 ![Schek 1974 3D Force Density cable net equilibrium and Block 2007 TNA parallel reciprocal diagrams](../screenshots/tutorials/explain-13-fd-tna.png)
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/net.rs:118:162"
+--8<-- "laika_viewer/crates/stage/src/net.rs:118:161"
 ```
 
 Both form-finding paradigms taught across `examples/stage/` turn nonlinear 3D spatial statics into exact linear systems:
@@ -163,7 +163,7 @@ Both form-finding paradigms taught across `examples/stage/` turn nonlinear 3D sp
   `∑_j d_ji (z_i - z_j) = P_i · r`
   Halving `r` doubles the horizontal thrust for a shallower vault, while increasing `r` reduces thrust for a taller funicular profile.
 
-### `16`-direction × `2`-ring compass label placement and `split = 0.46` `Scene3` `Lens` (`crates/stage/src/labels.rs:63:135`, `crates/stage/src/spatial.rs:62:111`)
+### `16`-direction × `2`-ring compass label placement and `split = 0.46` `Scene3` `Lens` (`crates/stage/src/labels.rs:63:135`, `crates/stage/src/spatial.rs:42:111`)
 
 ![16-direction × 2-ring compass label collision geometry and split=0.46 Lens affine lockstep](../screenshots/tutorials/explain-13-labels-lens.png)
 
@@ -172,7 +172,7 @@ Both form-finding paradigms taught across `examples/stage/` turn nonlinear 3D sp
 ```
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/spatial.rs:62:111"
+--8<-- "laika_viewer/crates/stage/src/spatial.rs:42:111"
 ```
 
 When 3D nodes and cables orbit or morph, `Stage::place_labels` evaluates `32` candidate rectangles around each projected anchor `a = view.project(anchor3)`: `16` compass angles `θ_k = π/4 - 2π k / 16` across an inner `9 px` ring (`k < 16`) and an outer `22 px` ring (`k >= 16`), pushing line-attached midpoint labels clear of segment normal `(nx, ny)` whenever `|u · n| >= 0.45`. Each candidate box `b = [x0, y0, x1, y1]` accumulates collision penalties against placed labels (`300 + 4 * ix * iy`), projected 3D cables via Liang–Barsky chord length `clip_len` (`120 + 6 * l` within a `4 px` buffer), non-host node discs (`500`), and `split * W - 12` / top-bottom slide bounds (`800`), while granting the previous frame's winning slot `o.label_dir` a `-15.0` hysteresis bonus so labels stay rock-steady during interactive camera rotation.
@@ -193,7 +193,7 @@ Link `laika_rs`, `laika-viewer-{model,geometry,doc}`, `egui`, `ttf-parser` (`ope
 
 ### Step 2 · `crates/stage/src/lib.rs`
 
-Declare all `60` Stage submodules (gating `tests` and `deck_tests` under `#[cfg(test)]`) and re-export `Fonts`, `Atlas`, `Frame`, `Picture`, `paint_expr_at`, `Presentation`, `Stage`, `Scene3`, and `matrix_name_key`.
+Declare all `59` Stage submodules (`57` runtime modules plus `tests` and `deck_tests` gated under `#[cfg(test)]`, `60` `.rs` files including `lib.rs`) and re-export `Fonts`, `Atlas`, `Frame`, `Picture`, `paint_expr_at`, `Presentation`, `Stage`, `Scene3`, and `matrix_name_key`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/lib.rs"
@@ -201,7 +201,7 @@ Declare all `60` Stage submodules (gating `tests` and `deck_tests` under `#[cfg(
 
 ### Step 3 · `crates/stage/src/font_types.rs`
 
-Define `FontId` constants (`MATH = 0`, `TEXT = 1`, `BOLD = 2`, `MONO = 3`), asset `FILES`, `Constants` holding all `41` `em`-normalized OpenType `MATHConstants` fields, glyph ink-box `Metrics` (`advance`, `left`, `right`, `height`, `depth`, `italic`), and extensible `Part` / `Construction` descriptors.
+Define `FontId` constants (`MATH = 0`, `TEXT = 1`, `BOLD = 2`, `MONO = 3`), asset `FILES`, `Constants` holding all `41` OpenType `MATHConstants` fields (`39` `em`-normalized design-unit constants plus `2` script scale ratios), glyph ink-box `Metrics` (`advance`, `left`, `right`, `height`, `depth`, `italic`), and extensible `Part` / `Construction` descriptors.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/font_types.rs"
@@ -209,7 +209,7 @@ Define `FontId` constants (`MATH = 0`, `TEXT = 1`, `BOLD = 2`, `MONO = 3`), asse
 
 ### Step 4 · `crates/stage/src/font.rs`
 
-On native targets (`#[cfg(not(target_arch = "wasm32"))]`), `Fonts::embedded()` embeds the four `NewCM` `8.1.1` `.otf` subsets (`1.11 MB` total) via `include_bytes!`; on `wasm32`, `Fonts::install_web_fonts` validates and caches lazy-fetched `.otf` byte buffers in `WEB_FONTS` on demand so cold CAD startup downloads zero math font bytes. Once loaded, `from_faces` parses `NewCMMath-Book.otf`'s `41` `MATHConstants` values, `MathVariants.min_connector_overlap` (`overlap`), `MathGlyphInfo` italic corrections and `TopAccentAttachment`s, and horizontal/vertical glyph `Construction` recipes with `RefCell`-cached glyph `Metrics`.
+On native targets (`#[cfg(not(target_arch = "wasm32"))]`), `Fonts::embedded()` embeds the four `NewCM` `8.1.1` `.otf` faces (`1.14 MB` / `1.08 MiB` total) via `include_bytes!`; on `wasm32`, `Fonts::install_web_fonts` validates and caches lazy-fetched `.otf` byte buffers in `WEB_FONTS` on demand so cold CAD startup downloads zero math font bytes. Once loaded, `from_faces` parses `NewCMMath-Book.otf`'s `41` `MATHConstants` values, `MathVariants.min_connector_overlap` (`overlap`), `MathGlyphInfo` italic corrections and `TopAccentAttachment`s, and horizontal/vertical glyph `Construction` recipes with `RefCell`-cached glyph `Metrics`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/font.rs"
@@ -487,7 +487,7 @@ Define `Spatial` / `SpatialKind`, `laika_rs` kernel-backed 3D interpolation (`Po
 
 ### Step 38 · `crates/stage/src/layout.rs`
 
-`Stage::relayout` caches compiled `Expr` blocks (`<= 4,000` entries), arranges horizontal `row:` items, aligns consecutive `Align::Equals` equations along a shared `=` x-axis, auto-scales wide blocks to fit `(split * W + 0.6 * MARGIN)..=(W - MARGIN)`, and scrolls tall derivation stacks smoothly over `RELAYOUT_MS = 650.0` ms.
+`Stage::typeset` caches compiled `Expr` blocks (`<= 4,000` entries), `Stage::compile` arranges horizontal `row:` items, and `Stage::relayout` aligns consecutive `Align::Equals` equations along a shared `=` x-axis, auto-scales wide blocks to fit `(split * W + 0.6 * MARGIN)..=(W - MARGIN)`, and scrolls tall derivation stacks smoothly over `RELAYOUT_MS = 650.0` ms.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/layout.rs"
@@ -559,7 +559,7 @@ Materialize pixel-space primitives in `prims_of` (fading scrolled blocks near `T
 
 ### Step 47 · `crates/stage/src/run_step.rs`
 
-`Stage::begin`, `finish`, `duration`, and `tick` schedule sequential and `with: true` parallel actions in milliseconds, assigning verb-specific default durations (`0.3 s` `Dim`/`Undim`, `0.35 s` `Remove`/`Color`/`Clear`, `0.4..0.8 s` `Add`, `0.6 s` `Indicate`, `0.7 s` `Box`, `0.8 s` `Morph`/`Derive`/`Set`/`Fly`, `1.0 s` `Move`/`Camera`/`Wait`/`Play`) whenever `a.dur` is `None`.
+`Stage::begin`, `finish`, `duration`, and `tick` schedule sequential and `with: true` parallel actions in milliseconds, assigning verb-specific default durations (`0.3 s` `Dim`/`Undim`, `0.35 s` `Remove`/`Color`/`Clear`, `0.4 s` `Show`/`Hide`, `0.4..0.8 s` `Add`, `0.6 s` `Indicate`, `0.7 s` `Box`, `0.8 s` `Morph`/`Derive`/`Set`/`Fly`, `1.0 s` `Move`/`Camera`/`Wait`/`Play`) whenever `a.dur` is `None`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/run_step.rs"
@@ -675,7 +675,7 @@ Lock OpenType `MATH` fraction-axis centring (`|centre - axis| < 1e-3`), `{{part}
 
 ### Step 61 · `crates/stage/src/deck_tests.rs`
 
-Step through every chapter and every step of all `14` `index.yaml` decks in `examples/stage/` (`equilibrium`, `force-density*`, `foppl-spatial-joint`, `thrust-network_analysis_*`, and `tutorials-{foundations,interaction,systems}`), enforcing zero `stage.errors`, `16 ms` (`60 fps`) tween settlement, lossless `Light`/`Dark` theme swaps, `balance{\mathbf{C}_N}` matrix-caption co-highlighting, zero settled `overlaps()`, and `<= 0.5 px` TNA label-to-cable `clip_len` clearance.
+Load and check zero `stage.errors` across all `14` `index.yaml` decks in `examples/stage/` (`equilibrium`, `force-density*`, `foppl-spatial-joint`, `thrust-network_analysis_*`, and `tutorials-{foundations,interaction,systems}`), while stepping through every chapter and step of the `11` mechanics decks at `16 ms` (`60 fps`) intervals to enforce lossless `Light`/`Dark` theme swaps, `balance{\mathbf{C}_N}` matrix-caption co-highlighting, slide-bounds containment, zero settled `overlaps()`, and `<= 0.5 px` TNA label-to-cable `clip_len` clearance.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/deck_tests.rs"
@@ -720,4 +720,4 @@ cargo xtest -p laika-viewer-stage -- a_grid_has_the_cables_of_its_rows_and_colum
 
 ## Validation
 
-Run `cargo clippy -p laika-viewer-stage --all-targets -- -D warnings`, `cargo xtest -p laika-viewer-stage`, and `cargo check -p laika-viewer-stage --target wasm32-unknown-unknown` to confirm zero warnings and all `13` unit and `14`-deck `60 fps` playthrough, overlap, and TNA cable-clearance tests passing.
+Run `cargo clippy -p laika-viewer-stage --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika-viewer-stage`, and `cargo check -p laika-viewer-stage --target wasm32-unknown-unknown` to confirm zero warnings and all `13` unit, `14`-deck error-free load, and `11`-mechanics-deck `60 fps` playthrough, overlap, and TNA cable-clearance tests passing.

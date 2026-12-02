@@ -53,7 +53,7 @@ mod cli {
                 let out = args
                     .get(1)
                     .map(String::as_str)
-                    .unwrap_or("docs/screenshots/tutorials");
+                    .unwrap_or("target/tutorials");
                 let written = crate::gallery::render_all_tutorials(Path::new(out))?;
                 println!("Rendered {} tutorial figures into {out}", written.len());
                 Ok(())

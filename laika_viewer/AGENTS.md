@@ -10,7 +10,7 @@ Laika Viewer is the open-source 3D CAD, presentation-stage, CLI, and MCP viewer 
   - L0 `model` (`crates/model`) — units (SI metres / mm, Z up), IDs, errors, `ThemeTokens`
   - L1 `geometry` (`crates/geometry`), `mesh` (`crates/mesh`), `render` (`crates/render`)
   - L3 `doc` (`crates/doc`) — document, layers, selection, display modes, undo/redo
-  - L4 `io` (`crates/io`) — bounded `.laika`, `laika_proto` `.pb`/`.json`, `.obj`, `.xyz`, YAML scenes/decks
+  - L4 `io` (`crates/io`) — bounded `.laika`, `laika_proto` `.pb`/`.pb.gz`/`.json`, Potree 2.0 octrees, `.ply`, `.obj`, `.xyz`, YAML scenes/decks
   - L5 `engine` (`crates/engine`) — dotted lowercase commands (`<area>.<thing>[.<variant>]`)
   - L6 `ui-egui` (`crates/ui-egui`), `stage` (`crates/stage`), `mcp` (`crates/mcp`)
   - apps: `laika-viewer` (`apps/laika-viewer`), `laika-viewer-cli` (`apps/laika-viewer-cli`), `laika_viewer` web target (`.`)

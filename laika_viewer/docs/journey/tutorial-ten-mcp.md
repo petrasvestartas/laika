@@ -4,7 +4,7 @@
 
 Build the `L6` `laika-viewer-mcp` crate (`Cargo.toml`, `lib.rs`, and `server.rs`) implementing the Model Context Protocol (`2024-11-05`) over synchronous newline-delimited JSON-RPC 2.0 in pure Rust, dynamically synthesizing tool definitions from all `114` `laika-viewer-engine` commands and serving live `laika://document/summary` and `laika://ui/state` resources without Python, Node.js, or async-runtime dependencies.
 
-![Agent-authored timber portal frame — perforated steel BRep anchor plates, mortised timber Element posts & tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
+![Agent-authored timber portal frame — perforated steel BRep anchor plates, timber Element posts, mortised tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
 
 ## How it works
 
@@ -55,7 +55,7 @@ pub use laika_viewer_mcp as mcp;
 Tracing an agent-authored parametric timber portal workflow (matching the hero assembly above) illustrates why `McpServer::dispatch` separates protocol errors from domain `isError: true` tool results:
 
 1. **Handshake and silent notification (`initialize` → `notifications/initialized`):** Calling `"initialize"` returns `"protocolVersion": "2024-11-05"` along with `tools` and `resources` capabilities; when the client follows up with `"method": "notifications/initialized"`, `handle_line` short-circuits to `None`.
-2. **Parametric modeling and `isError: true` self-correction (`tools/call`):** Suppose an agent places four perforated steel anchor plates at `(±420, ±280, 0) mm` (`190 × 190 × 36 mm` blocks) via `solid.block_with_hole`, erects `96 × 96 × 480 mm` timber posts and `1,040 mm` tie beams, and lofts three `YZ` `curve.arc` ribs (`x ∈ {-500, 0, +500} mm`, apex `z = 920 mm`) into a quadratic `NURBS` barrel canopy. If the agent initially requests `"hole_radius": 110` on a `190 × 190 mm` plate—violating the bore domain invariant `0 < r < min(dx, dy) / 2 = 95 mm`—`run_by_id` returns `Err("hole_radius must fit inside min(dx, dy) / 2")` without mutating `self.doc` or `UndoStack`. Because `tools/call` wraps that error into `result: { "isError": true, "content": [{ "type": "text", "text": "..." }] }` rather than severing the JSON-RPC session, the model reads the exact geometric bound and retries with `"hole_radius": 36` on its next turn.
+2. **Parametric modeling and `isError: true` self-correction (`tools/call`):** Suppose an agent places four perforated steel anchor plates at `(±420, ±280, 0) mm` (`190 × 190 × 36 mm` blocks) via `solid.block_with_hole`, erects `96 × 96 × 480 mm` timber posts and `1,040 mm` tie beams, and lofts three `YZ` `curve.arc` ribs (`x ∈ {-500, 0, +500} mm`, apex `z = 920 mm`) into a quadratic `NURBS` barrel canopy. If the agent initially requests `"hole_radius": 110` on a `190 × 190 mm` plate—violating the bore domain invariant `2 * r < 0.96 * min(dx, dy)` (`r < 91.2 mm`)—`run_by_id` returns `Err("InvalidInput: hole_radius must fit inside min(dx, dy) / 2")` without mutating `self.doc` or its `undo_stack`. Because `tools/call` wraps that error into `result: { "isError": true, "content": [{ "type": "text", "text": "..." }] }` rather than severing the JSON-RPC session, the model reads the exact geometric bound and retries with `"hole_radius": 36` on its next turn.
 3. **Closed-loop state verification (`resources/read`):** Reading `"uri": "laika://document/summary"` returns the exact `revision`, `object_count`, `EntityRecord` list, `Layer` hierarchy, active `selection`, and SI `OrbitCamera` pose (`target_m`, `distance_m`), while an unrecognized URI such as `"laika://missing"` returns JSON-RPC protocol error `-32602`.
 
 ## Build
@@ -109,7 +109,7 @@ printf '%s\n%s\n%s\n' \
 ```
 
 - **Reply `1` (`solid.box`):** Returns `"isError": false` with `"command_id": "solid.box"`, `"message": "Created Box #1 (100x200x300 mm)"`, and `"volume_m3": 0.006` (`0.1 × 0.2 × 0.3 m³`).
-- **Reply `2` (`view.edl` out of bounds):** Returns a valid JSON-RPC `result` with `"isError": true` and `"`strength` must be in [0.0, 4.0]"` while leaving `self.doc` intact—so changing `"strength"` to `0.6` succeeds cleanly on the next call.
+- **Reply `2` (`view.edl` out of bounds):** Returns a valid JSON-RPC `result` with `"isError": true` and ``"OutOfBounds: `strength` must be in [0.0, 4.0]"`` while leaving `self.doc` intact—so changing `"strength"` to `0.6` succeeds cleanly on the next call.
 - **Reply `3` (`resources/read`):** Returns `"object_count": 1` containing `Box` `#1` and selection `[1]`.
 
 ## Question and answer
@@ -123,4 +123,4 @@ printf '%s\n%s\n%s\n' \
 
 ## Validation
 
-Run `cargo clippy -p laika-viewer-mcp --all-targets -- -D warnings`, `cargo xtest -p laika-viewer-mcp`, and `cargo check -p laika-viewer-mcp --target wasm32-unknown-unknown` to verify zero warnings and `1/1` passing JSON-RPC protocol tests.
+Run `cargo clippy -p laika-viewer-mcp --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika-viewer-mcp`, and `cargo check -p laika-viewer-mcp --target wasm32-unknown-unknown` to verify zero warnings across the unit test and doc-test.

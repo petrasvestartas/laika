@@ -76,12 +76,12 @@ Three closed-form invariants govern `pan_pixels`, `zoom_at_ndc`, and `fit_bounds
   Computing `k_actual` *after* clamping `d'` to `[10⁻³ m, 10⁵ m]` guarantees that if the user scrolls against the `1 mm` or `100 km` distance stops, `k_actual` becomes `1.0` and `target_m` stops translating.
 - **Bounding-sphere framing (`fit_bounds`):** Given a valid millimetre `AABB` of half-diagonal radius `R = max(0.5 · diagonal / 1,000, 0.05)` m, the narrower frustum half-angle across vertical `α_v = fov_y / 2` and horizontal `α_h = atan(tan(α_v) · max(aspect, 0.1))` is `α = max(min(α_v, α_h), 0.05)`. Tangent geometry places a sphere of radius `R` inside a cone of half-angle `α` at center distance `R / sin(α)` (not `R / tan(α)`, which would clip the sphere's front cap); multiplying by `0.88` (`d = 0.88 · R / sin(α)`) tightens loose box-corner slack to leave an even ≈ 15% breathing margin around rectangular solids.
 
-### Anchored Infinite Reverse-Z and scale-matched orthographic projection (`crates/geometry/src/projection.rs:8:55`)
+### Anchored Infinite Reverse-Z and scale-matched orthographic projection (`crates/geometry/src/projection.rs:8:73`)
 
 ![Infinite Reverse-Z perspective vs scale-matched orthographic frustum and cursor-pinned zoom](../screenshots/tutorials/explain-02-reverse-z.png)
 
 ```rust
---8<-- "laika_viewer/crates/geometry/src/projection.rs:8:55"
+--8<-- "laika_viewer/crates/geometry/src/projection.rs:8:73"
 ```
 
 `view_proj_anchored` constructs a column-major `[f32; 16]` `Proj · View_anchored` matrix for geometry already rebased around `anchor_mm`. Subtracting `anchor_mm` from `self.eye_mm()` in `f64` (`eye_rel`) before computing `-dot3(right, eye_rel)`, `-dot3(up, eye_rel)`, and `-dot3(back, eye_rel)` with `back = -fwd` maps any rebased point `p_rel = p_world - anchor_mm` into right-handed eye coordinates where points in front of the camera satisfy `z_cam = back · (p_rel - eye_rel) < 0`.
@@ -95,7 +95,7 @@ Both projection branches emit WebGPU `[0, 1]` **Reverse-Z** depth (`1.0` near, `
   `z_ndc = (z_e + 8d) / (16d) ∈ [0.0, 1.0]`
   (`z_ndc = 1.0` at the near bound `+8d`, `0.4375` at the target `-d`, and `0.0` at the far bound `-8d`), sharing the exact same `GreaterEqual` depth pipeline as Perspective. Meanwhile, `screen_ray_mm` unprojects `(ndc_x, ndc_y)` into `(eye_mm + ndc_x · hw · right + ndc_y · hh · up, fwd)` in Orthographic mode and `(eye_mm, normalize3(fwd + ndc_x · aspect · tan(fov_y / 2) · right + ndc_y · tan(fov_y / 2) · up))` in Perspective mode.
 
-### 3-point Gram-Schmidt `CPlane`, CAD coordinates, and 7-tier `OSnap` (`crates/geometry/src/cplane.rs:65:131`, `crates/geometry/src/snap.rs:76:98`)
+### 3-point Gram-Schmidt `CPlane`, CAD coordinates, and 7-tier `OSnap` (`crates/geometry/src/cplane.rs:65:131`, `crates/geometry/src/snap.rs:60:122`)
 
 ![3-point Gram-Schmidt CPlane coordinates and 12 px 7-tier OSnap priority](../screenshots/tutorials/explain-02-cplane-osnap.png)
 
@@ -108,17 +108,21 @@ A construction plane (`CPlane`) defines a local right-handed frame `(origin_mm, 
 On top of `CPlane`, `coords.rs` parses compact CAD tokens into `CoordInput` and resolves them via `resolve_coord`: bare `x,y[,z]` (`Local`) evaluates `cplane.local_to_world([x, y, z])` (with omitted `z = 0.0`), `w`-prefixed `wx,y[,z]` (`World`) bypasses the `CPlane` directly into world millimetres, `@`-prefixed `@dx,dy[,dz]` (`Relative`) projects `last_world_mm` (or `cplane.origin_mm`) into CPlane-local space via `world_to_local` before adding `duvw` along the active `CPlane` axes, and `[@]r<deg[,z]` (`Polar`) offsets `(r · cos θ, r · sin θ, z)` in the `CPlane` relative to `last_world_mm` when present (or `[0, 0, 0]` otherwise).
 
 ```rust
---8<-- "laika_viewer/crates/geometry/src/snap.rs:76:98"
+--8<-- "laika_viewer/crates/geometry/src/snap.rs:60:122"
 ```
 
 When snapping to scene geometry, `snap_point` anchors `mvp = camera.view_proj_anchored(aspect, anchor)` at `anchor = camera.target_mm()`, projects each 3D `SnapCandidate` into CSS pixels via `project_anchored_pixels` (discarding behind-eye points with `cw ≤ 10⁻⁶`), and compares `(cand.kind, dist_px) < (k, d)` for candidates within `aperture_px` (`12.0 px` default). Because `SnapKind` orders its 7 tiers from sharpest topological locus to coarsest fallback (`Endpoint = 0`, `Vertex = 1`, `Midpoint = 2`, `Center = 3`, `Perpendicular = 4`, `Nearest = 5`, `Grid = 6`—paired with badge labels `"End"`, `"Vtx"`, `"Mid"`, `"Cen"`, `"Perp"`, `"Near"`, `"Grid"`), a curve `Endpoint` `11 px` away deterministically wins over a `Midpoint` `1 px` away, while equal-tier candidates break ties by Euclidean pixel distance. When no candidate falls inside `12 px`, `snap_point` intersects the cursor ray with `cplane` and rounds local `(u, v)` to `grid_step_mm` (`SnapKind::Grid`) when `grid_snap` is enabled, or returns the exact plane hit (`SnapKind::Nearest`).
 
-### 13-handle constant-screen-size Gumball and skew-ray drag math (`crates/geometry/src/gizmo.rs:193:270`)
+### 13-handle constant-screen-size Gumball and skew-ray drag math (`crates/geometry/src/gizmo.rs:193:248`, `crates/geometry/src/gizmo.rs:264:270`)
 
 ![13-handle constant-screen-size 3D Gumball anatomy and skew-ray closest-point bridge](../screenshots/tutorials/explain-02-gumball-skew.png)
 
 ```rust
---8<-- "laika_viewer/crates/geometry/src/gizmo.rs:193:270"
+--8<-- "laika_viewer/crates/geometry/src/gizmo.rs:193:248"
+```
+
+```rust
+--8<-- "laika_viewer/crates/geometry/src/gizmo.rs:264:270"
 ```
 
 `Gizmo` maps all `13` manipulation handles bijectively onto shader/mesh IDs `0..=12` (`GizmoHandle::shader_id` / `from_shader_id`):

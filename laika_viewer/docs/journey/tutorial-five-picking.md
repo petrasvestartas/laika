@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete `L1` `laika-viewer-render` across all fifteen modules (`pick.wgsl`, `pick.rs`, `pick_async.rs`, `snapshot.rs`, `canvas.rs`, `visuals.rs`, `diagram.rs`, and `lib.rs`) by building a hardware-scissored `19×19 px` `Rg32Uint` GPU ID picker over solids, topological edges, curves, CAD points, and Potree `PointCloud` splats, a non-blocking cross-platform `AsyncPicker` state machine for native desktop and browser WebGPU, a 6-pass headless `RGBA8` PNG snapshot renderer, and a pure-Rust anti-aliased vector technical sheet and presentation compositor—producing your first live headless GPU viewport PNG (`target/tutorial-05-pick.png`).
+Complete `L1` `laika-viewer-render` across all fifteen submodules by adding its final eight files (`pick.wgsl`, `pick.rs`, `pick_async.rs`, `snapshot.rs`, `canvas.rs`, `visuals.rs`, `diagram.rs`, and `lib.rs`)—building a hardware-scissored `19×19 px` `Rg32Uint` GPU ID picker over solids, topological edges, curves, CAD points, and Potree `PointCloud` splats, a non-blocking cross-platform `AsyncPicker` state machine for native desktop and browser WebGPU, a 6-pass headless `RGBA8` PNG snapshot renderer, and a pure-Rust anti-aliased vector technical sheet and presentation compositor—producing your first live headless GPU viewport PNG (`target/tutorial-05-pick.png`).
 
 ![Arctic GTAO viewport highlighting a GPU-picked perforated BRep block in selection yellow alongside an axial cone core, encircling torus ring, and finite CPlane grid](../screenshots/tutorials/t05.png)
 
@@ -37,18 +37,14 @@ Root `Cargo.toml` and `src/lib.rs` already include `laika-viewer-render` and its
 
 ## Core code walkthrough
 
-### Culling masks, `CLIP_SLACK` parity, Reverse-Z `z_biased` strokes & dual `PickOut.rr` point disks (`crates/render/src/shaders/pick.wgsl:58:138`, `150:230`)
+### Culling masks, `CLIP_SLACK` parity, Reverse-Z `z_biased` strokes & dual `PickOut.rr` point disks (`crates/render/src/shaders/pick.wgsl:39:230`)
 
 ![Reverse-Z stroke depth forward bias, back-edge occlusion, and instance culling masks in pick.wgsl](../screenshots/tutorials/explain-05-pick-depth-bias.png)
 
 `pick.wgsl` shares `@group(0)` (`FrameUniform`, `instances`, `translations`) with the visual studio shaders and writes `@location(0) vec2<u32>(in.slot, in.sub_id)` into an unblended `Rg32Uint` attachment backed by `Depth32Float` (`CompareFunction::GreaterEqual`). Because WebGPU forbids perspective interpolation on integer stage variables, every `u32` and `i32` field on `PickOut` (`slot`, `sub_id`, `flags`, `center`) carries `@interpolate(flat)`:
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:58:138"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:150:230"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:39:230"
 ```
 
 Trace the four precision invariants uniting `vs_mesh`, `vs_stroke`, `vs_point`, and `fs_pick`:
@@ -76,12 +72,12 @@ Examine the three stages of the pick pipeline in `pick.rs`:
 2. **Filter-aware occlusion in `encode_pick_pass`:** Notice lines `107:122`: `pipes.mesh` **always** draws (`if idx_cnt > 0`), even when `filter == PickFilter::Edges`! Solid triangles must populate `Depth32Float` inside the `19×19` scissor box so creases and edges on the far side of an opaque BRep fail `GreaterEqual` against foreground faces instead of being picked through solid matter. Next, `pipes.stroke` runs when `filter != PickFilter::Faces`, and `pipes.point` runs when `filter == PickFilter::Any`. Finally, `copy_texture_to_buffer` copies from `origin = (win.x0, win.y0, 0)` with `PICK_ROW_BYTES = 256` (`19 × 8 B = 152 B` of active `Rg32Uint` texels per row padded to WebGPU's `256 B` copy alignment, totaling at most `19 × 256 = 4,864 B`).
 3. **Circular `R = 9 px` disk & `(distance_px_sq, !is_edge)` tie-break (`decode_pick_window`):** For each texel `(rx, ry)` in `0..win.w × 0..win.h`, `decode_pick_window` reads little-endian `(slot, raw_sub)` at byte offset `ry * 256 + rx * 8`. Empty background texels (`slot == 0`, `EntityId::from_pick_slot(0) == None`) and primitives excluded by `PickFilter` (`is_edge = (raw_sub & EDGE_SUB_TAG) != 0`) are skipped. Checking `distance_px_sq ≤ PICK_RADIUS * PICK_RADIUS` (`81`) carves a true isotropic circle inside the `19×19` square (rejecting diagonal corners `(±9, ±9)` where `d² = 162 > 81`). Candidate hits compare lexicographically via `(distance_px_sq, !is_edge) < (b.distance_px_sq, !b.is_edge)`: closer pixels always win first, and at equal squared distance an edge (`!is_edge == false`) beats an adjacent face (`!is_edge == true`) before `raw_sub & !EDGE_SUB_TAG` strips the tag bit.
 
-### Non-blocking `generation`-guarded `AsyncPicker` across native & `wasm32` (`crates/render/src/pick_async.rs:136:231`)
+### Non-blocking `generation`-guarded `AsyncPicker` across native & `wasm32` (`crates/render/src/pick_async.rs:87:231`)
 
 On browser WebGPU (`wasm32-unknown-unknown`), GPU buffer mapping is strictly asynchronous: `BufferSlice::map_async` resolves only when control returns to the browser event loop. `AsyncPicker` bridges this gap cleanly across frames on both desktop and WebAssembly using a single persistent `4,864 B` staging buffer and an atomic `ready` flag (`0` = pending, `1` = mapped, `2` = error):
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pick_async.rs:136:231"
+--8<-- "laika_viewer/crates/render/src/pick_async.rs:87:231"
 ```
 
 Follow a pick request across its multi-frame lifecycle:
@@ -90,14 +86,14 @@ Follow a pick request across its multi-frame lifecycle:
 - **Submit-then-map ordering (`encode_if_pending` → `queue.submit` → `begin_map_after_submit`):** WebGPU forbids using a `wgpu::Buffer` as a `COPY_DST` inside `queue.submit` while `map_async` is active on it. Therefore `encode_if_pending` records the scissored `19×19` render and copy commands onto the main frame's `CommandEncoder` and sets `self.copied = true`; immediately *after* `rd.queue.submit(...)`, `begin_map_after_submit` calls `readback.slice(..).map_async(MapMode::Read, ...)`, storing `1` or `2` into `self.ready` (`Ordering::Release`), invoking `wake()` (such as `egui::Context::request_repaint()`), and kicking `rd.device.poll(PollType::Poll)`.
 - **Generation-guarded harvest (`poll_harvest`):** On the woken frame, `poll_harvest` polls `PollType::Poll` non-blockingly, checks `self.ready.load(Ordering::Acquire)`, decodes the mapped bytes via `decode_pick_window`, and immediately calls `self.readback.unmap()` so the `4,864 B` buffer is ready for the next query. If `inf.generation != self.generation` (meaning a newer click or `cancel()` arrived while an old `Hover` was in flight), the stale hover is discarded (`return None`), whereas `Click` results always deliver.
 
-### 6-pass offscreen snapshots, `256 B` scanline unpack & analytical `tri_sdf` drafting (`crates/render/src/snapshot.rs:93:175`, `213:267`, `crates/render/src/canvas.rs:54:99`, `135:152`)
+### 6-pass offscreen snapshots, `256 B` scanline unpack & analytical `tri_sdf` drafting (`crates/render/src/snapshot.rs:65:175`, `213:267`, `crates/render/src/canvas.rs:54:99`, `135:152`)
 
 ![Signed-distance triangle arrowhead rasterization (tri_sdf) and 256-byte padded RGBA8 scanline unpack](../screenshots/tutorials/explain-05-arrow-sdf.png)
 
 `snapshot.rs` drives the complete 6-stage render graph headlessly into offscreen `Rgba8Unorm` and `Depth32Float` attachments, handles WebGPU's `256`-byte row-alignment contract during readback, and verifies both `Arctic` floor contact shadows and `Rg32Uint` picking in an end-to-end GPU test:
 
 ```rust
---8<-- "laika_viewer/crates/render/src/snapshot.rs:93:175"
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:65:175"
 ```
 
 ```rust
@@ -106,7 +102,7 @@ Follow a pick request across its multi-frame lifecycle:
 
 WebGPU requires `TexelCopyBufferLayout::bytes_per_row` to be an exact multiple of `wgpu::COPY_BYTES_PER_ROW_ALIGNMENT == 256`. For an arbitrary image width `w` (`4 * w` raw RGBA bytes per scanline), `padded_bpr = (w * 4).div_ceil(256) * 256` rounds each row stride up to the next `256`-byte boundary (for example, `w = 500` requires `2,000` pixel bytes plus `48` trailing padding bytes = `2,048 B/row`). After `map_buffer_sync` maps the `padded_bpr * h` buffer, lines `168:173` strip the trailing row padding by copying `raw[row * padded_bpr .. row * padded_bpr + w * 4]` into a contiguous `w * h * 4` `Vec<u8>` ready for `encode_rgba_png`. In `offscreen_render_arctic_shadows_and_cropped_rg32uint_pick_verify_png` (`snapshot.rs:214`), a `220 × 220 × 220 mm` `BRep` box translated to `[0.0, 0.0, 110.0]` rests flush on `Z = 0` (`[0, +220] mm`), writes `target/tutorial-05-pick.png` in `DisplayStyle::Arctic`, asserts quantitatively on line `255` that `SsaoPass`'s 3D floor contact shadow darkens pixel `(320, 280)` beneath the box by more than `10` intensity levels relative to the unoccluded `(12, 12)` `Arctic` background, and verifies `pick_id_at` resolves `Some(EntityId(7))` at `(320, 180)` and `None` at `(8, 8)`.
 
-Alongside 3D snapshots, `canvas.rs`, `visuals.rs`, and `diagram.rs` provide a zero-dependency CPU `RGBA8` vector drafting engine for architectural specification sheets and presentation slides:
+Alongside 3D snapshots, `canvas.rs`, `visuals.rs`, and `diagram.rs` provide a pure-Rust GPU-free CPU `RGBA8` vector drafting engine for architectural specification sheets and presentation slides:
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/canvas.rs:54:99"
@@ -224,4 +220,4 @@ Before modifying anything, work out two concrete predictions from the shader and
 
 ## Validation
 
-Confirm that `cargo clippy -p laika-viewer-render --all-targets -- -D warnings` finishes with zero warnings, `cargo xtest -p laika-viewer-render` passes all four shader, window-decode, and headless `Arctic` PNG + `Rg32Uint` pick tests (`target/tutorial-05-pick.png`), `cargo check -p laika-viewer-render --target wasm32-unknown-unknown` compiles the complete 15-module crate cleanly for WebAssembly, and `laika-viewer-cli verify-stages` verifies `Stage 05`.
+Confirm that `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` finishes with zero warnings, `cargo xtest -p laika-viewer-render` passes all four shader, gizmo-mesh, window-decode, and headless `Arctic` PNG + `Rg32Uint` pick tests (`target/tutorial-05-pick.png`), `cargo check -p laika-viewer-render --target wasm32-unknown-unknown` compiles the complete 15-module crate cleanly for WebAssembly, and `laika-viewer-cli verify-stages` verifies `Stage 05`.

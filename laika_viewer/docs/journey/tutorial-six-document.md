@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `L3` `laika-viewer-doc` crate (`bounds`, `clip_doc`, `display`, `document`, `ext`, `layer`, `selection`, `sync`, and `undo`) uniting `laika_rs::Session` geometry, hierarchical `Layer` visibility and locking, multi-granularity `SelectionState` and 3D NURBS `ControlNet` cage editing, five-mode `ClipMode` half-space sectioning, a `64`-slot transactional `UndoStack`, and two-tier `ScenePacket` synchronization.
+Build the `L3` `laika-viewer-doc` crate (`bounds`, `clip_doc`, `display`, `document`, `ext`, `layer`, `selection`, `sync`, and `undo`) uniting `laika_rs::Session` geometry, hierarchical `Layer` visibility and locking, multi-granularity `SelectionState` and 3D NURBS `ControlNet` cage editing, five-mode `ClipMode` half-space sectioning, a bounded `64`-step transactional `undo_stack`, and two-tier `ScenePacket` synchronization.
 
 ![Horizontal Z = 595 mm section plane slicing the multi-layer showcase pavilion and tinting interior cut faces](../screenshots/tutorials/t06.png)
 
@@ -12,7 +12,7 @@ A CAD application serves interactive viewports, command-line scripts, file impor
 
 To keep large timber and BRep assemblies responsive during interactive drags, `Document` separates **`geom_revision`** from **`revision`**. Adding, deleting, replacing, or recoloring geometry calls `bump_revision()`, advancing both counters so the renderer rebuilds vertex and stroke buffers via `build_scene_packet`. Pure rigid/affine object drags and selection changes call `bump_instance_revision()`, advancing only `revision`: `refresh_packet_instances` then decomposes each object's 4×4 `f64` world matrix via `split_world_xform` into a 3×3 `f32` rotation-scale matrix (`InstanceRow.model`) plus an exact `[f64; 3]` millimetre translation (`world_translations_mm`), updates visibility and selection bitflags, and recomputes the scene's lowest solid elevation (`solid_min_z_mm`) via Arvo's `O(1)` affine bounding-box formula (`row_world_bounds`) without re-tessellating a single surface.
 
-Sub-object inspection and direct cage modeling run through `SelectionState` and `ControlNet`: pressing `F10` (`SelectionMode::Controls`) extracts world-space control vertices and cage edges across curves, tensor-product NURBS surfaces, meshes, polylines, and BReps, while `move_control_point` inverts the entity's world `Xform` to apply world-space drags back to local control vertices. Arbitrary sectioning stores `"Clipping Plane"` `laika_rs::Plane` entities directly inside `Session` and packs up to `6` world half-space equations (`n · p + d >= 0`) into `DisplaySettings`. Finally, `UndoStack` captures binary `Session::pb_dumps()` payloads alongside document tables in a bounded `64`-entry history with atomic rollback (`run_atomic`) whenever a mutating operation fails partway through.
+Sub-object inspection and direct cage modeling run through `SelectionState` and `ControlNet`: pressing `F10` (`SelectionMode::Controls`) extracts world-space control vertices and cage edges across curves, tensor-product NURBS surfaces, meshes, polylines, and BReps, while `move_control_point` inverts the entity's world `Xform` to apply world-space drags back to local control vertices. Arbitrary sectioning stores `"Clipping Plane"` `laika_rs::Plane` entities directly inside `Session` and packs up to `6` world half-space equations (`n · p + d >= 0`) into `DisplaySettings`. Finally, `Document`'s `undo_stack` (`Vec<UndoEntry>`) captures binary `Session::pb_dumps()` payloads alongside document tables in a bounded `64`-entry history with atomic rollback (`run_atomic`) whenever a mutating operation fails partway through.
 
 ## Prerequisites and owned files
 
@@ -62,28 +62,28 @@ pub use laika_viewer_doc as doc;
 
 When `transform_entities` (`bounds.rs:185:208`) moves unlocked non-clipping objects, it multiplies `delta * current` onto each entity's `Session` transform and calls `bump_instance_revision()`, incrementing `doc.revision` while leaving `doc.geom_revision` untouched. On the next frame, `refresh_packet_instances` verifies that `pkt.instances`, `pkt.world_translations_mm`, and `pkt.local_bounds` still align 1-to-1 with `self.records`, then updates every row in `O(records)` time:
 
-- `split_world_xform(&xf)` splits the 4×4 column-major `f64` matrix into a 3×3 `f32` linear block (`InstanceRow.model`, zeroing translation slots `12..14`) and a full-precision `[f64; 3]` translation vector (`world_translations_mm`) so camera-relative GPU rebasing preserves sub-millimetre accuracy far from the origin.
+- `split_world_xform(&xf)` splits the 4×4 column-major `f64` matrix into a 3×3 `f32` linear block (`InstanceRow.model`, zeroing translation slots `12..=14`) and a full-precision `[f64; 3]` translation vector (`world_translations_mm`) so camera-relative GPU rebasing preserves sub-millimetre accuracy far from the origin.
 - `FLAG_SELECTED`, `FLAG_HOVERED`, and `FLAG_HIDDEN` are recomputed in place from `is_layer_visible(rec.layer)`, kernel `Geometry::is_visible`, and `rec.visible`.
 - For every visible solid row, `pkt.row_world_bounds(row)` transforms the cached local AABB `([x0, y0, z0], [x1, y1, z1])` into world space in `O(1)` operations via Arvo's interval rule (`lo[k] = min(m_kx·x0, m_kx·x1) + min(m_ky·y0, m_ky·y1) + min(m_kz·z0, m_kz·z1) + t[k]`), updating `solid_min_z_mm` for the ground-shadow receiver plane without touching `pkt.vertices` or re-tessellating any `BRep`.
 
-### `ControlNet` cage editing via inverse `world_xform` and 3-frame Gumball alignment (`crates/doc/src/selection.rs:206:279`)
+### `ControlNet` cage editing via inverse `world_xform` and 3-frame Gumball alignment (`crates/doc/src/selection.rs:162:279`)
 
 ![3D NURBS ControlNet cage editing via inverse world_xform and World/Object/CPlane GizmoAlign frames](../screenshots/tutorials/explain-06-control-net.png)
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/selection.rs:206:279"
+--8<-- "laika_viewer/crates/doc/src/selection.rs:162:279"
 ```
 
 In `SelectionMode::Controls` (`F10`), `Document::control_net` transforms local control vertices by the entity's `world_xforms()` matrix (`<= 4,096` finite points) and records cage connectivity `links`—chaining sequential `ControlId::CurvePoint { curve, point }` vertices along NURBS curves and wiring 2D `(u, v)` grid neighbors (`ControlId::SurfaceUv { surface, u, v }`) across NURBS surfaces. When the user drags a control handle to a snapped world position `w_mm`, `move_control_point` refuses edits on locked layers, computes `inv = world_xform.inverse()`, maps `w_mm` back into local object space (`lp = Point(w_mm).transformed(&inv)`), and delegates to `edit_cv` (`Polyline::set_point`, `NurbsCurve::set_cv`, `NurbsSurface::set_cv`, `Line` endpoint reconstruction preserving stroke width, color, and arrowheads, or `Mesh` vertex table mutation) before swapping the updated geometry into `Session` via `session.replace(&guid, g)`.
 
 For whole-object manipulation, `active_gizmo_with_packet` (`bounds.rs:90:147`) places the 13-handle Gumball at `custom_pivot_mm` (if set) or at the exact world AABB center of the selected rows using `pkt.row_world_bounds(row)`, and resolves its orthonormal axes according to `GizmoAlign`: global `World` `(X, Y, Z)`, `Object` (Gram–Schmidt orthonormalizing columns 0 and 1 of the primary `selected.last()` row's `InstanceRow.model`), or the active construction plane `CPlane`.
 
-### Five-mode `ClipMode` half-spaces and `64`-slot transactional `UndoStack` (`crates/doc/src/clip_doc.rs:65:150`)
+### Five-mode `ClipMode` half-spaces and bounded `64`-step transactional `undo_stack` (`crates/doc/src/clip_doc.rs:47:150`)
 
-![5-mode ClipMode half-space normal construction and 64-slot circular UndoStack with run_atomic rollback](../screenshots/tutorials/explain-06-clip-undo.png)
+![5-mode ClipMode half-space normal construction and bounded 64-step undo_stack with run_atomic rollback](../screenshots/tutorials/explain-06-clip-undo.png)
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/clip_doc.rs:65:150"
+--8<-- "laika_viewer/crates/doc/src/clip_doc.rs:47:150"
 ```
 
 Clipping planes live inside `Session` as ordinary `laika_rs::Plane` entities named `"Clipping Plane"` (`CLIPPING_PLANE_NAME`), so they inherit viewport picking, layer lamps, Gumball transforms, and undo snapshots automatically. `clip_plane_from_mode` constructs the plane frame across all five `ClipMode` variants:
@@ -94,7 +94,7 @@ Clipping planes live inside `Session` as ordinary `laika_rs::Plane` entities nam
 
 `world_clip_equation` transforms `origin`, `x_axis`, and `y_axis` by the entity's world `Xform`, forms the cut-side cross product `cut = x × y`, negates its unit vector to obtain the kept-side inward normal `n = -unit(cut)`, and sets `d = -(n · o)` so world points satisfying `n · p + d >= 0` survive fragment clipping. `sync_clipping_planes` collects up to `MAX_CLIP_PLANES` (`6`) visible `"Clipping Plane"` entities on visible layers into `DisplaySettings.clip_planes`.
 
-To make every multi-step edit atomic, `Document::run_atomic` (`ext.rs:10:22`) clones `redo_stack`, pushes a pre-command `UndoEntry` (`Session::pb_dumps()` + `records` + `layers` + `active_layer` + `gizmo` + ID counters, capped at `MAX_UNDO_STEPS = 64`), and runs the mutating closure:
+To make every multi-step edit atomic, `Document::run_atomic` (`ext.rs:9:22`) clones `redo_stack`, pushes a pre-command `UndoEntry` (`Session::pb_dumps()` + `records` + `layers` + `active_layer` + `gizmo` + ID counters, capped at `MAX_UNDO_STEPS = 64`), and runs the mutating closure:
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/ext.rs:9:22"
@@ -102,10 +102,10 @@ To make every multi-step edit atomic, `Document::run_atomic` (`ext.rs:10:22`) cl
 
 If the closure returns `Err`, `run_atomic` calls `self.undo()` to restore the exact pre-command `Session` and reinstates `saved_redo`—guaranteeing that rejected commands leave zero partial mutations in `Document` and never erase the user's redo branch.
 
-### Color precedence and back-to-front translucency in `build_scene_packet` (`crates/doc/src/sync.rs:88:139`)
+### Color precedence and back-to-front translucency in `build_scene_packet` (`crates/doc/src/sync.rs:18:199`)
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/sync.rs:88:139"
+--8<-- "laika_viewer/crates/doc/src/sync.rs:18:199"
 ```
 
 When `geom_revision` advances, `build_scene_packet` tessellates each entity once in local space and encodes `InstanceRow` shading attributes according to a four-tier color hierarchy: per-entity `rec.face_color` (`FLAG_FACE_OVERRIDE` in `tint_rgba`) overrides inherited `Session` `TreeNode` or ancestor group colors (`FLAG_NODE_COLOR`), which in turn override `Layer.color`, falling back to `theme.surface_clay`. Per-object `rec.edge_color` sets `FLAG_EDGE_OVERRIDE` in `reserved[1..4]`, `PointCloud` entities set `FLAG_POINT_CLOUD` with `point_size_px = (pc.point_size as f32).clamp(0.25, 16.0)`, and `rec.alpha` sets `FLAG_ALPHA_OVERRIDE` in `reserved[0]`: `alpha <= 0.001` switches the instance to `FLAG_WIREFRAME_ONLY`, whereas `0.001 < alpha < 0.999` routes its triangle indices into `trans_indices` appended after `opaque_index_count` so opaque solids write depth before translucent shells blend over them.
@@ -168,7 +168,7 @@ Below `SelectionState`, `ControlNet` and `Document::control_net` extract editabl
 
 `undo.rs` implements three core `Document` workflows:
 
-1. **Bounded `64`-slot `UndoStack`:** `snapshot_for_undo` captures `Session::pb_dumps()` together with `records`, `layers`, `active_layer`, `gizmo`, `next_entity`, and `next_layer` into an `UndoEntry`, evicting the oldest entry once `undo_stack.len() >= MAX_UNDO_STEPS` (`64`) and clearing `redo_stack`. `undo` and `redo` swap the current state onto the opposite stack before calling `restore_entry` (which decodes `Session::pb_loads`, prunes stale `EntityId`s from `selection.selected`, re-syncs clipping planes, and bumps revisions), whereas `cancel_last_undo` pops and restores the last `UndoEntry` without touching `redo_stack`.
+1. **Bounded `64`-step `undo_stack`:** `snapshot_for_undo` captures `Session::pb_dumps()` together with `records`, `layers`, `active_layer`, `gizmo`, `next_entity`, and `next_layer` into an `UndoEntry`, evicting the oldest entry once `undo_stack.len() >= MAX_UNDO_STEPS` (`64`) and clearing `redo_stack`. `undo` and `redo` swap the current state onto the opposite stack before calling `restore_entry` (which decodes `Session::pb_loads`, prunes stale `EntityId`s from `selection.selected`, re-syncs clipping planes, and bumps revisions), whereas `cancel_last_undo` pops and restores the last `UndoEntry` without touching `redo_stack`.
 2. **Hierarchical `load_session` indexing:** When opening a `.pb`, `.json`, or YAML scene `Session`, `load_session` iterates `session.order()`, walks each object's `TreeNode` ancestors from the root's child downward (`ancestors.iter().rev().skip(1)`), extracts human-readable group names and `[0, 1]` sRGB `TreeNode` colors, and materializes nested `Layer` subtrees keyed by slash-delimited paths (reusing existing `(name, parent)` layers across reloads so user visibility toggles survive). Each object's initial `rec.visible` inherits `geo.is_visible()` so hidden Boolean cutters stay hidden.
 3. **Fast `refresh_packet_instances`:** Updates per-instance transforms, visibility/selection flags, and Arvo `O(1)` `solid_min_z_mm` bounds in `O(records)` when only `revision` has changed.
 
@@ -186,7 +186,7 @@ Below `SelectionState`, `ControlNet` and `Document::control_net` extract editabl
 
 ### Step 9 · `crates/doc/src/ext.rs`
 
-`ext.rs` supplies the transactional and geometry-editing primitives called by `laika-viewer-io` and `laika-viewer-engine`: `run_atomic` (rolling back `UndoStack` and restoring `saved_redo` on `Err`), `is_entity_locked`, `world_xform`, `entity_world_bounds`, `world_nurbs_curve` (promoting any `Line`, deduplicated `Polyline`, or clamped periodic `NurbsCurve` into a `[0, 1]` world-space `NurbsCurve` for surfacing and splitting commands), `replace_geometry` (swapping an unlocked entity's `Geometry` in place under the same GUID and world `Xform`), `add_geometry` (calling `refresh_guid()` on every cloned variant before insertion so copies and exploded parts never collide in `Session`), `append_session` (grafting an imported `Session` onto `layer` via `Session::graft` while indexing only newly added GUIDs), and `adopt_loaded` (adopting a loaded `.laika` `Document` while preserving the caller's undo stack).
+`ext.rs` supplies the transactional and geometry-editing primitives called by `laika-viewer-io` and `laika-viewer-engine`: `run_atomic` (rolling back `undo_stack` and restoring `saved_redo` on `Err`), `is_entity_locked`, `world_xform`, `entity_world_bounds`, `world_nurbs_curve` (promoting any `Line`, deduplicated `Polyline`, or clamped periodic `NurbsCurve` into a `[0, 1]` world-space `NurbsCurve` for surfacing and splitting commands), `replace_geometry` (swapping an unlocked entity's `Geometry` in place under the same GUID and world `Xform`), `add_geometry` (calling `refresh_guid()` on every cloned variant before insertion so copies and exploded parts never collide in `Session`), `append_session` (grafting an imported `Session` onto `layer` via `Session::graft` while indexing only newly added GUIDs), and `adopt_loaded` (adopting a loaded `.laika` `Document` while preserving the caller's undo stack).
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/ext.rs"

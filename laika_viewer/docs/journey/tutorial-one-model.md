@@ -44,8 +44,8 @@ Next, create the root `Cargo.toml` and `src/lib.rs` inside `laika_viewer/`. Acro
 Several settings in this root `Cargo.toml` establish invariants relied upon by every subsequent chapter:
 
 - **`[workspace.lints]`:** Denies `unsafe_code` and every panicking or placeholder macro (`unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`). In `src/lib.rs` and each member crate's `lib.rs`, `#![cfg_attr(test, allow(...))]` relaxes `unwrap`, `expect`, and `panic` exclusively inside `#[cfg(test)]` unit tests while keeping production code panic-free.
-- **`[lib] crate-type = ["cdylib", "rlib"]`:** Builds the root crate both as a C-ABI dynamic library (`cdylib`, which Trunk and `wasm-bindgen` link into the browser `.wasm` module in [Tutorial 12](tutorial-twelve-web.md)) and as a standard Rust library (`rlib`, linkable by native binaries and tests). Meanwhile, `getrandom = { version = "0.2", features = ["js"] }` routes WebAssembly random number generation through the browser's `crypto.getRandomValues` API whenever hash tables initialize seeds on `wasm32`.
-- **`[profile.dev.package."*"] opt-level = 2`:** Compiles external dependencies (`laika_rs`, `wgpu`, `egui`, compression and image codecs) with level-2 optimizations even during debug builds so tessellation and 60 fps viewport rendering run at interactive speed without slowing down incremental compilation of your own crates. Release builds (`[profile.release]`) enable `lto = "thin"` and `codegen-units = 1` for compact, cross-crate-inlined native and WebAssembly binaries.
+- **`[lib] crate-type = ["cdylib", "rlib"]`:** Builds the root crate both as a C-ABI dynamic library (`cdylib`, which Trunk and `wasm-bindgen` link into the browser `.wasm` module in [Tutorial 13](tutorial-twelve-web.md)) and as a standard Rust library (`rlib`, linkable by native binaries and tests). Meanwhile, `getrandom = { version = "0.2", features = ["js"] }` routes WebAssembly random number generation through the browser's `crypto.getRandomValues` API whenever hash tables initialize seeds on `wasm32`.
+- **`[profile.dev.package."*"] opt-level = 2`:** Compiles external dependencies (`laika_rs`, `wgpu`, `egui`, compression and image codecs) with level-2 optimizations even during debug builds so tessellation and 60 fps viewport rendering run at interactive speed without slowing down incremental compilation of your own crates. Release builds (`[profile.release]`) enable `opt-level = "z"`, `lto = "thin"`, and `codegen-units = 1` for compact, cross-crate-inlined native and WebAssembly binaries.
 
 ```toml
 [workspace]
@@ -99,6 +99,7 @@ laika-viewer-model.workspace = true
 opt-level = 2
 
 [profile.release]
+opt-level = "z"
 lto = "thin"
 codegen-units = 1
 ```
@@ -120,7 +121,7 @@ pub use laika_viewer_model as model;
 
 Architectural and civil datasets frequently arrive in national geodetic survey coordinates—for example, Swiss LV95 eastings sit near `2,600,000 m` (`2.6 × 10⁹ mm`) and equatorial UTM northings reach `10,000,000 m` (`10¹⁰ mm`). `MAX_COORD_MM = 1.0e10` (`10,000 km`) is chosen to satisfy two simultaneous floating-point constraints:
 
-1. **Squared-distance overflow immunity:** Between any two opposite corners of `[-10¹⁰, +10¹⁰]³`, each axis difference is at most `2 × 10¹⁰ mm`, so the maximum squared Euclidean distance is `(2 × 10¹⁰)² × 3 = 1.2 × 10²¹ mm²`—more than `10²⁸⁷` orders of magnitude below `f64::MAX ≈ 1.7977 × 10³⁰⁸`. Without `ensure_finite3` and `ensure_bounded_mm`, hostile coordinates above `10¹⁵⁴` would overflow `dx² + dy² + dz²` to `+Infinity` and turn normalized basis vectors into `NaN`.
+1. **Squared-distance overflow immunity:** Between any two opposite corners of `[-10¹⁰, +10¹⁰]³`, each axis difference is at most `2 × 10¹⁰ mm`, so the maximum squared Euclidean distance is `(2 × 10¹⁰)² × 3 = 1.2 × 10²¹ mm²`—`287` orders of magnitude (a factor of `> 10²⁸⁷`) below `f64::MAX ≈ 1.7977 × 10³⁰⁸`. Without `ensure_finite3` and `ensure_bounded_mm`, hostile coordinates above `10¹⁵⁴` would overflow `dx² + dy² + dz²` to `+Infinity` and turn normalized basis vectors into `NaN`.
 2. **Unit-in-the-last-place (`ULP`) resolution (`f64` vs `f32`):** Because `2³³ = 8,589,934,592 ≤ 10¹⁰ < 17,179,869,184 = 2³⁴`, a coordinate at `10¹⁰ mm` carries binary exponent `e = 33`. An IEEE-754 `f64` value has `52` explicit fraction bits, so `1 ULP` at `10¹⁰ mm` equals:
    `2^(33 - 52) = 2⁻¹⁹ mm ≈ 1.91 × 10⁻⁶ mm = 1.91 nm`
    —which is `524,288×` finer than `1 mm`, preserving nanometre geometric fidelity even `10,000 km` from the origin. By contrast, WebGPU shaders execute in IEEE-754 `f32` (`23` explicit fraction bits), whose step size at `10¹⁰ mm` jumps to:
@@ -193,7 +194,7 @@ The foundation crate manifest inherits workspace metadata and `[lints] workspace
 
 ### Step 7 · `crates/model/src/theme.rs`
 
-`theme.rs` defines 8-bit `Rgba8` sRGB colours (`new`, `rgb`, and `to_f32_array` normalizing `[0..=255]` into `[0.0..=1.0]` floats) and the complete `ThemeTokens` design sheet initialized by `ThemeTokens::wood_light()`. Centralizing all 23 semantic colour slots—paper-white `#ffffff` panels, `#f9f9f7` viewport background, `#f5f5f5` cells, `#d2d2d2` hairlines, `#111111` primary ink, `#ffff00` selection gold, `#128ab2` hover cyan, `#c8def5` completion highlight, warm clay surfaces, crimson feature outlines, and RGB world axes—together with `corner_radius_px`, `panel_padding_px`, `item_spacing_px`, `row_height_px`, and `stroke_hairline_px` guarantees visual consistency across GPU viewports, UI docks, and vector diagram exporters, while `#[serde(default = "...")]` attributes keep older serialized theme files forward-compatible.
+`theme.rs` defines 8-bit `Rgba8` sRGB colours (`new`, `rgb`, and `to_f32_array` normalizing `[0..=255]` into `[0.0..=1.0]` floats) and the complete `ThemeTokens` design sheet initialized by `ThemeTokens::wood_light()`. Centralizing all 22 semantic `Rgba8` colour slots—paper-white `#ffffff` panels, `#f9f9f7` viewport background, `#f5f5f5` cells, `#d2d2d2` hairlines, `#111111` primary ink, `#ffff00` selection gold, `#128ab2` hover cyan, `#c8def5` completion highlight, warm clay surfaces, crimson feature outlines, and RGB world axes—together with `corner_radius_px`, `panel_padding_px`, `item_spacing_px`, `row_height_px`, and `stroke_hairline_px` guarantees visual consistency across GPU viewports, UI docks, and vector diagram exporters, while `#[serde(default = "...")]` attributes keep older serialized theme files forward-compatible.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/theme.rs"

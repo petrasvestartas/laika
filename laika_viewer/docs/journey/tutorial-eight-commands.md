@@ -76,10 +76,10 @@ pub use laika_viewer_engine as engine;
 
 ## Core code walkthrough
 
-### Phrase resolution and `CPlane`-aware optional-parameter parsing (`crates/engine/src/parse.rs:60:147`)
+### Phrase resolution and `CPlane`-aware optional-parameter parsing (`crates/engine/src/parse.rs:15:147`)
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/parse.rs:60:147"
+--8<-- "laika_viewer/crates/engine/src/parse.rs:15:147"
 ```
 
 After `run_command_line` (`parse.rs:16:59`) enforces a `64 KiB` line cap, rewrites multi-word `Clipping Plane` / `View` / `Edge Color` phrases (`commands_clip::rewrite_phrase`), routes `Gumball` subcommands, and resolves `PHRASE_ALIASES` via `resolve_command_head`, it checks whether the argument tail starts with `{` (direct JSON object) or whitespace-separated CAD tokens. In token mode, `positional_idx` advances across `spec.params` with lookahead skipping:
@@ -277,7 +277,7 @@ Declare all `25` production submodules plus the `2` `#[cfg(test)]` suites (`test
 
 ### Step 16 · `crates/engine/src/commands_surfaces_ext.rs`
 
-`commands_surfaces_ext.rs` binds `surfacing_ext` to five commands—`cmd_surface_loft` (`smooth | straight | open | closed`), `cmd_surface_sweep1`, `cmd_surface_sweep2`, `cmd_surface_network`, `cmd_surface_four_points`, and `cmd_surface_revolve_ext`. In `cmd_surface_four_points`, four cyclically ordered perimeter corners `[a, b, c, d]` are checked for non-zero diagonal cross-product area `‖(c - a) × (d - b)‖ > 1e-12 * size²` and reordered into `[a, d, b, c]` to match the row-major `2×2` `(u, v)` control-point grid expected by `NurbsSurface::create(false, false, 1, 1, 2, 2, &pts)`. `cmd_surface_revolve_ext` revolves any selected profile curves around a two-point `(origin, axis_end)` axis by `angle_deg in (0, 360]`, or delegates to `commands_nurbs::cmd_surface_revolve` when no curves are selected and `radius` + `height` are given.
+`commands_surfaces_ext.rs` binds `surfacing_ext` to six commands—`cmd_surface_loft` (`smooth | straight | open | closed`), `cmd_surface_sweep1`, `cmd_surface_sweep2`, `cmd_surface_network`, `cmd_surface_four_points`, and `cmd_surface_revolve_ext`. In `cmd_surface_four_points`, four cyclically ordered perimeter corners `[a, b, c, d]` are checked for non-zero diagonal cross-product area `‖(c - a) × (d - b)‖ > 1e-12 * size²` and reordered into `[a, d, b, c]` to match the row-major `2×2` `(u, v)` control-point grid expected by `NurbsSurface::create(false, false, 1, 1, 2, 2, &pts)`. `cmd_surface_revolve_ext` revolves any selected profile curves around a two-point `(origin, axis_end)` axis by `angle_deg in (0, 360]`, or delegates to `commands_nurbs::cmd_surface_revolve` when no curves are selected and `radius` + `height` are given.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_surfaces_ext.rs"
@@ -368,9 +368,9 @@ Declare all `25` production submodules plus the `2` `#[cfg(test)]` suites (`test
 
 `commands_file.rs` implements `file.save`, `file.export_obj`, `file.open`, `file.import`, and `view.screenshot` without modal UI dependencies:
 
-- When `content` is supplied inline (e.g., over MCP JSON-RPC), `open_or_import` decodes UTF-8 or Base64 `.pb`/`.pb.gz` bytes directly in memory after snapshotting `UndoStack`.
+- When `content` is supplied inline (e.g., over MCP JSON-RPC), `open_or_import` decodes UTF-8 or Base64 `.pb`/`.pb.gz` bytes directly in memory after calling `doc.snapshot_for_undo()`.
 - On native targets when `path` is provided, `file.save`, `file.export_obj`, `file.open`, `file.import`, and `view.screenshot` read/write disk paths directly—with `cmd_view_screenshot` opening a headless `RenderDevice` and rendering `render_scene_with_options` at `64..=4,096 px` using `&doc.display.to_render_options()`.
-- When `path` is omitted in an interactive UI shell (or on `wasm32`), the commands return structured `CommandOutput.data["ui_action"]` intents (`"download_text"`, `"pick_open"`, `"pick_import"`, `"open_url"`, `"screenshot"`) fulfilled asynchronously by the host shell in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 12](tutorial-twelve-web.md).
+- When `path` is omitted in an interactive UI shell (or on `wasm32`), the commands return structured `CommandOutput.data["ui_action"]` intents (`"download_text"`, `"pick_open"`, `"pick_import"`, `"open_url"`, `"screenshot"`) fulfilled asynchronously by the host shell in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_file.rs"
@@ -402,7 +402,7 @@ Declare all `25` production submodules plus the `2` `#[cfg(test)]` suites (`test
 
 ## Run and observe
 
-Lint `laika-viewer-engine`, execute all `6` unit tests plus the `lib.rs` doctest, and verify `wasm32-unknown-unknown` compilation:
+Lint `laika-viewer-engine`, execute all `7` unit tests plus the `lib.rs` doctest, and verify `wasm32-unknown-unknown` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -440,4 +440,4 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 ## Validation
 
-`laika-viewer-engine` compiles warning-free on native `x86_64` and `wasm32-unknown-unknown`, validates all `114` dotted command IDs and JSON schemas, and passes modeling, surfacing, editing, file round-trip, and quadrature regression suites while maintaining strict `L5` isolation from UI toolkits. Two intentional scope boundaries apply: `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`<= 4,096` parts) entities while treating parametric `Element` timber assemblies as atomic structural units, and interactive file/screenshot commands without explicit paths emit declarative `ui_action` payloads executed by the UI host in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 12](tutorial-twelve-web.md).
+`laika-viewer-engine` compiles warning-free on native `x86_64` and `wasm32-unknown-unknown`, validates all `114` dotted command IDs and JSON schemas, and passes all `7` modeling, surfacing, editing, file round-trip, and quadrature unit tests plus its doctest while maintaining strict `L5` isolation from UI toolkits. Two intentional scope boundaries apply: `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`<= 4,096` parts) entities while treating parametric `Element` timber assemblies as atomic structural units, and interactive file/screenshot commands without explicit paths emit declarative `ui_action` payloads executed by the UI host in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).

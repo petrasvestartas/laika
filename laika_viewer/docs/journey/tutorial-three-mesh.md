@@ -109,7 +109,7 @@ At `10 km` (`10,000,000 mm`, binary exponent `e = 23`), casting world coordinate
 
 `AnchorRebase` then subtracts `self.anchor_mm` in `f64` before casting `[t - anchor_mm]` to `[f32; 4]`. Re-anchoring only when `!self.initialized` or camera target movement exceeds `REANCHOR_STEP_MM = 50_000.0` (`50 m`) avoids re-uploading the GPU translation buffer during local orbiting and panning, while guaranteeing that within `50,000 mm` of the camera (`2¹⁵ ≤ 50,000 < 2¹⁶`, `e ≤ 15`), `1 ULP` of `f32` translation never exceeds `2^(15 - 23) = 2⁻⁸ mm ≈ 3.91 µm` (`< 6 µm`).
 
-### 2D `pcurve` seam disambiguation and polygon-ring crease extraction (`crates/mesh/src/brep_ext.rs:201:254`, `crates/mesh/src/mesh_ext.rs:144:171`)
+### 2D `pcurve` seam disambiguation and polygon-ring crease extraction (`crates/mesh/src/brep_ext.rs:201:254`, `crates/mesh/src/mesh_ext.rs:143:171`)
 
 ![Trimmed BRep 2D pcurve quartile seam test and oct16×2 dihedral crease culling](../screenshots/tutorials/explain-03-brep-creases.png)
 
@@ -123,7 +123,7 @@ When two distinct `BRep` faces meet along topological edge `ei`, mesh-vertex app
 - It then evaluates `brep.normal_at(fi, uv[0], uv[1])` and aligns its sign with the face's outward-oriented mesh sample `ref_n` (`dot3(an, ref_n) < 0.0`). If `dot3(na, nb) > CREASE_COS` (`cos 25° = 0.906_307_8`) at all three quartiles, `is_smooth_seam` suppresses the tangent `G1` seam; otherwise, closed solids pack `pack_facing_oct16(na, nb)` into `facing_oct` (`NO_FACING` on open shells and naked trim loops).
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/mesh_ext.rs:144:171"
+--8<-- "laika_viewer/crates/mesh/src/mesh_ext.rs:143:171"
 ```
 
 Polygonal `Mesh` extraction in `mesh_ext.rs` applies the exact same `25°` dihedral threshold without ever emitting internal quad or N-gon triangulation diagonals: `collect_polygon_edges` walks authored `mesh.face` and `mesh.face_holes` rings, welding unwelded per-face polyhedra via canonical `0.01 mm`-quantized edge keys (`(v * 100.0).round() as i64`, ordered `qa ≤ qb`). Note the clean separation of responsibilities: `smooth_open_shell` (`!closed && mesh.face.len() > 16 && shared_smooth * 2 > shared_total && color_mode != FACECOLORS`) controls **vertex normal shading**—accumulating area-weighted smooth normals across open curved vaults—whereas **edge stroke emission** always tests `normals.as_slice()`: `[ _boundary ]` (`1` face) emits naked outer/hole borders (`NO_FACING`), while `[n0, n1, ..]` emits interior creases strictly when `dot3(*n0, *n1) < CREASE_COS` (packing `pack_facing_oct16(*n0, *n1)` on closed solids). Smooth vaults therefore emit zero interior grid edges while still preserving any genuine `≥ 25°` sharp folds!

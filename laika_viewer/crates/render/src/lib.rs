@@ -1,4 +1,4 @@
-//! L2 `laika-viewer-render`: `wgpu` 29 Reverse-Z CAD renderer, Rhino3D `CPlane` grid,
+//! L1 `laika-viewer-render`: `wgpu` 29 Reverse-Z CAD renderer, Rhino3D `CPlane` grid,
 //! multi-plane (`<= 6`) solid section caps (`SectionPass`), Session Viewer Arctic GTAO +
 //! ground contact shadow + silhouette pass (`SsaoPass`), `4x MSAA` 3D Gumball pass,
 //! PointCloud Eye-Dome Lighting, `Rg32Uint` GPU picking, and offscreen PNG snapshots.

@@ -61,12 +61,12 @@ pub use laika_viewer_io as io;
 
 `unpack_gzip_if_needed` validates the compressed slice length first, returns `Cow::Borrowed(bytes)` with zero copying when the two-byte gzip magic `[0x1f, 0x8b]` is absent, and otherwise wraps `GzDecoder::new(bytes)` in `Read::take((MAX_FILE_BYTES as u64).saturating_add(1))`. Reading at most one byte past `128 MiB` lets `validate_bytes_len(out.len(), label)` reject a zip bomb deterministically without allocating unbounded memory. Immediately after `Session::pb_loads` (and identically after `Session::jsonload` in `decode_session_json`), `ensure_session_tree` creates a root `TreeNode` if the serialized session omitted one and attaches any unparented `session.order()` GUIDs under `root`, before `validate_session` checks `<= 500,000` objects and finite world transforms. In the same module, `decode_hash_session` (`laika_pb.rs:102:190`) parses `#session=<payload>` URL fragments through `percent_unescape` (`%XX` hex escapes) and `decode_base64_bounded` (supporting both standard `+/` and URL-safe `-_` alphabets, rejecting data after `=` padding or truncated `len % 4 == 1` quanta, and feeding the resulting bytes directly into `decode_session_pb`, including `.pb.gz` payloads).
 
-### Potree 2.0 `22`-byte `hierarchy.bin` proxy BFS and `octree.bin` dequantizer (`crates/io/src/potree.rs:163:238`)
+### Potree 2.0 `22`-byte `hierarchy.bin` proxy BFS and `octree.bin` dequantizer (`crates/io/src/potree.rs:114:238`)
 
 ![3D Potree 2.0 octree child_mask subdivision and 22-byte hierarchy.bin proxy BFS decoder](../screenshots/tutorials/explain-07-formats.png)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/potree.rs:163:238"
+--8<-- "laika_viewer/crates/io/src/potree.rs:114:238"
 ```
 
 After `decode_potree2` scans `PotreeMetadata.attributes` (`potree.rs:133:162`) to compute total byte stride `bpp` (`1..=4,096`) and attribute offsets for `position` (`int32`, `float32`, or `float64`), `rgb`/`rgba` (`uint16` or `uint8`), and `normal`/`normals` (`float32` or `int8 / 127.0`), it traverses `hierarchy.bin` in chunk-local breadth-first order starting from `(0, first_chunk_size)`:
@@ -74,23 +74,23 @@ After `decode_potree2` scans `PotreeMetadata.attributes` (`potree.rs:133:162`) t
 - Every hierarchy chunk is verified by `sub(hier, co, cl, REC_LEN)` to lie within bounds and have a byte length divisible by `REC_LEN = 22`. Within a chunk, `loc` tracks the breadth-first queue of expected `(min_mm, size_mm, level, parent_idx, allow)` descriptors matching each record index `ri`.
 - Each `22`-byte little-endian record unpacks `nt = r[0]` (`0` = inner octree node, `1` = leaf node, `2` = proxy pointer to a child hierarchy chunk), `mask = r[1]` (8-bit child occupancy bitmask), `np = u32` point count (`r[2..6]`), `bo = u64` byte offset (`r[6..14]`), and `bs = u64` byte size (`r[14..22]`).
 - When `nt == 2` (proxy chunk), `decode_potree2` validates `sub(hier, bo, bs, REC_LEN)` and inserts `bo` into `seen: BTreeSet<u64>` (pre-seeded with `0`), rejecting cyclic proxy graphs before pushing `(bo, bs, mn, sz, lv, par, true)` onto the outer chunk queue `q`.
-- For geometry nodes (`nt <= 1`), `bs == np * bpp` is enforced before reading `octree.bin`. Quantized `int32` coordinates (`pk == 0`) are dequantized into guarded CAD millimetres via `(d[k] * scale[k] + offset[k]) * unit_scale` (while `float32`/`float64` coordinates use unscaled `d[k] + offset[k]`), `uint16` LAS RGB channels (`0..65535`) set `hi = true` whenever metadata `max` or any sample exceeds `255` so the post-loop pass normalizes `c >>= 8` into `0..255`, and the node's spatial octree metadata (`lod_min`, `lod_size`, `lod_spacing = rsp * 0.5^lv`, `lod_level`, `lod_first`, `lod_count`, and compacted `8`-slot `lod_children`) is written directly into `ProtoCloud`.
+- For geometry nodes (`nt <= 1`), `bs == np * bpp` is enforced before reading `octree.bin`. Quantized `int32` coordinates (`pk == 0`) are dequantized into guarded CAD millimetres via `(d[k] * scale[k] + offset[k]) * unit_scale` (while `float32`/`float64` coordinates set `sc = [1.0; 3]` and evaluate `(d[k] + offset[k]) * unit_scale`), `uint16` LAS RGB channels (`0..65535`) set `hi = true` whenever metadata `max` or any sample exceeds `255` so the post-loop pass normalizes `c >>= 8` into `0..255`, and the node's spatial octree metadata (`lod_min`, `lod_size`, `lod_spacing = rsp * 0.5^lv`, `lod_level`, `lod_first`, `lod_count`, and compacted `8`-slot `lod_children`) is written directly into `ProtoCloud`.
 - Finally, iterating set bits `o in 0..8` of `mask` computes each child octant's min-corner by stepping `+h` (`h = sz * 0.5`) along `X` on `o & 4`, `Y` on `o & 2`, and `Z` on `o & 1` (`o & (4 >> k)`), and `req(loc.len() == n_rec)` verifies that the chunk contains zero orphan or trailing records.
 
-### Interleaved `.ply` stride state machine, signed `.obj` rings, and `Session::graft` manifests (`crates/io/src/ply.rs:55:110`)
+### Interleaved `.ply` stride state machine, signed `.obj` rings, and `Session::graft` manifests (`crates/io/src/ply.rs:14:192`)
 
 ![Interleaved binary-LE .ply vertex stride, .obj signed ring indexing, and ManifestItem Session::graft assembly](../screenshots/tutorials/explain-07-ply-obj-manifest.png)
 
 ```rust
---8<-- "laika_viewer/crates/io/src/ply.rs:55:110"
+--8<-- "laika_viewer/crates/io/src/ply.rs:14:192"
 ```
 
 Stanford `.ply` scans mix arbitrary custom per-vertex scalar attributes (`intensity`, `confidence`, `time`) alongside positions, normals, and colors, and hybrid surface reconstructions append an `element face` polygon table after the vertex block. `import_ply_bytes` scans up to `1,024` header lines, accepts `format ascii 1.0` and `format binary_little_endian 1.0` (returning `Error::not_supported` on `binary_big_endian` or vertex `property list` declarations), and accumulates `(scalar_kind, byte_offset)` descriptors across all `8` PLY scalar types (`int8`/`uint8` `1 B`, `int16`/`uint16` `2 B`, `int32`/`uint32`/`float32` `4 B`, `float64` `8 B`) while binding known property names (`x..z`, `nx..nz`, `red/r..alpha/a`) into the 10-entry `ROLES` lookup `slots`. When a subsequent `element face` line appears, `in_vert` flips to `false` so face properties do not corrupt the vertex stride, and in binary mode `body.get(..nv.checked_mul(stride)?)` slices the exact vertex buffer cleanly ahead of any trailing face bytes.
 
-Multi-file architectural scenes—such as the `654`-element vaulted timber floor in `assets/scenes/view_floor.yaml`—are assembled by `manifest.rs` (`manifest.rs:39:126`):
+Multi-file architectural scenes—such as the `654`-object vaulted timber floor in `assets/scenes/view_floor.yaml` (`493` `Element`s and `161` `Polyline`s)—are assembled by `manifest.rs` (`manifest.rs:39:132`):
 
 ```rust
---8<-- "laika_viewer/crates/io/src/manifest.rs:39:126"
+--8<-- "laika_viewer/crates/io/src/manifest.rs:39:132"
 ```
 
 `ManifestItem::placement` validates either a 16-element column-major `xform` (rejecting non-finite entries and non-affine projective bottom rows where `[m[3], m[7], m[11], m[15] - 1.0]` is nonzero) or a 3-component `at` translation. `load_manifest_with` (`<= 4 MiB` YAML, `<= 100,000` items) decodes each `.pb`/`.pb.gz`, `.json`, Potree `metadata.json`, `.ply`, or `.xyz` item into a part `Session`, applies optional per-item `point_size` overrides, left-multiplies `xf` onto each top-level child under `part.tree.root()`, and merges every part into one unified `Session` via `Session::graft`.

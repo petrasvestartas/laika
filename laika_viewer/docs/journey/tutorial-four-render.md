@@ -147,14 +147,14 @@ Every stage of `mesh.wgsl` enforces a specific geometric invariant:
   3. **Studio headlight & hemisphere (`frame.view_flags.x ≥ 0.5`):** Combines Z-up sky hemisphere (`0.30..0.50`), key Lambert (`0.52 * max(n · key_dir, 0)`), opposite fill (`0.22 * max(n · fill_dir, 0)` with `fill_dir = normalize(-key_dir.x, -key_dir.y, 0.45)`), and subtle Blinn-Phong (`0.09 * max(n · half_v, 0)^28`).
   4. **Selection, hover & `XRay` Fresnel (`|style - 4.0| < 0.25`):** `FLAG_SELECTED` (`1u`) blends `70%` toward `#FFF214` yellow `vec3(1.0, 0.95, 0.08)` and `FLAG_HOVERED` (`2u`) blends `28%` toward cyan `vec3(0.15, 0.62, 0.78)`. In `XRay` mode, opacity follows a quadratic rim-Fresnel curve `alpha = clamp(0.32 + 0.35 * (1 - clamp(n · view_dir, 0, 1))², 0.25, 0.78)`, keeping front-facing walls `32%` translucent so internal bores show through while grazing silhouettes brighten to `67%`.
 
-### Analytical pixel-square `band_area` AA, screen-affine `plane_z` seams & 9-vertex SDF arrowheads (`crates/render/src/shaders/ribbon.wgsl:69:95`, `128:185`, `197:277`)
+### Analytical pixel-square `band_area` AA, screen-affine `plane_z` seams & 9-vertex SDF arrowheads (`crates/render/src/shaders/ribbon.wgsl:69:94`, `100:195`, `197:277`)
 
 ![Analytical pixel-square band_area coverage, 2-tap Reverse-Z plane_z board seams, and 9-vertex SDF arrowhead](../screenshots/tutorials/explain-04-ribbon-aa.png)
 
 Rendering `1.5 px` CAD curves, BRep creases, touching board perimeters, and vector arrowheads with uniform subpixel crispness requires solving three classical rasterization failures in `ribbon.wgsl`: diagonal brightness ripple, homogeneous behind-eye line inversion, and tilted-plane seam Z-fighting.
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:69:95"
+--8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:69:94"
 ```
 
 **1. Exact unit-pixel-square trapezoid CDF (`box_cdf` and `band_area`).** Approximating pixel coverage with a radial `smoothstep` treats every pixel as a circular disk rather than a `[-0.5, +0.5]²` unit square, causing diagonal lines to beat in apparent width and brightness as they cross pixel centers. Consider projecting a unit square `(u, v) ∈ [-0.5, +0.5]²` onto the stroke's unit normal `g = (gx, gy)` with `a = |gx|` and `b = |gy|`. The projected coordinate `t = gx * u + gy * v` is the sum of two independent uniform random variables on `[-a/2, +a/2]` and `[-b/2, +b/2]`. Their convolution is an exact symmetric **trapezoid probability density** supported on `[-hi, +hi]` where `hi = 0.5 * (a + b)`, with a flat central plateau on `[-lo, +lo]` where `lo = 0.5 * |a - b|` of height `1 / m` (`m = max(a, b)`), and linear corner ramps on `[lo, hi]` of slope `1 / (a * b)`. Integrating this density from `-hi` to `t` yields the exact closed-form cumulative distribution `box_cdf(t, hi, lo, m, q)` (`q = 2 * a * b`):
@@ -166,7 +166,7 @@ Rendering `1.5 px` CAD curves, BRep creases, touching board perimeters, and vect
 The exact fraction of the pixel square covered by a stroke of half-width `hw` centered at distance `d` is therefore `band_area(d, hw, g) = box_cdf(hw - d) + box_cdf(hw + d) - 1.0`—producing `0.00%` subpixel ripple across all orientations (`0°..90°`), bounded by `FILTER_REACH = √2 / 2 ≈ 0.70711` (half the unit square diagonal).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:128:185"
+--8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:100:195"
 ```
 
 **2. Homogeneous Reverse-Z near-plane clip (`c.z - c.w ≤ 0`) & 9-vertex tucked SDF arrowheads.** Before dividing by `c.w`, `vs_main` first tests back-facing solid edges via `face_normal`—which multiplies `cof(M)` by `sgn = select(1.0, -1.0, det < 0.0)` so mirrored instances keep outward `oct16×2` normals—and culls edges on opaque uncut solids when both adjacent faces point away from the eye (`dot(n0, to_eye) < -0.035 && dot(n1, to_eye) < -0.035`). Next, in WebGPU Reverse-Z, points in front of the near plane satisfy `0 < c.z ≤ c.w` (`z_ndc = c.z / c.w ≤ 1`), whereas points closer than `z_near` or behind the camera (`c.w ≤ 0 < c.z`) have `f = c.z - c.w > 0`. Evaluating `f0 = c0.z - c0.w` and `f1 = c1.z - c1.w` in 4D homogeneous space and interpolating `e0 = mix(c0, c1, t0)` at `t0 = f0 / (f0 - f1)` clips segments cleanly at `z_ndc = 1.0` before perspective division.
@@ -187,14 +187,14 @@ Instead, `mesh_pipe` runs with **zero** polygon bias, and `ribbon.wgsl` exploits
 
 In `fs_main`, `plane_z` samples `scene_depth` on both sides of the mathematical seam at `centre ± nrm * reach` where `reach = 0.52 * (|nrm.x| + |nrm.y|) + 0.16` guarantees pixel centers strictly straddle the seam at every angle. `axis_grad` measures finite-difference slopes `(gx, gy)` using an asymmetric minmod guard—accepting outward up-slope `df = z_out - z0 ≥ 0`, rejecting silhouette depth cliffs `|df| ≥ max(0.20 * z0, 2e-3)` or background `z ≤ 0`, and taking `max(df, db)` when sloping away so foreground silhouettes never extrapolate forward—and evaluates both adjacent tangent planes **back at `centre`**: `z0 + gx * d.x + gy * d.y`. Taking `z_straddle = min(plane_left, plane_right)` reconstructs exact `z_ax` along coplanar board joints and `90°` concave corners while keeping hidden under-ribs `100%` occluded, and `z_wing` trims outer ribbon wings (`|s_off| > 0.45`) cleanly behind true foreground occluders (`z_wing > z_ax + fg_tol`).
 
-### World-spaced Potree splats & scale-invariant Reverse-Z Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:120:192`, `crates/render/src/shaders/clip.wgsl:197:230`)
+### World-spaced Potree splats & scale-invariant Reverse-Z Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:91:192`, `crates/render/src/shaders/clip.wgsl:197:230`)
 
 ![Integer pixel-snapped Potree splat discs and scale-invariant Reverse-Z Eye-Dome Lighting](../screenshots/tutorials/explain-04-potree-edl.png)
 
 `point.wgsl` and `clip.wgsl` (`fs_edl`) render dense LiDAR / Potree point clouds alongside standalone CAD reference `Point` entities from the same `MarkerDot` buffer by branching on the sign of `d.radius_px`:
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:120:192"
+--8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:91:192"
 ```
 
 ```wgsl
@@ -365,7 +365,7 @@ Finally, Stage 6 (`widget_mesh.rs` + `gizmo.wgsl` + `gizmo_gpu.rs`) renders the 
 
 ### Step 12 · `crates/render/src/widget_mesh.rs`
 
-`widget_mesh.rs` procedurally lathes the constant-CSS-pixel 13-handle 3D Gumball mesh (`gizmo_vertices`, `~18.9k` vertices across `24`-sided shafts of radius `2.2 px`, `14 px` × `5.5 px` cones, `5 px` scale spheres at `BALL_AT`, `[22..34]² px` planar translation slabs, `1.8 px` quarter-torus rotation arcs, and the `6 px` center hub across handle IDs `0..=12`), defines the `112 B` (`7 × 16 B`) `GizmoUniform`, computes `64 px`-aligned `2×`-supersampled sub-tile placement (`compute_gizmo_placement`), and verifies finiteness, bounds, and 13-handle completeness in `gizmo_mesh_is_finite_bounded_and_covers_all_13_handles`.
+`widget_mesh.rs` procedurally lathes the constant-CSS-pixel 13-handle 3D Gumball mesh (`gizmo_vertices`, `19,116` vertices across `24`-sided shafts of radius `2.2 px`, `14 px` × `5.5 px` cones, `5 px` scale spheres at `BALL_AT`, `[22..34]² px` planar translation slabs, `1.8 px` quarter-torus rotation arcs, and the `6 px` center hub across handle IDs `0..=12`), defines the `112 B` (`7 × 16 B`) `GizmoUniform`, computes `64 px`-aligned `2×`-supersampled sub-tile placement (`compute_gizmo_placement`), and verifies finiteness, bounds, and 13-handle completeness in `gizmo_mesh_is_finite_bounded_and_covers_all_13_handles`.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/widget_mesh.rs"
@@ -451,4 +451,4 @@ cargo xtest -p laika-viewer-render -- gizmo_mesh_is_finite_bounded_and_covers_al
 
 ## Validation
 
-Confirm that `cargo clippy -p laika-viewer-render --all-targets -- -D warnings` reports zero warnings, `cargo xtest -p laika-viewer-render` passes offline `naga` validation of all seven WGSL shaders and 13-handle Gumball bounds checks, `cargo check -p laika-viewer-render --target wasm32-unknown-unknown` compiles cleanly without native-only blocking calls, and `laika-viewer-cli verify-stages` builds and tests `Stage 04` in an isolated workspace.
+Confirm that `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` reports zero warnings, `cargo xtest -p laika-viewer-render` passes offline `naga` validation of all seven WGSL shaders and 13-handle Gumball bounds checks, `cargo check -p laika-viewer-render --target wasm32-unknown-unknown` compiles cleanly without native-only blocking calls, and `laika-viewer-cli verify-stages` builds and tests `Stage 04` in an isolated workspace.

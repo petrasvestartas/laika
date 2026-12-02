@@ -2,7 +2,7 @@
 
 Pure-Rust 3D CAD, presentation, CLI, and MCP viewer for the Laika geometry kernel (`laika_rs`, `laika_cpp`, `laika_py`, `laika_proto`, `laika_data`), built on `wgpu` 29 and `egui`/`eframe` 0.34 following the Craft layered architecture (`L0`–`L6` + `apps`).
 
-- **[12-Stage Tutorials](docs/README.md)**: retype and compile the complete viewer stage-by-stage (`Stage 01` → `Stage 12`).
+- **[13-Stage Tutorials](docs/README.md)**: retype and compile the complete viewer stage-by-stage (`Stage 01` → `Stage 13`).
 - **[Architecture](ARCHITECTURE.md)**: crate layer boundaries and rendering/command invariants.
 
 ## Run Locally (Native Desktop, CLI & MCP)
@@ -21,7 +21,7 @@ cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- exec \
 # Run pure-Rust MCP JSON-RPC 2.0 server over stdio
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- mcp
 
-# Compile, clippy-check, test, and wasm32-verify all 12 tutorial stages one-by-one
+# Compile, clippy-check, test, and wasm32-verify all 13 tutorial stages one-by-one
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
 ```
 

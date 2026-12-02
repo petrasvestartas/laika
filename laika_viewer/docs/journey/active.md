@@ -13,7 +13,7 @@ Build **Laika Viewer** across **13 strictly additive, individually compiled chap
 | `03` | `L1` | `crates/mesh` | `10` | [Octahedral normals, shells & Potree spacing](tutorial-three-mesh.md) | `oct32`/`oct16×2`, `1.5 px` pen, unwelded creases & Potree spacing |
 | `04` | `L1` | `crates/render` | `17` | [Reverse-Z passes, Potree EDL, grid & GTAO](tutorial-four-render.md) | Unlit CAD shading, `plane_z` + `band_area` seams, `fs_edl`, GTAO |
 | `05` | `L1` | `crates/render` | `8` | [Cropped GPU picking & technical diagrams](tutorial-five-picking.md) | `19×19` `Rg32Uint` + `AsyncPicker`, `tutorial-05-pick.png`, `16` visuals |
-| `06` | `L3` | `crates/doc` | `11` | [Document, Layer tree & Undo ring](tutorial-six-document.md) | `DisplaySettings`, `refresh_packet_instances`, `64`-step `UndoStack` |
+| `06` | `L3` | `crates/doc` | `11` | [Document, Layer tree & Undo stack](tutorial-six-document.md) | `DisplaySettings`, `refresh_packet_instances`, `64`-step `undo_stack` |
 | `07` | `L4` | `crates/io` | `9` | [Hostile-input gates, Potree 2.0 & `.laika`](tutorial-seven-formats.md) | `128 MiB` firewall, Potree `hierarchy.bin`/`octree.bin`, `.ply`/`.xyz` |
 | `08` | `L5` | `crates/engine` | `29` | [114 dotted `<area>.<thing>` engine commands](tutorial-eight-commands.md) | `114` commands + CAD shorthand aliases, `7/7` engine tests |
 | `09` | `L6` + `app` | `ui-egui` + `laika-viewer` | `30` | [Interactive `egui` workbench & 3D gestures](tutorial-nine-ui.md) | `Command:` dock, `Layers` tree, marquee/lasso, touch Gumball, desktop app |

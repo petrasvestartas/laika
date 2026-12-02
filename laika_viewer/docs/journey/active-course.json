@@ -21,7 +21,7 @@
     },
     {
       "id": "mesh",
-      "title": "Octahedral normals, boundary-only NURBS/BRep and Potree spacing",
+      "title": "Octahedral normals, f64 rebasing and analytic NURBS/BRep extraction",
       "page": "journey/tutorial-three-mesh.md",
       "prerequisites": ["model"],
       "chapters": [],
@@ -29,7 +29,7 @@
     },
     {
       "id": "render",
-      "title": "Flat-color default, Potree splat + EDL and half-res Arctic GTAO",
+      "title": "WebGPU Reverse-Z studio passes, analytical edge anti-aliasing, Potree EDL splats, CPlane grid and Arctic GTAO",
       "page": "journey/tutorial-four-render.md",
       "prerequisites": ["geometry", "mesh"],
       "chapters": [],
@@ -37,7 +37,7 @@
     },
     {
       "id": "picking",
-      "title": "Cropped Rg32Uint GPU picking, PNG snapshots and Wood diagrams",
+      "title": "Scissored Rg32Uint GPU picking, async readback, offscreen PNG snapshots and vector technical sheets",
       "page": "journey/tutorial-five-picking.md",
       "prerequisites": ["render"],
       "chapters": [],
@@ -45,7 +45,7 @@
     },
     {
       "id": "document",
-      "title": "Session-backed Document, Layer tree and lossless Undo ring",
+      "title": "CAD Document, Control Cages, Clipping Planes, and Lossless Undo",
       "page": "journey/tutorial-six-document.md",
       "prerequisites": ["geometry", "mesh", "picking"],
       "chapters": [],
@@ -53,7 +53,7 @@
     },
     {
       "id": "formats",
-      "title": "Hostile-input gates, Potree 2.0 octrees, .ply/.xyz/.obj and .laika",
+      "title": "Hostile-Input Gates, Potree 2.0 Octrees, PLY/OBJ/XYZ, and .laika Archives",
       "page": "journey/tutorial-seven-formats.md",
       "prerequisites": ["document"],
       "chapters": [],
@@ -61,7 +61,7 @@
     },
     {
       "id": "commands",
-      "title": "114 dotted engine commands, EDL, clipping and Session aliases",
+      "title": "114 CAD Engine Commands, NURBS Surfacing, Topological Editing, and Quadrature",
       "page": "journey/tutorial-eight-commands.md",
       "prerequisites": ["document", "formats"],
       "chapters": [],
@@ -69,7 +69,7 @@
     },
     {
       "id": "ui",
-      "title": "Minimal Session Viewer egui interface, Command Dock and Layers tab",
+      "title": "Interactive egui workbench, Command Dock, Layers tree and 3D gestures",
       "page": "journey/tutorial-nine-ui.md",
       "prerequisites": ["picking", "commands"],
       "chapters": [],
@@ -85,7 +85,7 @@
     },
     {
       "id": "cli",
-      "title": "Headless CLI, 26-PNG gallery and 13-stage compiler verifier",
+      "title": "Headless CLI, 26-figure gallery and 13-stage compiler verifier",
       "page": "journey/tutorial-eleven-cli.md",
       "prerequisites": ["ui", "mcp"],
       "chapters": [],
@@ -93,7 +93,7 @@
     },
     {
       "id": "stage",
-      "title": "Stage math presentations, OpenType MATH TeX, Force Density and TNA",
+      "title": "Stage mathematical presentations, OpenType MATH TeX, FD and TNA",
       "page": "journey/tutorial-thirteen-stage.md",
       "prerequisites": ["document", "ui"],
       "chapters": [],
@@ -101,7 +101,7 @@
     },
     {
       "id": "web",
-      "title": "Zero-JS WebAssembly viewer, standalone Trunk bundle and Chrome WebGPU",
+      "title": "Zero-JS WebAssembly viewer, Trunk bundle and Chrome WebGPU",
       "page": "journey/tutorial-twelve-web.md",
       "prerequisites": ["cli", "stage"],
       "chapters": [],
