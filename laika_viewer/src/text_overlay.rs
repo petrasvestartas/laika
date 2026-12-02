@@ -91,49 +91,41 @@ impl CadTextPainter {
                 ]
             });
             let size = rec.text_size_pt.unwrap_or(14.5).clamp(6.0, 96.0);
-            let expr = self.layout_expr(src).clone();
-            paint_expr_at(&clipped, &mut self.atlas, &expr, pt, size, color, Some(bg));
+            if let Some(expr) = get_or_layout(&mut self.cache, &self.fonts, &self.palette, src) {
+                paint_expr_at(&clipped, &mut self.atlas, expr, pt, size, color, Some(bg));
+            }
             drawn += 1;
             if drawn >= MAX_DRAWN_LABELS {
                 break;
             }
         }
     }
+}
 
-    fn layout_expr(&mut self, src: &str) -> &Expr {
-        if !self.cache.contains_key(src) {
-            if self.cache.len() >= MAX_EXPR_CACHE
-                && let Some(evict) = self.cache.keys().next().cloned()
-            {
-                self.cache.remove(&evict);
-            }
-            let pure_math = src.starts_with('$')
-                && src.ends_with('$')
-                && src.len() >= 2
-                && !src[1..src.len() - 1].contains('$');
-            let expr = if pure_math {
-                typeset(&self.fonts, &src[1..src.len() - 1], &self.palette, false)
-            } else {
-                prose(&self.fonts, src, &self.palette, 48.0, true)
-            };
-            self.cache.insert(src.to_owned(), expr);
+fn get_or_layout<'a>(
+    cache: &'a mut HashMap<String, Expr>,
+    fonts: &Fonts,
+    palette: &HashMap<String, Rgba>,
+    src: &str,
+) -> Option<&'a Expr> {
+    if !cache.contains_key(src) {
+        if cache.len() >= MAX_EXPR_CACHE
+            && let Some(evict) = cache.keys().next().cloned()
+        {
+            cache.remove(&evict);
         }
-        match self.cache.get(src) {
-            Some(e) => e,
-            None => {
-                static EMPTY: Expr = Expr {
-                    prims: Vec::new(),
-                    w: 0.0,
-                    h: 0.0,
-                    d: 0.0,
-                    align: None,
-                    parts: Vec::new(),
-                    unknown: Vec::new(),
-                };
-                &EMPTY
-            }
-        }
+        let pure_math = src.starts_with('$')
+            && src.ends_with('$')
+            && src.len() >= 2
+            && !src[1..src.len() - 1].contains('$');
+        let expr = if pure_math {
+            typeset(fonts, &src[1..src.len() - 1], palette, false)
+        } else {
+            prose(fonts, src, palette, 48.0, true)
+        };
+        cache.insert(src.to_owned(), expr);
     }
+    cache.get(src)
 }
 
 /// Paint the square single-selection nameplate badge using `Noto Sans` (zero `NewCM` dependency).

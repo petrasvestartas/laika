@@ -15,6 +15,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod aliases;
+pub mod canonical_laika;
 pub mod commands_clip;
 pub mod commands_curves_ext;
 pub mod commands_edit;
@@ -44,6 +45,7 @@ mod tests_edit_query;
 #[cfg(test)]
 mod tests_modeling;
 
+pub use canonical_laika::save_canonical_laika;
 pub use parse::run_command_line;
 pub use registry::{COMMANDS, find_command, matching_commands, run_by_id};
 pub use spec::{CommandOutput, CommandSpec, ParamSpec};

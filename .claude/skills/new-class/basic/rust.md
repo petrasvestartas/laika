@@ -1,29 +1,27 @@
 # New Basic Class - Rust Template
 
-## Implementation (src/name.rs)
+## Implementation (`laika_rs/src/name.rs`)
 
 ```rust
-use uuid::Uuid;
-use serde::{Serialize, Deserialize};
-use std::ops::{Index, IndexMut};
+use std::cell::OnceCell;
 use std::fs;
+use std::ops::Index;
+use std::ops::IndexMut;
+use uuid::Uuid;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone)]
 pub struct Name {
-    pub guid: String,
+    guid: OnceCell<String>,
     pub name: String,
-    #[serde(rename = "x")]
     _x: f64,
-    #[serde(rename = "y")]
     _y: f64,
-    #[serde(rename = "z")]
     _z: f64,
 }
 
 impl Name {
     pub fn new(x: f64, y: f64, z: f64) -> Self {
         Self {
-            guid: Uuid::new_v4().to_string(),
+            guid: OnceCell::new(),
             name: "my_name".to_string(),
             _x: x,
             _y: y,
@@ -31,44 +29,53 @@ impl Name {
         }
     }
 
-    pub fn str(&self) -> String {
-        format!("Name({}, {}, {})", self._x, self._y, self._z)
-    }
-
-    pub fn repr(&self) -> String {
-        format!("Name(\n  name={},\n  x={},\n  y={},\n  z={}\n)",
-                self.name, self._x, self._y, self._z)
+    pub fn guid(&self) -> &str {
+        self.guid.get_or_init(|| Uuid::new_v4().to_string())
     }
 
     pub fn is_valid(&self) -> bool {
-        !self._x.is_nan() && !self._y.is_nan() && !self._z.is_nan()
+        self._x.is_finite() && self._y.is_finite() && self._z.is_finite()
     }
 
     pub fn duplicate(&self) -> Self {
         let mut copy = self.clone();
-        copy.guid = Uuid::new_v4().to_string();
+        copy.guid = OnceCell::new();
         copy
     }
 
-    pub fn jsondump(&self) -> serde_json::Value {
-        serde_json::json!({
-            "guid": self.guid,
+    pub fn file_json_dumps(&self) -> String {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "guid": self.guid(),
             "name": self.name,
             "type": "Name",
             "x": self._x,
             "y": self._y,
-            "z": self._z
-        })
+            "z": self._z,
+        }))
+        .unwrap()
     }
 
-    pub fn json_dump(&self, filename: &str) {
-        let json = serde_json::to_string_pretty(&self.jsondump()).unwrap();
-        fs::write(filename, json).unwrap();
+    pub fn file_json_loads(raw: &str) -> Self {
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let mut out = Self::new(
+            v["x"].as_f64().unwrap(),
+            v["y"].as_f64().unwrap(),
+            v["z"].as_f64().unwrap(),
+        );
+        out.name = v["name"].as_str().unwrap_or("my_name").to_string();
+        if let Some(g) = v["guid"].as_str().filter(|s| !s.is_empty()) {
+            let _ = out.guid.set(g.to_string());
+        }
+        out
     }
 
-    pub fn json_load(filename: &str) -> Self {
-        let data = fs::read_to_string(filename).unwrap();
-        serde_json::from_str(&data).unwrap()
+    pub fn file_json_dump(&self, filename: &str) -> Result<(), String> {
+        fs::write(filename, self.file_json_dumps()).map_err(|e| e.to_string())
+    }
+
+    pub fn file_json_load(filename: &str) -> Result<Self, String> {
+        let raw = fs::read_to_string(filename).map_err(|e| e.to_string())?;
+        Ok(Self::file_json_loads(&raw))
     }
 }
 
@@ -106,15 +113,9 @@ impl PartialEq for Name {
         self._x == other._x && self._y == other._y && self._z == other._z
     }
 }
-
-impl std::fmt::Display for Name {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.str())
-    }
-}
 ```
 
-## lib.rs Registration
+## Registration (`laika_rs/src/lib.rs` & `laika_rs/src/mini_test.rs`)
 
 ```rust
 pub mod name;

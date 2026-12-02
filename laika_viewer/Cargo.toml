@@ -105,9 +105,19 @@ workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["headless", "ui", "stage", "mcp", "potree", "arctic", "nurbs-gpu"]
+headless = []
+ui = ["dep:egui", "dep:eframe", "dep:laika-viewer-ui-egui"]
+stage = ["ui", "dep:laika-viewer-stage"]
+mcp = ["dep:laika-viewer-mcp"]
+potree = ["laika-viewer-io/potree"]
+arctic = ["laika-viewer-render/arctic"]
+nurbs-gpu = ["laika-viewer-render/nurbs-gpu", "laika-viewer-doc/nurbs-gpu"]
+
 [dependencies]
-eframe.workspace = true
-egui.workspace = true
+eframe = { workspace = true, optional = true }
+egui = { workspace = true, optional = true }
 getrandom.workspace = true
 laika_rs.workspace = true
 laika-viewer-model.workspace = true
@@ -117,16 +127,17 @@ laika-viewer-render.workspace = true
 laika-viewer-doc.workspace = true
 laika-viewer-io.workspace = true
 laika-viewer-engine.workspace = true
-laika-viewer-ui-egui.workspace = true
-laika-viewer-stage.workspace = true
-laika-viewer-mcp.workspace = true
+laika-viewer-ui-egui = { workspace = true, optional = true }
+laika-viewer-stage = { workspace = true, optional = true }
+laika-viewer-mcp = { workspace = true, optional = true }
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+wgpu.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 flate2.workspace = true
 js-sys.workspace = true
 log.workspace = true
-serde_json.workspace = true
-serde_yaml_ng.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys.workspace = true

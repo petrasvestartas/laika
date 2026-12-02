@@ -1,14 +1,13 @@
 //! Browser WebGPU runtime (`#[wasm_bindgen(start)]`) mounting `LaikaWorkbench` on `#canvas`
-//! with concurrent scene preloading, live hot-swap, and JSON command bridges.
+//! with concurrent scene preloading and live hot-swap (`web_api` hosts JS/WASM bridges).
 
+#[cfg(feature = "stage")]
 use crate::stage_host::StageHost;
 use crate::url_params::{
-    apply_boot_scene, apply_url_options, fetch_reload_scene, install_message_listener,
-    set_canvas_attrs,
+    apply_boot_scene, apply_url_options, install_message_listener, set_canvas_attrs,
 };
 use laika_viewer_doc::Document;
 use laika_viewer_ui_egui::LaikaWorkbench;
-use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
@@ -17,7 +16,7 @@ use wasm_bindgen::prelude::*;
 thread_local! {
     static RUNNER: RefCell<Option<eframe::WebRunner>> = const { RefCell::new(None) };
     static EGUI_CTX: RefCell<Option<eframe::egui::Context>> = const { RefCell::new(None) };
-    static RELOAD_GEN: Cell<u64> = const { Cell::new(0) };
+    pub(crate) static RELOAD_GEN: Cell<u64> = const { Cell::new(0) };
 }
 
 #[derive(Default)]
@@ -123,8 +122,14 @@ async fn start_on_canvas() -> Result<(), JsValue> {
             eframe::WebOptions::default(),
             Box::new(move |cc| {
                 EGUI_CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
-                let mut app =
-                    LaikaWorkbench::new(cc, doc).with_stage(Box::new(StageHost::new(stage_base)));
+                #[allow(unused_mut)]
+                let mut app = LaikaWorkbench::new(cc, doc);
+                #[cfg(feature = "stage")]
+                {
+                    app = app.with_stage(Box::new(StageHost::new(stage_base)));
+                }
+                #[cfg(not(feature = "stage"))]
+                let _ = stage_base;
                 app.ui_state.loading_scene = async_boot.then(|| "Loading scene...".to_owned());
                 app.ui_state.stage_deck = stage_deck;
                 app.ui_state.stage_theme = stage_theme;
@@ -149,7 +154,7 @@ async fn start_on_canvas() -> Result<(), JsValue> {
     }
     let _ = canvas.set_attribute("data-laika-shell-ready", "1");
     RUNNER.with(|slot| *slot.borrow_mut() = Some(runner));
-    install_message_listener(&window, reload_scene);
+    install_message_listener(&window, crate::web_api::reload_scene);
     if async_boot {
         let early = {
             let mut state = boot_state.borrow_mut();
@@ -168,7 +173,7 @@ async fn start_on_canvas() -> Result<(), JsValue> {
     Ok(())
 }
 
-fn with_app<R>(f: impl FnOnce(&mut LaikaWorkbench) -> R) -> Option<R> {
+pub(crate) fn with_app<R>(f: impl FnOnce(&mut LaikaWorkbench) -> R) -> Option<R> {
     RUNNER.with(|slot| {
         let mut borrow = slot.borrow_mut();
         let mut app = borrow.as_mut()?.app_mut::<LaikaWorkbench>()?;
@@ -176,7 +181,7 @@ fn with_app<R>(f: impl FnOnce(&mut LaikaWorkbench) -> R) -> Option<R> {
     })
 }
 
-fn request_repaint() {
+pub(crate) fn request_repaint() {
     EGUI_CTX.with(|c| {
         if let Some(ctx) = c.borrow().as_ref() {
             ctx.request_repaint();
@@ -206,7 +211,7 @@ fn finish_boot(
     }
 }
 
-fn hot_swap_scene(scene: crate::scene::Scene) {
+pub(crate) fn hot_swap_scene(scene: crate::scene::Scene) {
     with_app(|app| {
         app.ui_state.loading_scene = None;
         let camera = app.doc.camera.clone();
@@ -222,46 +227,4 @@ fn hot_swap_scene(scene: crate::scene::Scene) {
         set_canvas_attrs(app.doc.records.len(), false);
     });
     request_repaint();
-}
-
-#[wasm_bindgen]
-pub fn reload_scene(url: Option<String>) {
-    let generation = RELOAD_GEN.with(|g| {
-        let next = g.get().wrapping_add(1);
-        g.set(next);
-        next
-    });
-    wasm_bindgen_futures::spawn_local(async move {
-        let Some(win) = web_sys::window() else { return };
-        if let Ok(scene) = fetch_reload_scene(&win, url).await
-            && RELOAD_GEN.with(|g| g.get() == generation)
-        {
-            hot_swap_scene(scene);
-        }
-    });
-}
-
-#[wasm_bindgen]
-pub fn execute_command_json(line: &str) -> String {
-    with_app(|app| match app.execute_line(line) {
-        Ok(msg) => {
-            request_repaint();
-            json!({
-                "ok": true,
-                "message": msg,
-                "objects": app.doc.records.len(),
-                "revision": app.doc.revision,
-            })
-            .to_string()
-        }
-        Err(err) => json!({ "ok": false, "error": err }).to_string(),
-    })
-    .unwrap_or_else(|| json!({ "ok": false, "error": "viewer not ready" }).to_string())
-}
-
-#[wasm_bindgen]
-pub fn ui_state_json() -> String {
-    with_app(|app| serde_json::to_string(&app.ui_state).ok())
-        .flatten()
-        .unwrap_or_else(|| "{}".to_owned())
 }

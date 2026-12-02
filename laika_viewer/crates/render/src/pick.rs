@@ -12,8 +12,14 @@ use {
     laika_viewer_model::{Error, Result},
 };
 
-pub const PICK_WGSL: &str = include_str!("shaders/pick.wgsl");
-pub const NURBS_PICK_WGSL: &str = include_str!("shaders/nurbs_pick.wgsl");
+pub const PICK_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/pick.wgsl"),
+);
+pub const NURBS_PICK_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/nurbs_pick.wgsl"),
+);
 pub const PICK_RADIUS: u32 = 9;
 pub const MAX_PICK_DIM: u32 = 2 * PICK_RADIUS + 1;
 pub const PICK_ROW_BYTES: u32 = 256;
@@ -74,7 +80,7 @@ pub(crate) fn encode_pick_pass(
     filter: PickFilter,
 ) {
     let (id_tex, id_view, depth_view) = targets;
-    let [idx_cnt, _, str_cnt, mrk_cnt] = gpu.counts;
+    let (idx_cnt, str_cnt, mrk_cnt) = (gpu.index_count, gpu.stroke_count, gpu.marker_count);
     {
         let mut pass = begin_cad_pass(enc, id_view, depth_view, Some(wgpu::Color::TRANSPARENT));
         pass.set_viewport(0.0, 0.0, win.w as f32, win.h as f32, 0.0, 1.0);

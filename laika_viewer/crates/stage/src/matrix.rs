@@ -1,7 +1,9 @@
 //! Square-cell matrix layout: vivid pink/blue sign fills, luminance-contrasted numeric
-//! entries, sparsity patterns (`> 14 × 14`), row/column labels, and cell group indices.
+//! entries, sparsity patterns (`> 14 × 14`), and cell group indices.
 
 use crate::deck::MatrixSpec;
+use crate::layout::TypesetMode;
+use crate::matrix_labels::{MatrixMetrics, append_matrix_labels_and_name};
 use crate::run_types::Stage;
 use crate::tex::{Expr, Prim, Rgba, Shape};
 use std::collections::HashMap;
@@ -20,7 +22,7 @@ impl Stage {
                         if spec.pattern {
                             blank.clone()
                         } else {
-                            self.typeset(t, 1, 0.0)
+                            self.typeset(t, TypesetMode::InlineMath, 0.0)
                         }
                     })
                     .collect()
@@ -58,12 +60,12 @@ impl Stage {
         let rl: Vec<Rc<Expr>> = spec
             .rowlabels
             .iter()
-            .map(|t| self.typeset(t, 1, 0.0))
+            .map(|t| self.typeset(t, TypesetMode::InlineMath, 0.0))
             .collect();
         let cl: Vec<Rc<Expr>> = spec
             .collabels
             .iter()
-            .map(|t| self.typeset(t, 1, 0.0))
+            .map(|t| self.typeset(t, TypesetMode::InlineMath, 0.0))
             .collect();
         let rlw = rl.iter().map(|x| x.w * ls).fold(0.0_f32, f32::max);
         let left = if rl.is_empty() { 0.0 } else { rlw + 0.3 };
@@ -75,31 +77,24 @@ impl Stage {
             ..Expr::default()
         };
         let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
-        let push = |out: &mut Expr, p: Prim| {
-            out.prims.push(p);
-            out.prims.len() - 1
-        };
         let neutral = self.color(Some("cell"), "cell");
-        let mut cell_idx = vec![vec![usize::MAX; cols]; rows];
+        let mut cell_idx: Vec<Vec<Option<usize>>> = vec![vec![None; cols]; rows];
         let mut fills = vec![vec![neutral; cols]; rows];
         let (ink, ground) = (self.color(Some("ink"), "ink"), self.color(Some("bg"), "bg"));
         if spec.pattern {
-            push(
-                &mut out,
-                Prim {
-                    shape: Shape::Rect {
-                        w: mw,
-                        h: mh,
-                        radius: 0.0,
-                        fill: 1.0,
-                        stroke: 0.0,
-                    },
-                    x: left,
-                    y: top,
-                    color: Some(neutral),
-                    part: None,
+            out.prims.push(Prim {
+                shape: Shape::Rect {
+                    w: mw,
+                    h: mh,
+                    radius: 0.0,
+                    fill: 1.0,
+                    stroke: 0.0,
                 },
-            );
+                x: left,
+                y: top,
+                color: Some(neutral),
+                part: None,
+            });
         }
         for r in 0..rows {
             for c in 0..cols {
@@ -124,44 +119,40 @@ impl Stage {
                     None if entry.starts_with('-') => -1,
                     None => 1,
                 };
+                if spec.pattern && sign == 0 {
+                    continue;
+                }
                 let color = match (named, sign) {
                     (Some(n), _) => self.color(Some(&n), "cell"),
                     (None, 1) if spec.signs => self.color(Some("pos"), "pos"),
                     (None, -1) if spec.signs => self.color(Some("neg"), "neg"),
                     _ => neutral,
                 };
-                if spec.pattern && sign == 0 {
-                    continue;
-                }
                 fills[r][c] = color;
-                cell_idx[r][c] = push(
-                    &mut out,
-                    Prim {
-                        shape: Shape::Rect {
-                            w: cw,
-                            h: ch,
-                            radius: 0.0,
-                            fill: 1.0,
-                            stroke: 0.0,
-                        },
-                        x: left + c as f32 * (cw + g),
-                        y: top + r as f32 * (ch + g),
-                        color: Some(color),
-                        part: None,
+                out.prims.push(Prim {
+                    shape: Shape::Rect {
+                        w: cw,
+                        h: ch,
+                        radius: 0.0,
+                        fill: 1.0,
+                        stroke: 0.0,
                     },
-                );
+                    x: left + c as f32 * (cw + g),
+                    y: top + r as f32 * (ch + g),
+                    color: Some(color),
+                    part: None,
+                });
+                cell_idx[r][c] = Some(out.prims.len() - 1);
             }
         }
         let light = |c: Rgba| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
         for r in 0..rows {
             for c in 0..cols {
-                if cell_idx[r][c] == usize::MAX {
-                    continue;
-                }
+                let Some(ci) = cell_idx[r][c] else { continue };
                 let ex = &entries[r][c];
                 let x = left + c as f32 * (cw + g) + (cw - ex.w * e) / 2.0;
                 let y = top + r as f32 * (ch + g) + ch / 2.0 + (ex.h - ex.d) * e / 2.0;
-                let mut ids = vec![cell_idx[r][c]];
+                let mut ids = vec![ci];
                 let fill = light(fills[r][c]);
                 let on = if (light(ink) - fill).abs() >= (light(ground) - fill).abs() {
                     ink
@@ -175,7 +166,8 @@ impl Stage {
                     q.y = y + p.y * e;
                     q.shape = p.shape.resized(e);
                     q.part = None;
-                    ids.push(push(&mut out, q));
+                    out.prims.push(q);
+                    ids.push(out.prims.len() - 1);
                 }
                 for k in [format!("{r},{c}"), format!("{r},:"), format!(":,{c}")] {
                     groups.entry(k).or_default().extend(ids.iter().copied());
@@ -184,83 +176,20 @@ impl Stage {
                     .entry("entries".into())
                     .or_default()
                     .extend(ids[1..].iter().copied());
-                groups
-                    .entry("cells".into())
-                    .or_default()
-                    .push(cell_idx[r][c]);
+                groups.entry("cells".into()).or_default().push(ci);
             }
         }
-        let dim = self.color(Some("dim"), "dim");
-        for (r, lab) in rl.iter().enumerate() {
-            let y = top + r as f32 * (ch + g) + ch / 2.0 + (lab.h - lab.d) * ls / 2.0;
-            let x = left - 0.3 - lab.w * ls;
-            for p in &lab.prims {
-                let mut q = *p;
-                q.x = x + p.x * ls;
-                q.y = y + p.y * ls;
-                if let Shape::Glyph { font, gid, size } = p.shape {
-                    q.shape = Shape::Glyph {
-                        font,
-                        gid,
-                        size: size * ls,
-                    };
-                }
-                q.color = q.color.or(Some(dim));
-                let i = push(&mut out, q);
-                groups.entry("labels".into()).or_default().push(i);
-                groups.entry(format!("{r},:")).or_default().push(i);
-            }
-        }
-        for (c, lab) in cl.iter().enumerate() {
-            let y = top - 0.28;
-            let x = left + c as f32 * (cw + g) + (cw - lab.w * ls) / 2.0;
-            out.h = out.h.max(-(y - lab.h * ls));
-            for p in &lab.prims {
-                let mut q = *p;
-                q.x = x + p.x * ls;
-                q.y = y - lab.d * ls + p.y * ls;
-                if let Shape::Glyph { font, gid, size } = p.shape {
-                    q.shape = Shape::Glyph {
-                        font,
-                        gid,
-                        size: size * ls,
-                    };
-                }
-                q.color = q.color.or(Some(dim));
-                let i = push(&mut out, q);
-                groups.entry("labels".into()).or_default().push(i);
-                groups.entry(format!(":,{c}")).or_default().push(i);
-            }
-        }
-        if let Some(name) = &spec.name {
-            let nb = self.typeset(name, 1, 0.0);
-            let ns = 0.9_f32;
-            let y = top + mh + 0.3 + nb.h * ns;
-            let x = left + (mw - nb.w * ns) / 2.0;
-            out.d = y + nb.d * ns;
-            for p in &nb.prims {
-                let mut q = *p;
-                q.x = x + p.x * ns;
-                q.y = y + p.y * ns;
-                if let Shape::Glyph { font, gid, size } = p.shape {
-                    q.shape = Shape::Glyph {
-                        font,
-                        gid,
-                        size: size * ns,
-                    };
-                }
-                let i = push(&mut out, q);
-                groups.entry("name".into()).or_default().push(i);
-            }
-            out.w = out.w.max(x + nb.w * ns);
-        }
-        let min_x = out.prims.iter().map(|p| p.x).fold(0.0_f32, f32::min);
-        if min_x < 0.0 {
-            for p in &mut out.prims {
-                p.x -= min_x;
-            }
-            out.w -= min_x;
-        }
+        let mm = MatrixMetrics {
+            left,
+            top,
+            cw,
+            ch,
+            g,
+            mw,
+            mh,
+            ls,
+        };
+        append_matrix_labels_and_name(self, spec, &mm, &rl, &cl, &mut out, &mut groups);
         (out, groups)
     }
 }

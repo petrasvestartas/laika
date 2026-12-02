@@ -8,11 +8,23 @@ use crate::extract::{
 use crate::layout::{STROKE_ARROWHEAD, STROKE_SURFACE_EDGE, pack_rgba8};
 use crate::nurbs_gpu::{GpuCurveSpan, GpuSurfaceSpan, MAX_GPU_NURBS_ORDER};
 use crate::nurbs_spans::{
-    SpanStep, border_endpoints, is_seamless_border, push_cpu_surface_fallback, push_norm_knots,
+    SpanInterval, border_endpoints, is_seamless_border, push_cpu_surface_fallback, push_norm_knots,
     surface_span_steps,
 };
 use laika_rs::NurbsSurface;
 use laika_viewer_model::{Error, Result};
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpanGpuMeta {
+    pub cv_base: u32,
+    pub knot_base: u32,
+    pub order: u32,
+    pub object_row: u32,
+    pub color_rgba: u32,
+    pub domain_min: f64,
+    pub inv_domain: f64,
+    pub width_px: f32,
+}
 
 pub(crate) fn push_nurbs_surface(
     out: &mut DisplayBatch,
@@ -35,9 +47,9 @@ pub(crate) fn push_nurbs_surface(
     let (su_steps, sv_steps) = (surface_span_steps(srf, 0), surface_span_steps(srf, 1));
     let total_quads: usize = su_steps
         .iter()
-        .map(|a| a.2)
+        .map(|a| a.steps)
         .sum::<usize>()
-        .saturating_mul(sv_steps.iter().map(|b| b.2).sum::<usize>());
+        .saturating_mul(sv_steps.iter().map(|b| b.steps).sum::<usize>());
     if total_quads.saturating_mul(2) > limits.max_triangles {
         return Err(Error::out_of_bounds("NurbsSurface exceeds max_triangles"));
     }
@@ -73,18 +85,20 @@ pub(crate) fn push_nurbs_surface(
         let kv_base = push_norm_knots(&mut out.nurbs.knots, &srf.m_nurbsknot[1], v0, v1);
         let orders = (ou as u32) | ((ov as u32) << 16);
         let (inv_du, inv_dv) = (1.0 / (u1 - u0), 1.0 / (v1 - v0));
-        for &(span_u, [ua, ub], nu) in &su_steps {
-            for &(span_v, [va, vb], nv) in &sv_steps {
-                let q = (nu * nv) as u32;
+        for su in &su_steps {
+            let [ua, ub] = su.domain;
+            for sv in &sv_steps {
+                let [va, vb] = sv.domain;
+                let q = (su.steps * sv.steps) as u32;
                 out.nurbs.total_surf_quads = out.nurbs.total_surf_quads.saturating_add(q);
                 out.nurbs.surfaces.push(GpuSurfaceSpan {
                     prefix_quads: out.nurbs.total_surf_quads,
-                    steps_u: nu as u32,
-                    steps_v: nv as u32,
-                    cv_offset: cv_base + (span_u * cv + span_v) as u32,
+                    steps_u: su.steps as u32,
+                    steps_v: sv.steps as u32,
+                    cv_offset: cv_base + (su.knot_span * cv + sv.knot_span) as u32,
                     cv_stride_u: cv as u32,
-                    knot_u_offset: ku_base + span_u as u32,
-                    knot_v_offset: kv_base + span_v as u32,
+                    knot_u_offset: ku_base + su.knot_span as u32,
+                    knot_v_offset: kv_base + sv.knot_span as u32,
                     orders,
                     u0: ((ua - u0) * inv_du) as f32,
                     u1: ((ub - u0) * inv_du) as f32,
@@ -101,10 +115,9 @@ pub(crate) fn push_nurbs_surface(
             out,
             srf,
             [u0, u1, v0, v1],
-            [ku_base, kv_base],
+            (ku_base, kv_base),
             (&su_steps, &sv_steps),
-            [object_row, packed_edge],
-            border_w,
+            (object_row, packed_edge, border_w),
         );
         return Ok(());
     }
@@ -119,15 +132,13 @@ pub(crate) fn push_nurbs_surface(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_gpu_surface_borders(
     out: &mut DisplayBatch,
     srf: &NurbsSurface,
     [u0, u1, v0, v1]: [f64; 4],
-    [ku_base, kv_base]: [u32; 2],
-    (su_steps, sv_steps): (&[SpanStep], &[SpanStep]),
-    [object_row, packed_edge]: [u32; 2],
-    border_w: f32,
+    (ku_base, kv_base): (u32, u32),
+    (su_steps, sv_steps): (&[SpanInterval], &[SpanInterval]),
+    (object_row, color_rgba, width_px): (u32, u32, f32),
 ) {
     let diag = out.local_bounds.diagonal().max(1.0) as f32;
     let tol_sq = (diag * 1.0e-4) * (diag * 1.0e-4);
@@ -137,7 +148,7 @@ fn push_gpu_surface_borders(
             continue;
         }
         let along_v = border < 2;
-        let b_cv_base = out.nurbs.cvs.len() as u32;
+        let cv_base = out.nurbs.cvs.len() as u32;
         let len = if along_v { cv } else { cu };
         let (mut degenerated, mut first_eu) = (true, None::<[f32; 3]>);
         for k in 0..len {
@@ -166,36 +177,36 @@ fn push_gpu_surface_borders(
         if out.snap_endpoints.len() + 2 <= 256 {
             out.snap_endpoints.extend_from_slice(&[c_a, c_b]);
         }
-        let (spans, k_base, d0, inv_d, ord) = if along_v {
+        let (spans, knot_base, domain_min, inv_domain, order) = if along_v {
             (sv_steps, kv_base, v0, 1.0 / (v1 - v0), ov as u32)
         } else {
             (su_steps, ku_base, u0, 1.0 / (u1 - u0), ou as u32)
         };
-        emit_curve_spans(
-            out,
-            spans,
-            [b_cv_base, k_base, ord, object_row, packed_edge],
-            [d0, inv_d],
-            border_w,
-            false,
-            Some(border as u32),
-        );
+        let meta = SpanGpuMeta {
+            cv_base,
+            knot_base,
+            order,
+            object_row,
+            color_rgba,
+            domain_min,
+            inv_domain,
+            width_px,
+        };
+        emit_curve_spans(out, spans, meta, false, Some(border as u32));
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_curve_spans(
     out: &mut DisplayBatch,
-    spans: &[SpanStep],
-    [cv_base, k_base, ord, object_row, color_rgba]: [u32; 5],
-    [d0, inv_d]: [f64; 2],
-    width_px: f32,
+    spans: &[SpanInterval],
+    meta: SpanGpuMeta,
     end_arrow: bool,
     fixed_sub: Option<u32>,
 ) {
     let last_idx = spans.len().saturating_sub(1);
-    for (idx, &(sp_i, [ta, tb], steps)) in spans.iter().enumerate() {
-        let sc = steps.max(1) as u32;
+    for (idx, span) in spans.iter().enumerate() {
+        let [ta, tb] = span.domain;
+        let sc = span.steps.max(1) as u32;
         out.nurbs.total_curve_segs = out.nurbs.total_curve_segs.saturating_add(sc);
         let head_kind = if fixed_sub.is_some() {
             STROKE_SURFACE_EDGE
@@ -205,14 +216,14 @@ pub(crate) fn emit_curve_spans(
         out.nurbs.curves.push(GpuCurveSpan {
             prefix_segs: out.nurbs.total_curve_segs,
             seg_count: sc,
-            cv_offset: cv_base + sp_i as u32,
-            knot_offset: k_base + sp_i as u32,
-            t0: ((ta - d0) * inv_d) as f32,
-            t1: ((tb - d0) * inv_d) as f32,
-            width_px,
-            order: ord,
-            object_row,
-            color_rgba,
+            cv_offset: meta.cv_base + span.knot_span as u32,
+            knot_offset: meta.knot_base + span.knot_span as u32,
+            t0: ((ta - meta.domain_min) * meta.inv_domain) as f32,
+            t1: ((tb - meta.domain_min) * meta.inv_domain) as f32,
+            width_px: meta.width_px,
+            order: meta.order,
+            object_row: meta.object_row,
+            color_rgba: meta.color_rgba,
             head_kind,
             sub_id: fixed_sub.unwrap_or(idx as u32),
         });

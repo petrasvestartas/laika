@@ -244,10 +244,7 @@ mod tests {
         for (manifest_rel, forbidden) in rules {
             let content = std::fs::read_to_string(root.join(manifest_rel)).unwrap();
             let after_deps = content.split("[dependencies]").nth(1).unwrap_or("");
-            let deps_section = after_deps
-                .split("[dev-dependencies]")
-                .next()
-                .unwrap_or(after_deps);
+            let deps_section = after_deps.split("\n[").next().unwrap_or(after_deps);
             for bad in *forbidden {
                 assert!(
                     !deps_section.contains(bad),

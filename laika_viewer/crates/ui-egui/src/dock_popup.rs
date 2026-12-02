@@ -1,8 +1,9 @@
 //! Floating completion popup (`egui::Area` anchored above `Command:`), inline ghost
 //! suffix painter, and `Up`/`Down`/`Tab`/`Enter`/`Escape` dispatch for `LaikaWorkbench`.
 
-use crate::command_dock::move_cursor_to_end;
-use crate::completion::{CompletionItem, completion_choices, resolve_submitted_line};
+use crate::command_dock::{DockKeyInput, move_cursor_to_end};
+use crate::completion::{CompletionItem, resolve_submitted_line_with};
+use crate::stage_ext::ExtraVerb;
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{
@@ -16,6 +17,7 @@ impl LaikaWorkbench {
         resp: &egui::Response,
         muted: Color32,
         ink: Color32,
+        choices: &[CompletionItem],
     ) {
         if resp.has_focus() && self.ui_state.command_input.is_empty() {
             let cy = resp.rect.center().y;
@@ -30,19 +32,16 @@ impl LaikaWorkbench {
         if !self.ui_state.completion_visible || typed.is_empty() || typed.ends_with(' ') {
             return;
         }
-        let choices = completion_choices(typed);
         let Some(item) = choices.get(self.ui_state.completion_index) else {
             return;
         };
-        if !item
-            .display
-            .to_ascii_lowercase()
-            .starts_with(&typed.to_ascii_lowercase())
-            || item.display.chars().count() <= typed.chars().count()
-        {
+        let Some(head) = item.display.get(..typed.len()) else {
+            return;
+        };
+        if !head.eq_ignore_ascii_case(typed) || item.display.len() <= typed.len() {
             return;
         }
-        let suffix: String = item.display.chars().skip(typed.chars().count()).collect();
+        let suffix = &item.display[typed.len()..];
         let font = FontId::proportional(14.0);
         let w = ui.fonts_mut(|f| {
             f.layout_no_wrap(typed.to_owned(), font.clone(), ink)
@@ -60,34 +59,41 @@ impl LaikaWorkbench {
         &mut self,
         ctx: &egui::Context,
         id: Id,
-        nav: isize,
-        tab: bool,
-        enter: bool,
+        keys: DockKeyInput,
+        choices: &[CompletionItem],
+        extra: &[ExtraVerb],
         pending: &mut Option<String>,
     ) {
-        let choices = completion_choices(&self.ui_state.command_input);
-        if nav != 0 && !choices.is_empty() {
+        if keys.nav != 0 && !choices.is_empty() {
             self.ui_state.completion_visible = true;
             self.browsed_popup = true;
             let n = choices.len() as isize;
             self.ui_state.completion_index =
-                (self.ui_state.completion_index as isize + nav).rem_euclid(n) as usize;
+                (self.ui_state.completion_index as isize + keys.nav).rem_euclid(n) as usize;
         }
         if !choices.is_empty() {
             self.ui_state.completion_index = self.ui_state.completion_index.min(choices.len() - 1);
         }
-        if tab && let Some(item) = choices.get(self.ui_state.completion_index) {
+        if keys.tab
+            && let Some(item) = choices.get(self.ui_state.completion_index)
+        {
             self.ui_state.command_input.clone_from(&item.insert);
             self.ui_state.completion_visible = item.insert.ends_with(' ');
             self.browsed_popup = false;
             move_cursor_to_end(ctx, id, &self.ui_state.command_input);
         }
-        if enter {
+        if keys.enter {
             let chosen = self
                 .browsed_popup
                 .then(|| choices.get(self.ui_state.completion_index))
                 .flatten();
-            submit_line(&mut self.ui_state.command_input, pending, true, chosen);
+            submit_line(
+                &mut self.ui_state.command_input,
+                pending,
+                true,
+                chosen,
+                extra,
+            );
             self.ui_state.completion_visible = false;
             self.browsed_popup = false;
         }
@@ -153,6 +159,7 @@ pub(crate) fn submit_line(
     pending: &mut Option<String>,
     complete: bool,
     browsed: Option<&CompletionItem>,
+    extra: &[ExtraVerb],
 ) {
     if let Some(item) = browsed {
         if item.run_immediately {
@@ -163,7 +170,7 @@ pub(crate) fn submit_line(
         return;
     }
     let line = if complete {
-        resolve_submitted_line(input)
+        resolve_submitted_line_with(input, extra)
     } else {
         input.trim().to_owned()
     };

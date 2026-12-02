@@ -4,6 +4,7 @@
 use crate::deck::{Action, Chapter, Index, Theme};
 use crate::font::Fonts;
 use crate::geometry::Spatial;
+use crate::layout::TypesetMode;
 use crate::object::Obj;
 use crate::tex::{Expr, Rgba, Shape};
 use crate::tween::Tween;
@@ -122,7 +123,7 @@ pub struct Stage {
     pub(crate) pending: Vec<(f64, Action)>,
     pub title: (String, String, f64),
     pub say: (String, String, f64),
-    pub(crate) cache: HashMap<(String, u8, u32), Rc<Expr>>,
+    pub(crate) cache: HashMap<(TypesetMode, u32), HashMap<String, Rc<Expr>>>,
     pub(crate) labels: HashMap<String, [f32; 2]>,
     pub split: f32,
     pub spatial: usize,

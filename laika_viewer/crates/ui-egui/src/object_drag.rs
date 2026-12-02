@@ -83,7 +83,7 @@ impl ObjectDragState {
             doc.selection.select_sub(entity, SubTarget::Control(ctrl));
             let (plane, snaps) = (
                 slide_plane(doc, w_mm),
-                collect_packet_snaps(doc, pkt, true, None, 0.0),
+                collect_packet_snaps(doc, pkt, true, Some([vw, vh]), None, 0.0),
             );
             self.control = Some(MovingControl {
                 entity,
@@ -124,7 +124,7 @@ impl ObjectDragState {
         };
         let (plane, snaps) = (
             slide_plane(doc, base_mm),
-            collect_packet_snaps(doc, pkt, true, None, 0.0),
+            collect_packet_snaps(doc, pkt, true, Some([vw, vh]), None, 0.0),
         );
         self.moving = Some(MovingObjects {
             initials,

@@ -205,8 +205,9 @@ impl LaikaWorkbench {
                 ui.add_space(((depth + 1).min(8) as f32) * 10.0);
                 let _ = draw_expand_arrow(ui, None, row_h, tokens);
                 let w = (ui.available_width() - 3.0 * (row_h + 6.0)).max(24.0);
-                let r = draw_left_label(ui, w, row_h, &rec.name, ink)
-                    .on_hover_text(format!("{} ({})", rec.name, rec.kind));
+                let r = draw_left_label(ui, w, row_h, &rec.name, ink).on_hover_ui(|ui| {
+                    ui.label(format!("{} ({})", rec.name, rec.kind));
+                });
                 if r.clicked() {
                     let add = ui.input(|i| i.modifiers.shift);
                     let arg = json!({ "id": rec.id.0, "add": add });

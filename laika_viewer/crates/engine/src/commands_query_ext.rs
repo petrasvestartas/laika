@@ -28,12 +28,7 @@ pub const P_SNAP_GRID: &[ParamSpec] = &[
 ];
 
 fn state_out(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOutput> {
-    Ok(CommandOutput {
-        command_id: id.to_owned(),
-        message: msg.into(),
-        created: Vec::new(),
-        data,
-    })
+    Ok(CommandOutput::ok(id, msg, data))
 }
 
 pub fn cmd_select_by_name(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -72,6 +67,7 @@ pub fn cmd_select_by_name(doc: &mut Document, args: &Value) -> Result<CommandOut
     let n = found.len();
     doc.selection.selected = found;
     doc.selection.active_sub_id = None;
+    doc.bump_instance_revision();
     state_out(
         "select.by_name",
         format!("{n} selected: names containing `{stripped}`"),
@@ -106,6 +102,7 @@ pub fn cmd_select_small(doc: &mut Document, args: &Value) -> Result<CommandOutpu
     let n = found.len();
     doc.selection.selected = found;
     doc.selection.active_sub_id = None;
+    doc.bump_instance_revision();
     state_out(
         "select.small",
         format!("{n} selected: diagonal < {max_d} mm"),
@@ -131,7 +128,7 @@ pub fn cmd_select_lock(doc: &mut Document, args: &Value) -> Result<CommandOutput
     }
     doc.selection.selected.retain(|id| !targets.contains(id));
     if count > 0 {
-        doc.bump_revision();
+        doc.bump_instance_revision();
     }
     state_out(
         "select.lock",
@@ -149,7 +146,7 @@ pub fn cmd_select_unlock(doc: &mut Document, _args: &Value) -> Result<CommandOut
         }
     }
     if unlocked > 0 {
-        doc.bump_revision();
+        doc.bump_instance_revision();
     }
     state_out(
         "select.unlock",

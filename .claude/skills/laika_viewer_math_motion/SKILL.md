@@ -1,6 +1,6 @@
 ---
 name: laika_viewer_math_motion
-description: Which animation to use for what in a laika viewer stage deck, and which movements to cut - derive, add, move, fly, morph, solve, camera, project. Use when a step moves something, when reviewing animations, or when a slide feels busy.
+description: Which animation to use for what in a Laika Viewer Stage deck, and which movements to cut - derive, add, move, fly, morph, solve, camera, project. Use when a step moves something, when reviewing animations, or when a slide feels busy.
 argument-hint: <chapter or step>
 ---
 
@@ -31,6 +31,7 @@ Cut these:
 - **A step whose only change is a highlight** of what the sentence already names, unless the
   picture is crowded.
 
-Check a movement by looking at it half way: capture with `MID=300` (the capture script takes a
-frame that many milliseconds into each step). If the half-way frame shows something that is not
-true of the subject, such as an arrow lying where no quantity is, the animation is wrong.
+Verify animations both at 60 fps (`decks_play_through_at_60fps_and_swap_themes` in
+`laika_viewer/crates/stage/src/deck_tests.rs`) and mid-step (`~300 ms` into the transition): if
+the half-way frame shows something that is not true of the subject, such as an arrow lying where
+no quantity is, the animation is wrong.

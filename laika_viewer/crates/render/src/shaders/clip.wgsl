@@ -1,29 +1,5 @@
-// Multi-plane closed-solid section caps (`vs_count`/`fs_count`, `vs_cap`/`fs_cap`)
-// and PointCloud Eye-Dome Lighting resolve (`vs_edl`/`fs_edl`).
-
-struct FrameUniform {
-    view_proj: mat4x4<f32>,
-    eye_rel: vec4<f32>,
-    light_dir: vec4<f32>,
-    viewport_px: vec4<f32>,
-    section_plane: vec4<f32>,
-    cplane_origin: vec4<f32>,
-    cplane_x: vec4<f32>,
-    cplane_y: vec4<f32>,
-    clip_planes: array<vec4<f32>, 6>,
-    view_flags: vec4<f32>,
-    clip_opts: vec4<f32>,
-};
-
-struct InstanceRow {
-    model: mat4x4<f32>,
-    tint_rgba: vec4<f32>,
-    flags: u32,
-    entity_slot: u32,
-    line_width_px: f32,
-    point_size_px: f32,
-    reserved: vec4<f32>,
-};
+// Multi-plane closed-solid section caps (`vs_count`/`fs_count`, `vs_fs`/`fs_cap`)
+// and PointCloud Eye-Dome Lighting resolve (`fs_edl`), composed after `common.wgsl`.
 
 struct CapUniform {
     eye_rel: vec4<f32>,   // xyz = eye - anchor, w = ortho (1.0 | 0.0)
@@ -33,15 +9,9 @@ struct CapUniform {
     params: vec4<f32>,    // [width_px, height_px, plane_idx, edl_strength]
 };
 
-@group(0) @binding(0) var<uniform> frame: FrameUniform;
-@group(0) @binding(1) var<storage, read> instances: array<InstanceRow>;
-@group(0) @binding(2) var<storage, read> translations: array<vec4<f32>>;
-
 @group(1) @binding(0) var<uniform> cap: CapUniform;
 @group(1) @binding(1) var src_tex: texture_2d<f32>;
 @group(1) @binding(2) var cloud_depth: texture_depth_2d;
-
-const CLIP_SLACK: f32 = 7.62939453125e-6;
 
 struct VsIn {
     @location(0) pos: vec3<f32>,
@@ -61,8 +31,9 @@ struct CountOut {
 fn vs_count(v: VsIn) -> CountOut {
     let inst = instances[v.object_row];
     var out: CountOut;
-    let is_opaque_obj = (inst.flags & 128u) == 0u || inst.reserved.x >= 0.999;
-    if ((inst.flags & 64u) == 0u || (inst.flags & 44u) != 0u || !is_opaque_obj) {
+    let is_opaque_obj = (inst.flags & FLAG_ALPHA_OVERRIDE) == 0u || inst.reserved.x >= 0.999;
+    let skip = (inst.flags & FLAG_CLOSED_SOLID) == 0u || (inst.flags & FLAG_CULLED_SOLID) != 0u || !is_opaque_obj;
+    if (skip) {
         out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         out.world_rel = vec3<f32>(0.0);
         out.mirrored = 0u;
@@ -74,7 +45,7 @@ fn vs_count(v: VsIn) -> CountOut {
     out.clip_pos = frame.view_proj * vec4<f32>(world_rel, 1.0);
     out.world_rel = world_rel;
     out.mirrored = select(0u, 1u, det < 0.0);
-    out.selected = inst.flags & 1u;
+    out.selected = inst.flags & FLAG_SELECTED;
     return out;
 }
 
@@ -82,8 +53,8 @@ fn vs_count(v: VsIn) -> CountOut {
 fn fs_count(in: CountOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let idx = u32(round(cap.params.z));
     let pl = frame.clip_planes[idx];
-    let slack = CLIP_SLACK * (abs(in.world_rel.x) + abs(in.world_rel.y) + abs(in.world_rel.z) + abs(pl.w));
-    if (dot(pl.xyz, in.world_rel) + pl.w - slack < 0.0) {
+    let mag = abs(in.world_rel.x) + abs(in.world_rel.y) + abs(in.world_rel.z) + abs(pl.w);
+    if (dot(pl.xyz, in.world_rel) + pl.w - CLIP_SLACK * mag < 0.0) {
         discard;
     }
     let leaves = front == (in.mirrored != 0u);
@@ -126,7 +97,8 @@ fn fs_cap(@builtin(position) pos: vec4<f32>) -> CapOut {
     if (cap.eye_rel.w >= 0.5) {
         r_orig += (ndc.x * cap.cam_right.w) * cap.cam_right.xyz + (ndc.y * cap.cam_up.w) * cap.cam_up.xyz;
     } else {
-        r_dir = normalize(cap.cam_fwd.xyz + (ndc.x * cap.cam_right.w) * cap.cam_right.xyz + (ndc.y * cap.cam_up.w) * cap.cam_up.xyz);
+        let dir_raw = cap.cam_fwd.xyz + (ndc.x * cap.cam_right.w) * cap.cam_right.xyz + (ndc.y * cap.cam_up.w) * cap.cam_up.xyz;
+        r_dir = normalize(dir_raw);
     }
 
     let pl = frame.clip_planes[idx];

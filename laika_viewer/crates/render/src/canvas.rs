@@ -12,10 +12,8 @@ pub(crate) struct Canvas {
 
 impl Canvas {
     pub fn new(w: u32, h: u32, bg: Rgba8) -> Self {
-        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for _ in 0..(w * h) {
-            rgba.extend_from_slice(&[bg.r, bg.g, bg.b, bg.a]);
-        }
+        let px = [bg.r, bg.g, bg.b, bg.a];
+        let rgba = px.repeat((w as usize).saturating_mul(h as usize));
         Self { w, h, rgba }
     }
 
@@ -34,8 +32,26 @@ impl Canvas {
     }
 
     pub fn fill_rect(&mut self, x: u32, y: u32, rw: u32, rh: u32, col: Rgba8) {
-        for py in y..y.saturating_add(rh).min(self.h) {
-            for px in x..x.saturating_add(rw).min(self.w) {
+        let (x0, x1) = (x.min(self.w), x.saturating_add(rw).min(self.w));
+        let (y0, y1) = (y.min(self.h), y.saturating_add(rh).min(self.h));
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        if col.a == 255 {
+            let px = [col.r, col.g, col.b, 255];
+            for py in y0..y1 {
+                let s = ((py * self.w + x0) * 4) as usize;
+                let e = ((py * self.w + x1) * 4) as usize;
+                if let Some(row) = self.rgba.get_mut(s..e) {
+                    for dst in row.as_chunks_mut::<4>().0 {
+                        *dst = px;
+                    }
+                }
+            }
+            return;
+        }
+        for py in y0..y1 {
+            for px in x0..x1 {
                 self.blend(px as i32, py as i32, col, 1.0);
             }
         }

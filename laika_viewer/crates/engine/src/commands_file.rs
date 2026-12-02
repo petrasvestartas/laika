@@ -7,7 +7,6 @@ use laika_viewer_doc::Document;
 use laika_viewer_io::open_document_path;
 use laika_viewer_io::{
     decode_base64_bounded, export_document_obj, import_into_document_bytes, open_document_bytes,
-    save_laika_archive,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use laika_viewer_model::Error;
@@ -26,26 +25,26 @@ pub const P_FILE_IO: &[ParamSpec] = &[
     ParamSpec::opt("format", "string", "Format hint (laika|pb|json|obj|xyz)"),
 ];
 pub const P_SCREENSHOT: &[ParamSpec] = &[
-    ParamSpec::opt("path", "string", "Output PNG path"),
+    ParamSpec::opt("path", "string", "Output PNG or binary P6 PPM path"),
     ParamSpec::opt("width", "u64", "Viewport width px (default 1280)"),
     ParamSpec::opt("height", "u64", "Viewport height px (default 720)"),
 ];
 
-fn ok_data(id: &str, msg: String, data: Value) -> Result<CommandOutput> {
-    ok_ids(id, msg, Vec::new(), data)
+fn ok_data(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOutput> {
+    Ok(CommandOutput::ok(id, msg, data))
 }
 
-fn ok_ids(id: &str, msg: String, created: Vec<EntityId>, data: Value) -> Result<CommandOutput> {
-    Ok(CommandOutput {
-        command_id: id.to_owned(),
-        message: msg,
-        created,
-        data,
-    })
+fn ok_ids(
+    id: &str,
+    msg: impl Into<String>,
+    created: Vec<EntityId>,
+    data: Value,
+) -> Result<CommandOutput> {
+    Ok(CommandOutput::with_created(id, msg, created, data))
 }
 
 pub fn cmd_file_save(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let b = save_laika_archive(doc)?;
+    let b = crate::canonical_laika::save_canonical_laika(doc)?;
     save_or_download("file.save", "scene.laika", "application/json", b, args)
 }
 
@@ -156,10 +155,14 @@ pub fn cmd_view_screenshot(doc: &mut Document, args: &Value) -> Result<CommandOu
             &doc.display.to_render_options(),
             None,
         )?;
-        let png = encode_rgba_png(w, h, &rgba)?;
-        write_with_dirs(p, &png)?;
-        let data = json!({ "path": p, "bytes": png.len() });
-        return ok_data("view.screenshot", format!("Rendered PNG `{p}`"), data);
+        let encoded = if p.to_ascii_lowercase().ends_with(".ppm") {
+            encode_rgba_ppm(w, h, &rgba)
+        } else {
+            encode_rgba_png(w, h, &rgba)?
+        };
+        write_with_dirs(p, &encoded)?;
+        let data = json!({ "path": p, "bytes": encoded.len() });
+        return ok_data("view.screenshot", format!("Rendered `{p}`"), data);
     }
     #[cfg(target_arch = "wasm32")]
     let _ = doc;
@@ -210,6 +213,17 @@ fn inline_bytes(vname: &str, raw: &str) -> Result<Vec<u8>> {
     } else {
         Ok(raw.as_bytes().to_vec())
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn encode_rgba_ppm(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    let header = format!("P6\n{w} {h}\n255\n");
+    let mut out = Vec::with_capacity(header.len() + (w as usize) * (h as usize) * 3);
+    out.extend_from_slice(header.as_bytes());
+    for &[r, g, b, _] in rgba.as_chunks::<4>().0 {
+        out.extend_from_slice(&[r, g, b]);
+    }
+    out
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -8,6 +8,7 @@ use eframe::egui::{self, Align2, ScrollArea, Sense, Shape, TextStyle};
 use laika_viewer_model::EntityId;
 use serde_json::json;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 impl LaikaWorkbench {
     pub(crate) fn draw_graph_section(
@@ -65,7 +66,14 @@ impl LaikaWorkbench {
                 muted,
             );
         }
-        let edges = self.doc.session.graph.get_edges();
+        let edges = match &self.layers_ui.graph_edges {
+            Some((rev, e)) if *rev == self.doc.revision => e.clone(),
+            _ => {
+                let e: Rc<[(String, String)]> = self.doc.session.graph.get_edges().into();
+                self.layers_ui.graph_edges = Some((self.doc.revision, e.clone()));
+                e
+            }
+        };
         ScrollArea::vertical()
             .id_salt("graph-edges")
             .auto_shrink([false, false])
@@ -135,6 +143,7 @@ impl LaikaWorkbench {
             LayerAction::ToggleObjectVis(eid) => {
                 if let Some(rec) = self.doc.record_mut(eid) {
                     rec.visible = !rec.visible;
+                    self.doc.sync_clipping_planes();
                     self.doc.bump_instance_revision();
                 }
             }
@@ -144,7 +153,7 @@ impl LaikaWorkbench {
                     if rec.locked {
                         self.doc.selection.selected.retain(|&s| s != eid);
                     }
-                    self.doc.bump_revision();
+                    self.doc.bump_instance_revision();
                 }
             }
             LayerAction::SetLayerColor { lid, edge, rgb } => {
@@ -160,7 +169,7 @@ impl LaikaWorkbench {
                             rec.edge_color = val;
                         }
                     }
-                    self.doc.bump_revision();
+                    self.doc.bump_instance_revision();
                 } else {
                     self.invoke(
                         "layer.set_color",
@@ -176,7 +185,7 @@ impl LaikaWorkbench {
                     } else {
                         rec.face_color = val;
                     }
-                    self.doc.bump_revision();
+                    self.doc.bump_instance_revision();
                 }
             }
             LayerAction::ChangeObjectLayer(lid) => {
@@ -218,7 +227,7 @@ impl LaikaWorkbench {
             LayerAction::SelectPair(a, b) => {
                 self.doc.selection.clear();
                 self.doc.selection.selected.extend([a, b]);
-                self.doc.bump_revision();
+                self.doc.bump_instance_revision();
             }
             LayerAction::StartRename(lid, cur) => {
                 self.layers_ui.renaming = Some((lid, cur, false));

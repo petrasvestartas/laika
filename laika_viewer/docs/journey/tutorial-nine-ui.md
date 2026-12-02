@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`32` files), adding `LaikaWorkbench`, the `30 px` `Command:` dock, the virtualized `Layers` tree, `RowSpan`-indexed CPU/GPU picking, `OSnap` dragging, 8-corner screen-AABB marquee and lasso selection, and the 13-handle 3D Gumball.
+Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`35` files), adding `LaikaWorkbench`, the `30 px` `Command:` dock, the virtualized `Layers` tree, `RowSpan`-indexed CPU/GPU picking, `OSnap` dragging, 8-corner screen-AABB marquee and lasso selection, and the 13-handle 3D Gumball.
 
 ![Showcase pavilion rendered into ViewportTarget with cross-lapped timber Elements, selected beam highlight, and live 3D Gumball](../screenshots/tutorials/t09.png)
 
@@ -11,47 +11,50 @@ Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`32` files), adding `Laika
 `LaikaWorkbench` (`eframe::App`) separates serializable UI state from GPU and kernel resources while keeping `10,000+` object scenes at sub-millisecond UI frame times across the desktop binary (`apps/laika-viewer`), the WebGPU bundle ([Tutorial 13](tutorial-twelve-web.md)), and JSON inspection:
 
 - **Serializable state and typography (`state.rs`, `fonts.rs`, `theme.rs`):** `UiState` stores `serde`-serializable panel flags, `command_input`, `64`-line `history`, and Gumball state; `fonts.rs` embeds `60 KB` of `Noto Sans` subsets and `theme.rs` applies `ThemeTokens`.
-- **Minimal chrome and keyboard handoff (`completion.rs`, `keys.rs`, `command_dock.rs`, `dock_popup.rs`):** Only the 3D canvas and `30 px` `Command:` bar show at startup; typing any command character on the canvas focuses `Command:` on the same frame with ghost completion across `114` `COMMANDS`.
+- **Minimal chrome, verb tables, and keyboard handoff (`completion_verbs.rs`, `completion.rs`, `keys.rs`, `command_dock.rs`, `dock_popup.rs`):** Only the 3D canvas and `30 px` `Command:` bar show at startup; typing any command character on the canvas focuses `Command:` on the same frame with ghost completion across `CLASSIC_VERBS`, `114` `COMMANDS`, and `StageIntegration::extra_verbs`.
 - **`O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`layer_rollup.rs`, `layer_widgets.rs`, `layer_actions.rs`, `layer_graph.rs`, `layers_panel.rs`):** `LayerRollup::build` precomputes hierarchy, subtree counts, and visibility/lock/selection maps in one `O(N)` pass; `draw_layer_object_rows` virtualizes `first..last` clipped rows with exact top/bottom spacers, and `draw_graph_section` pairs `ScrollArea::show_rows` with `O(1)` `doc.record_by_guid` lookups.
-- **`RowSpan` picking and 8-corner screen-AABB culling (`packet_cull.rs`, `picking.rs`, `controls.rs`, `hover.rs`, `object_drag.rs`, `box_select.rs`, `lasso.rs`):** `pkt.row_spans[r]` slices per-entity triangles, strokes, markers, and GPU NURBS spans in `O(1)` after Kay–Kajiya ray-AABB or 8-corner `project_row_screen_aabb` trivial accept/reject checks, while `apply_selection_set` merges `Shift`/`Ctrl` sets in `O(N)` via `HashSet<EntityId>`.
-- **Cached GPU passes, `O(1)` label anchors, and touch Gumball (`number_box.rs`, `touch.rs`, `viewport_input.rs`, `stage_ext.rs`, `viewport.rs`, `workbench.rs`):** `ViewportTarget` binds `nurbs_bind_group_layout` on `AsyncPicker`, releases idle `SsaoPass` textures via `release_if_idle`, skips stationary frames via `frame_signature`, resolves `entity_label_anchor_mm` in `O(1)` from `pkt.row_world_bounds`, and pairs `8 px` mouse and `18 px` touch Gumball hits with `GizmoNumberBox`.
+- **`RowSpan` picking and 8-corner screen-AABB culling (`packet_cull.rs`, `picking.rs`, `controls.rs`, `hover.rs`, `object_drag.rs`, `box_select.rs`, `lasso.rs`):** `picking.rs` unprojects viewport rays onto `L3` `laika_viewer_doc::ray_pick` (`ray_pick_packet`, `ray_hits_aabb`), `packet_cull.rs` projects 8-corner world AABBs in `O(1)` for marquee/snap culling and evaluates coarse GPU NURBS spans on demand, and `apply_selection_set` merges `Shift`/`Ctrl` sets in `O(N)` via `HashSet<EntityId>`.
+- **`FrameComposer` viewport, `StageIntegration`, and touch Gumball (`gizmo_session.rs`, `number_box.rs`, `touch.rs`, `viewport_input.rs`, `viewport_sync.rs`, `stage_ext.rs`, `viewport.rs`, `workbench.rs`):** `ViewportTarget` orchestrates `FrameComposer` and cropped `19 × 19` `AsyncPicker`, `viewport_sync.rs` skips stationary frames via `frame_signature` and refreshes instance transforms in place, `StageIntegration` decouples Stage decks (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`), and `GizmoDragSession` pairs `8 px` mouse and `18 px` touch Gumball drags with single-step undo rollback.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **32 files** across `crates/ui-egui/` and `apps/laika-viewer/`:
+Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **35 files** across `crates/ui-egui/` and `apps/laika-viewer/`:
 
 1. `crates/ui-egui/Cargo.toml`
 2. `crates/ui-egui/src/state.rs`
 3. `crates/ui-egui/src/fonts.rs`
 4. `crates/ui-egui/src/theme.rs`
-5. `crates/ui-egui/src/completion.rs`
-6. `crates/ui-egui/src/keys.rs`
-7. `crates/ui-egui/src/command_dock.rs`
-8. `crates/ui-egui/src/dock_popup.rs`
-9. `crates/ui-egui/src/layer_rollup.rs`
-10. `crates/ui-egui/src/layer_widgets.rs`
-11. `crates/ui-egui/src/layer_actions.rs`
-12. `crates/ui-egui/src/layer_graph.rs`
-13. `crates/ui-egui/src/layers_panel.rs`
-14. `crates/ui-egui/src/packet_cull.rs`
-15. `crates/ui-egui/src/picking.rs`
-16. `crates/ui-egui/src/controls.rs`
-17. `crates/ui-egui/src/hover.rs`
-18. `crates/ui-egui/src/object_drag.rs`
-19. `crates/ui-egui/src/box_select.rs`
-20. `crates/ui-egui/src/lasso.rs`
-21. `crates/ui-egui/src/number_box.rs`
-22. `crates/ui-egui/src/touch.rs`
-23. `crates/ui-egui/src/viewport_input.rs`
-24. `crates/ui-egui/src/stage_ext.rs`
-25. `crates/ui-egui/src/viewport.rs`
-26. `crates/ui-egui/src/web_io.rs`
-27. `crates/ui-egui/src/web_capture.rs`
-28. `crates/ui-egui/src/workbench.rs`
-29. `crates/ui-egui/src/lib.rs`
-30. `crates/ui-egui/src/tests_select_drag.rs`
-31. `apps/laika-viewer/Cargo.toml`
-32. `apps/laika-viewer/src/main.rs`
+5. `crates/ui-egui/src/completion_verbs.rs`
+6. `crates/ui-egui/src/completion.rs`
+7. `crates/ui-egui/src/keys.rs`
+8. `crates/ui-egui/src/command_dock.rs`
+9. `crates/ui-egui/src/dock_popup.rs`
+10. `crates/ui-egui/src/layer_rollup.rs`
+11. `crates/ui-egui/src/layer_widgets.rs`
+12. `crates/ui-egui/src/layer_actions.rs`
+13. `crates/ui-egui/src/layer_graph.rs`
+14. `crates/ui-egui/src/layers_panel.rs`
+15. `crates/ui-egui/src/packet_cull.rs`
+16. `crates/ui-egui/src/picking.rs`
+17. `crates/ui-egui/src/controls.rs`
+18. `crates/ui-egui/src/hover.rs`
+19. `crates/ui-egui/src/object_drag.rs`
+20. `crates/ui-egui/src/box_select.rs`
+21. `crates/ui-egui/src/lasso.rs`
+22. `crates/ui-egui/src/gizmo_session.rs`
+23. `crates/ui-egui/src/number_box.rs`
+24. `crates/ui-egui/src/touch.rs`
+25. `crates/ui-egui/src/viewport_input.rs`
+26. `crates/ui-egui/src/viewport_sync.rs`
+27. `crates/ui-egui/src/stage_ext.rs`
+28. `crates/ui-egui/src/viewport.rs`
+29. `crates/ui-egui/src/web_io.rs`
+30. `crates/ui-egui/src/web_capture.rs`
+31. `crates/ui-egui/src/workbench.rs`
+32. `crates/ui-egui/src/lib.rs`
+33. `crates/ui-egui/src/tests_select_drag.rs`
+34. `apps/laika-viewer/Cargo.toml`
+35. `apps/laika-viewer/src/main.rs`
 
 ### Append-only checkpoint slice (`Stage 09`)
 
@@ -108,67 +111,60 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:18:88`, `crates/ui-egui/src/layers_panel.rs:31:115`, `crates/ui-egui/src/layer_actions.rs:172:265`, `crates/ui-egui/src/layer_graph.rs:68:97`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:36:127`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:14:106`)
+
+![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs:18:88"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs:16:98"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:31:115"
+--8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:36:127"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs:172:265"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs:173:265"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:68:97"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:14:106"
 ```
 
-To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_layers_panel` builds `LayerRollup` once per frame in `O(N)` without cloning `EntityRecord`s, accumulating subtree `(total, selectable, selected)` counts memoized by `LayerId`. Inside each expanded layer, `draw_layer_object_rows` computes the visible `[first..last]` index window from `(ui.clip_rect() - y0) / row_h`, allocates exact top (`first * row_h`) and bottom (`(len - last) * row_h`) spacer rects, and lays out widgets only for visible rows. `draw_graph_section` likewise uses `ScrollArea::show_rows` and resolves edge endpoints in `O(1)` via `doc.record_by_guid`.
+To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_layers_panel` caches `Rc<LayerRollup>` keyed by `self.doc.revision`, computing `vis_map`, `lock_map`, `sel_set`, and subtree `(total, selectable, selected)` `LayerStats` in one `O(N)` pass without cloning `EntityRecord`s. Inside each expanded layer, `draw_layer_object_rows` computes the visible `[first..last]` index window from `(clip - y0) / row_h`, allocates exact top (`first * row_h`) and bottom (`(len - last) * row_h`) spacer rects, and lays out widgets only for visible rows. `draw_graph_section` likewise caches `Rc<[(String, String)]>` by revision, uses `ScrollArea::show_rows`, and resolves edge endpoints in `O(1)` via `doc.record_by_guid`.
 
-### `RowSpan` CPU ray picking, GPU NURBS spans, `slide_plane`, and 7-tier `OSnap` (`crates/ui-egui/src/picking.rs:45:153`, `crates/ui-egui/src/picking.rs:168:241`, `crates/ui-egui/src/packet_cull.rs:52:96`, `crates/ui-egui/src/packet_cull.rs:126:145`, `crates/ui-egui/src/hover.rs:148:212`, `crates/ui-egui/src/object_drag.rs:222:262`)
+### `RowSpan` CPU ray picking, GPU NURBS spans, `slide_plane`, and `OSnap` (`crates/ui-egui/src/picking.rs:6:45`, `crates/ui-egui/src/packet_cull.rs:83:102`, `crates/ui-egui/src/packet_cull.rs:148:211`, `crates/ui-egui/src/hover.rs:58:163`, `crates/ui-egui/src/object_drag.rs:222:262`)
 
 ![3D Kay-Kajiya AABB slab culling, Möller-Trumbore ray-triangle hit, and horizon-safe slide_plane switch](../screenshots/tutorials/explain-09-ui.png)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/picking.rs:45:153"
+--8<-- "laika_viewer/crates/ui-egui/src/picking.rs:6:45"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/picking.rs:168:241"
+--8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:83:102"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:52:96"
-```
-
-`ObjectDragState::try_start` runs synchronous CPU intersection in `ray_pick_packet` without scanning unrelated scene geometry:
-
-- **Kay–Kajiya AABB + `RowSpan` indexing (`ray_hits_aabb`, `pkt.row_spans[r]`):** `pkt.row_world_bounds(r)` tests `(lo - pad)..=(hi + pad)` (`pad = 1.5 * tol_mm`) first; only surviving rows inspect their `O(1)` `sp.indices()`, `sp.strokes()`, `sp.markers()`, and GPU NURBS spans.
-- **Möller–Trumbore triangles, skew-ray segments, and NURBS (`ray_triangle_t`, `ray_segment_hit`, `ray_pick_nurbs_row`):** Solves `o + t d = a + u e1 + v e2` on mesh triangles, clamps `u` on curve strokes within `tol_mm` (`9 px`), and evaluates coarse `pkt.nurbs` curve segments (`n <= 8`) and `6 × 6` surface quads on demand.
-
-```rust
---8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:126:145"
+--8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:148:211"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/hover.rs:148:212"
+--8<-- "laika_viewer/crates/ui-egui/src/hover.rs:58:163"
 ```
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:222:262"
 ```
 
-`slide_plane` keeps drags on `doc.cplane` when `|fwd · z| >= 0.18` (above `10.4°`) and switches to `WorldXZ` or `WorldYZ` near the horizon. During active drags, `collect_ray_nearest` uses `ray_hits_aabb` + `RowSpan` to test `Near` strokes and NURBS spans only on rows pierced by the cursor ray, and `resolve_target` evaluates all 7 `SnapKind` tiers inside `12 px`.
+`picking.rs` unprojects CSS pointer coordinates through `doc.camera.screen_ray_mm` (`pointer_ray`), projects camera-anchored world points (`project_world_to_viewport`), and re-exports `L3` `laika_viewer_doc::ray_pick` (`ray_pick_packet`, `ray_hits_aabb`, `ray_segment_hit`, `ray_triangle_t`). `slide_plane` keeps drags on `doc.cplane` when `|fwd · z| >= 0.18` (above `10.4°`) and switches to `WorldXZ` or `WorldYZ` near the horizon. During active drags, `collect_packet_snaps` rejects off-screen rows via `project_row_screen_aabb` (`48 px` guard band), `collect_ray_nearest` tests `Near` strokes and NURBS curve spans only on rows pierced by `ray_hits_aabb`, and `resolve_target` evaluates all 7 `SnapKind` tiers inside `12 px`.
 
-### 8-corner screen-AABB culling, `Window`/`Crossing` marquee, Jordan `Lasso`, and `O(N)` `apply_selection_set` (`crates/ui-egui/src/packet_cull.rs:10:28`, `crates/ui-egui/src/box_select.rs:117:155`, `crates/ui-egui/src/box_select.rs:157:274`, `crates/ui-egui/src/lasso.rs:32:50`, `crates/ui-egui/src/lasso.rs:123:139`, `crates/ui-egui/src/controls.rs:149:171`)
+### 8-corner screen-AABB culling, `Window`/`Crossing` marquee, Jordan `Lasso`, and `O(N)` `apply_selection_set` (`crates/ui-egui/src/packet_cull.rs:13:31`, `crates/ui-egui/src/box_select.rs:117:155`, `crates/ui-egui/src/box_select.rs:157:274`, `crates/ui-egui/src/lasso.rs:32:50`, `crates/ui-egui/src/lasso.rs:123:139`, `crates/ui-egui/src/controls.rs:149:171`)
 
 ![Window vs Liang-Barsky Crossing marquee selection and dyadic-decimated Jordan even-odd Lasso](../screenshots/tutorials/explain-09-marquee-lasso.png)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:10:28"
+--8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:13:31"
 ```
 
 ```rust
@@ -191,45 +187,57 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 --8<-- "laika_viewer/crates/ui-egui/src/controls.rs:149:171"
 ```
 
-- **`O(1)` 8-corner screen-AABB pre-filter (`project_row_screen_aabb`):** Projects the 8 world AABB corners of row `r` to `[b_lo, b_hi]`. `select_entities_in_box` skips disjoint rows immediately and trivially accepts rows whose projected AABB lies inside `[min, max]` when `sec.is_none()`, avoiding per-vertex and `visit_nurbs_marquee` work on nearly every object in `10,000+` entity scenes.
+- **`O(1)` 8-corner screen-AABB pre-filter (`project_row_screen_aabb`):** Projects the 8 world AABB corners of row `r` to `[s_lo, s_hi]`. `select_entities_in_box` skips disjoint rows immediately and trivially accepts rows whose projected AABB lies inside `[min, max]` when `sec.is_none()`, avoiding per-vertex and `visit_nurbs_marquee` work on interior and exterior objects in `10,000+` entity scenes.
 - **Boundary rows (`Window`, `Crossing`, `Lasso`):** Straddling rows test `RowSpan` vertices, markers, strokes, and `visit_nurbs_marquee` samples (`all_in` for left-to-right `Window`; Liang–Barsky `segment_intersects_rect` and `in_tri(ctr, a, b, c)` for right-to-left `Crossing`; dyadic-decimated `4,096`-vertex `point_in_polygon_even_odd` after AABB rejection in `LassoState`).
-- **`O(N)` selection updates (`apply_selection_set`):** Deduplicates `Shift`-added IDs and filters `Ctrl`-removed IDs with `HashSet<EntityId>` instead of quadratic `Vec::contains` scans.
+- **`O(N)` selection updates (`apply_selection_set`):** Deduplicates `Shift`-added IDs and filters `Ctrl`-removed IDs in linear time with `HashSet<EntityId>`.
 
-### Mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/touch.rs:106:154`)
+### `GizmoDragSession`, mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/gizmo_session.rs:17:84`, `crates/ui-egui/src/touch.rs:106:154`)
 
 ![8 px mouse vs 18 px mobile fingertip 3D Gumball hit cylinders, GizmoNumberBox, and 2-finger pinch cancellation](../screenshots/tutorials/explain-09-touch-gumball.png)
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs:17:84"
+```
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs:106:154"
 ```
 
-- **Dual hit apertures:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit.
-- **Tap-to-type `GizmoNumberBox`:** Releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap`, opening `GizmoNumberBox` clamped to `vp_rect.right() - 276.0` while `keys.rs` calls `surrender_focus(cmd_id)`.
-- **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, restoring `initial_xforms` via `GizmoDragSession::cancel` and entering 2-finger pan and zoom.
+- **Drift-free single-undo drags (`GizmoDragSession`):** Captures `initial_xforms` on `begin`, pushes a single undo snapshot on the first non-empty `update`, left-multiplies `&delta * base_xf` across unlocked targets via register `[f64; 3]` `xform_point3`, and restores the pre-drag state cleanly on `Esc` or `cancel`.
+- **Dual hit apertures and `GizmoNumberBox`:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit; releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap` to open `GizmoNumberBox`.
+- **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, calling `GizmoDragSession::cancel` before entering 2-finger pan and zoom.
 
-### `ViewportTarget` encoder, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:52:95`, `crates/ui-egui/src/viewport.rs:162:251`, `crates/ui-egui/src/stage_ext.rs:263:277`, `crates/ui-egui/src/workbench.rs:238:264`, `apps/laika-viewer/src/main.rs:39:93`)
+### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:47:86`, `crates/ui-egui/src/viewport.rs:142:177`, `crates/ui-egui/src/viewport_sync.rs:114:170`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:101:115`, `crates/ui-egui/src/workbench.rs:211:262`, `apps/laika-viewer/src/main.rs:39:93`)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:52:95"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:47:86"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:162:251"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:142:177"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs:263:277"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:114:170"
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/workbench.rs:238:264"
+--8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs:12:43"
+```
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs:101:115"
+```
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/workbench.rs:211:262"
 ```
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs:39:93"
 ```
 
-`ViewportTarget::new` wires both `scene_gpu.bind_group_layout()` and `scene_gpu.nurbs_bind_group_layout()` into `AsyncPicker::new` so `19 × 19` `Rg32Uint` GPU picks hit untessellated NURBS surfaces and curves alongside meshes. `encode_and_submit` records 6 ordered passes into one `wgpu::CommandEncoder` when `frame_signature` changes and calls `self.ssao.release_if_idle(&self.rd.device)` whenever post-processing is off. `LaikaWorkbench::ui` passes `Some(&vp.cached_packet)` to `paint_cad_text` and `paint_fallback_cad_text` so `entity_label_anchor_mm` reads `p.row_world_bounds(row)` in `O(1)` via `doc.row_of(id)`. `apps/laika-viewer/src/main.rs` parses scene paths alongside `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and 4-frame `--capture <out.png>`.
+`ViewportTarget::new` constructs `FrameComposer` and wires both `composer.gpu.bind_group_layout()` and `composer.gpu.nurbs_bind_group_layout()` into `AsyncPicker::new`. When `frame_signature` changes or a pick is queued, `encode_and_submit` delegates the Reverse-Z CAD pass pipeline to `self.composer.encode_cad_frame` and appends `self.picker.encode_if_pending` in one `wgpu::CommandEncoder`. In `viewport_sync.rs`, `sync_packet` updates `InstanceRow` matrices in place whenever `geom_revision` is unchanged and exposes `draw_passive_rect` for Stage's left 3D pane. `StageIntegration` (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`) lets `LaikaWorkbench` host Stage decks, intercept `Stage <deck>` commands, and surface `Stage` option chips without coupling `ui-egui` to `laika-viewer-stage`, while `entity_label_anchor_mm` reads `p.row_world_bounds(row)` in `O(1)`. `apps/laika-viewer/src/main.rs` parses scene paths alongside `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and 4-frame `--capture <out.png>`.
 
 ## Build
 
@@ -243,7 +251,7 @@ Pins `egui`, `egui-wgpu`, and `eframe` `=0.34.3` with `wgpu 29`, gating `web-sys
 
 ### Step 2 · `crates/ui-egui/src/state.rs`
 
-Defines `serde`-serializable `UiState` with panel flags, `64`-line `history`, `loading_scene`, and Gumball highlight precedence in `highlighted_gizmo_handle`.
+Defines `serde`-serializable `UiState` with panel flags, `64`-line `history`, `loading_scene`, Stage target state, and Gumball highlight precedence in `highlighted_gizmo_handle`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/state.rs"
@@ -265,15 +273,23 @@ Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1.5 px` caret in
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"
 ```
 
-### Step 5 · `crates/ui-egui/src/completion.rs`
+### Step 5 · `crates/ui-egui/src/completion_verbs.rs`
 
-Matches `CLASSIC_VERBS`, `114` dotted `COMMANDS`, and space-separated sub-options in `completion_choices`, `active_option_chips`, and `resolve_submitted_line`.
+Declares the static `CLASSIC_VERBS` table and zero-allocation clickable option-chip slices (`OPT_ARCTIC`, `OPT_LAYERS`, `OPT_CLIP`, ...) for the Command Dock.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/completion_verbs.rs"
+```
+
+### Step 6 · `crates/ui-egui/src/completion.rs`
+
+Matches `CLASSIC_VERBS`, `StageIntegration` `ExtraVerb`s, `114` dotted `COMMANDS`, and sub-options in `completion_choices`, `active_option_chips`, and `resolve_submitted_line`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/completion.rs"
 ```
 
-### Step 6 · `crates/ui-egui/src/keys.rs`
+### Step 7 · `crates/ui-egui/src/keys.rs`
 
 Dispatches canvas shortcuts (`F`, `A`, `H`, `S`, `F10`), undo/redo, delete, and same-frame printable keystroke focus handoff to `Command:`.
 
@@ -281,7 +297,7 @@ Dispatches canvas shortcuts (`F`, `A`, `H`, `S`, `F10`), undo/redo, delete, and 
 --8<-- "laika_viewer/crates/ui-egui/src/keys.rs"
 ```
 
-### Step 7 · `crates/ui-egui/src/command_dock.rs`
+### Step 8 · `crates/ui-egui/src/command_dock.rs`
 
 Renders the `30 px` bottom `Command:` bar, expandable history log, option chips, and `TextEdit` input in `show_bottom_command_dock`.
 
@@ -289,7 +305,7 @@ Renders the `30 px` bottom `Command:` bar, expandable history log, option chips,
 --8<-- "laika_viewer/crates/ui-egui/src/command_dock.rs"
 ```
 
-### Step 8 · `crates/ui-egui/src/dock_popup.rs`
+### Step 9 · `crates/ui-egui/src/dock_popup.rs`
 
 Paints the muted inline completion suffix in `paint_inline_ghost`, handles arrow/tab navigation, and anchors `draw_completion_popup` above `dock_top`.
 
@@ -297,15 +313,15 @@ Paints the muted inline completion suffix in `paint_inline_ghost`, handles arrow
 --8<-- "laika_viewer/crates/ui-egui/src/dock_popup.rs"
 ```
 
-### Step 9 · `crates/ui-egui/src/layer_rollup.rs`
+### Step 10 · `crates/ui-egui/src/layer_rollup.rs`
 
-Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row lists, visibility/lock/selection maps, and memoized subtree object counts.
+Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row lists, visibility/lock/selection maps, and memoized subtree `LayerStats`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs"
 ```
 
-### Step 10 · `crates/ui-egui/src/layer_widgets.rs`
+### Step 11 · `crates/ui-egui/src/layer_widgets.rs`
 
 Paints vector tree arrows, visibility bulbs, padlocks, and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
 
@@ -313,7 +329,7 @@ Paints vector tree arrows, visibility bulbs, padlocks, and the `Faces`/`Edges` R
 --8<-- "laika_viewer/crates/ui-egui/src/layer_widgets.rs"
 ```
 
-### Step 11 · `crates/ui-egui/src/layer_actions.rs`
+### Step 12 · `crates/ui-egui/src/layer_actions.rs`
 
 Queues layer context-menu edits and inline renames into `Vec<LayerAction>` and renders viewport-virtualized `first..last` object rows in `draw_layer_object_rows`.
 
@@ -321,7 +337,7 @@ Queues layer context-menu edits and inline renames into `Vec<LayerAction>` and r
 --8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs"
 ```
 
-### Step 12 · `crates/ui-egui/src/layer_graph.rs`
+### Step 13 · `crates/ui-egui/src/layer_graph.rs`
 
 Draws the virtualized `Graph · N edges` table via `ScrollArea::show_rows` and `O(1)` `record_by_guid` lookups, and applies `LayerAction` mutations onto `Document`.
 
@@ -329,47 +345,47 @@ Draws the virtualized `Graph · N edges` table via `ScrollArea::show_rows` and `
 --8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs"
 ```
 
-### Step 13 · `crates/ui-egui/src/layers_panel.rs`
+### Step 14 · `crates/ui-egui/src/layers_panel.rs`
 
-Mounts the collapsible right-side hierarchical `Layers` panel (`depth <= 12`) backed by `LayerRollup` in `show_right_layers_panel`.
+Mounts the collapsible right-side hierarchical `Layers` panel (`depth <= 12`) backed by revision-cached `Rc<LayerRollup>` in `show_right_layers_panel`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs"
 ```
 
-### Step 14 · `crates/ui-egui/src/packet_cull.rs`
+### Step 15 · `crates/ui-egui/src/packet_cull.rs`
 
-Provides `O(1)` 8-corner `project_row_screen_aabb` projection, GPU NURBS `ray_pick_nurbs_row` and `visit_nurbs_marquee` evaluators, `slide_plane`, and `paint_sub_target_edge`.
+Provides `O(1)` 8-corner `project_row_screen_aabb` projection, GPU NURBS `visit_nurbs_marquee` and `collect_ray_nearest` evaluators, `slide_plane`, and `paint_sub_target_edge`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs"
 ```
 
-### Step 15 · `crates/ui-egui/src/picking.rs`
+### Step 16 · `crates/ui-egui/src/picking.rs`
 
-Implements `pointer_ray`, camera-anchored `project_world_to_viewport`, `ray_hits_aabb`, and `RowSpan`-indexed CPU `ray_pick_packet` over triangles, strokes, markers, and NURBS.
+Implements `pointer_ray`, camera-anchored `project_world_to_viewport`, `section_ok`, and re-exports `laika_viewer_doc::ray_pick` primitives.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/picking.rs"
 ```
 
-### Step 16 · `crates/ui-egui/src/controls.rs`
+### Step 17 · `crates/ui-egui/src/controls.rs`
 
-Allocates offscreen viewport textures, routes sub-object click filters, paints `F10` `ControlNet` grips, and updates selections in `O(N)` via `HashSet` in `apply_selection_set`.
+Computes active Gumball frames, routes sub-object click filters, paints `F10` `ControlNet` grips, and updates selections in `O(N)` via `HashSet` in `apply_selection_set`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/controls.rs"
 ```
 
-### Step 17 · `crates/ui-egui/src/hover.rs`
+### Step 18 · `crates/ui-egui/src/hover.rs`
 
-Collects unselected `RowSpan`-indexed static and AABB-culled ray-nearest `OSnap` candidates (including GPU NURBS curves) and paints square `paint_osnap_badge` markers.
+Collects screen-AABB-culled `RowSpan` and GPU NURBS `OSnap` candidates in `collect_packet_snaps` and paints square `paint_osnap_badge` markers.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/hover.rs"
 ```
 
-### Step 18 · `crates/ui-egui/src/object_drag.rs`
+### Step 19 · `crates/ui-egui/src/object_drag.rs`
 
 Drives live `slide_plane` translations for objects and `F10` grips with 7-tier `OSnap` and single-entry undo commits in `ObjectDragState`.
 
@@ -377,7 +393,7 @@ Drives live `slide_plane` translations for objects and `F10` grips with 7-tier `
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs"
 ```
 
-### Step 19 · `crates/ui-egui/src/box_select.rs`
+### Step 20 · `crates/ui-egui/src/box_select.rs`
 
 Implements left-to-right `Window` and right-to-left Liang–Barsky `Crossing` marquee selection with `O(1)` 8-corner screen-AABB trivial accept/reject in `BoxSelectState`.
 
@@ -385,7 +401,7 @@ Implements left-to-right `Window` and right-to-left Liang–Barsky `Crossing` ma
 --8<-- "laika_viewer/crates/ui-egui/src/box_select.rs"
 ```
 
-### Step 20 · `crates/ui-egui/src/lasso.rs`
+### Step 21 · `crates/ui-egui/src/lasso.rs`
 
 Samples freehand `LassoState` polygons with dyadic decimation at `4_096` vertices and classifies AABB-filtered `RowSpan` and NURBS hits via `point_in_polygon_even_odd`.
 
@@ -393,15 +409,23 @@ Samples freehand `LassoState` polygons with dyadic decimation at `4_096` vertice
 --8<-- "laika_viewer/crates/ui-egui/src/lasso.rs"
 ```
 
-### Step 21 · `crates/ui-egui/src/number_box.rs`
+### Step 22 · `crates/ui-egui/src/gizmo_session.rs`
 
-Applies `GizmoDrag` deltas with single-step undo rollback in `GizmoDragSession` and renders the floating `GizmoNumberBox`.
+Tracks pre-drag `Xform`s and custom pivots in `GizmoDragSession`, recording one undo snapshot per drag and restoring cleanly on `Esc` or pinch cancel.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs"
+```
+
+### Step 23 · `crates/ui-egui/src/number_box.rs`
+
+Renders the floating `GizmoNumberBox` beside its 3D handle and commits typed offsets, angles, or scale factors in `commit_number_box`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/number_box.rs"
 ```
 
-### Step 22 · `crates/ui-egui/src/touch.rs`
+### Step 24 · `crates/ui-egui/src/touch.rs`
 
 Tracks multi-touch 3D Gumball drags, taps, 2-finger `GizmoCancel` pinch handoffs, orbit, pan, and double-tap fit in `TouchState`.
 
@@ -409,7 +433,7 @@ Tracks multi-touch 3D Gumball drags, taps, 2-finger `GizmoCancel` pinch handoffs
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs"
 ```
 
-### Step 23 · `crates/ui-egui/src/viewport_input.rs`
+### Step 25 · `crates/ui-egui/src/viewport_input.rs`
 
 Sequences touch, Gumball, `Lasso`, `CPlane` drag, marquee, orbit/zoom, and async click picking inside `ViewportTarget::handle_input`.
 
@@ -417,23 +441,31 @@ Sequences touch, Gumball, `Lasso`, `CPlane` drag, marquee, orbit/zoom, and async
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"
 ```
 
-### Step 24 · `crates/ui-egui/src/stage_ext.rs`
+### Step 26 · `crates/ui-egui/src/viewport_sync.rs`
 
-Defines `StageIntegration`, the 64-bit `frame_signature` dirty hasher, `sync_packet` fast-path instance updates, `harvest_pick`, and `O(1)` `entity_label_anchor_mm`.
+Allocates offscreen `(Rgba8Unorm, Depth32Float)` attachments, hashes `frame_signature`, updates `sync_packet` instances, draws passive Stage rects, and harvests `Rg32Uint` picks.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs"
+```
+
+### Step 27 · `crates/ui-egui/src/stage_ext.rs`
+
+Defines `ExtraVerb`, `StageIntegration` (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`), `paint_fallback_cad_text`, and `O(1)` `entity_label_anchor_mm`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs"
 ```
 
-### Step 25 · `crates/ui-egui/src/viewport.rs`
+### Step 28 · `crates/ui-egui/src/viewport.rs`
 
-Owns the HiDPI `(Rgba8Unorm, Depth32Float)` offscreen `ViewportTarget` textures, binds NURBS picking layouts, releases idle SSAO targets, and submits `encode_and_submit`.
+Owns `ViewportTarget` (`FrameComposer` + `AsyncPicker`), orchestrating HiDPI sizing, input gestures, `encode_and_submit`, and viewport selection overlays.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport.rs"
 ```
 
-### Step 26 · `crates/ui-egui/src/web_io.rs`
+### Step 29 · `crates/ui-egui/src/web_io.rs`
 
 Bridges native file drops and `wasm32` multi-file `<input>` / `Blob` downloads, including batched Potree 2.0 octree imports.
 
@@ -441,7 +473,7 @@ Bridges native file drops and `wasm32` multi-file `<input>` / `Blob` downloads, 
 --8<-- "laika_viewer/crates/ui-egui/src/web_io.rs"
 ```
 
-### Step 27 · `crates/ui-egui/src/web_capture.rs`
+### Step 30 · `crates/ui-egui/src/web_capture.rs`
 
 Captures `view.screenshot` PNGs via headless `RenderDevice` on native targets and `256`-byte-aligned `MAP_READ` buffers on `wasm32`.
 
@@ -449,23 +481,23 @@ Captures `view.screenshot` PNGs via headless `RenderDevice` on native targets an
 --8<-- "laika_viewer/crates/ui-egui/src/web_capture.rs"
 ```
 
-### Step 28 · `crates/ui-egui/src/workbench.rs`
+### Step 31 · `crates/ui-egui/src/workbench.rs`
 
-Implements `LaikaWorkbench` (`eframe::App`), command dispatch, `Layers` synchronization, `cached_packet`-backed label overlays, and `1:1` WebGPU DPR scaling in `raw_input_hook`.
+Implements `LaikaWorkbench` (`eframe::App`), `StageIntegration` command delegation, `pick_viewport`, `Layers` synchronization, and `1:1` WebGPU DPR scaling in `raw_input_hook`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/workbench.rs"
 ```
 
-### Step 29 · `crates/ui-egui/src/lib.rs`
+### Step 32 · `crates/ui-egui/src/lib.rs`
 
-Wires all `27` `ui-egui` modules plus `tests_select_drag` and re-exports `LaikaWorkbench`, `ViewportTarget`, `UiState`, and `StageIntegration`.
+Wires all `30` `ui-egui` production modules plus `tests_select_drag` and re-exports `LaikaWorkbench`, `ViewportTarget`, `UiState`, `ExtraVerb`, and `StageIntegration`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/lib.rs"
 ```
 
-### Step 30 · `crates/ui-egui/src/tests_select_drag.rs`
+### Step 33 · `crates/ui-egui/src/tests_select_drag.rs`
 
 Tests `Window`/`Crossing` marquee hits, single-undo `CPlane` dragging, `18 px` mobile touch Gumball drags, `GizmoNumberBox`, and 2-finger pinch rollback.
 
@@ -473,7 +505,7 @@ Tests `Window`/`Crossing` marquee hits, single-undo `CPlane` dragging, `18 px` m
 --8<-- "laika_viewer/crates/ui-egui/src/tests_select_drag.rs"
 ```
 
-### Step 31 · `apps/laika-viewer/Cargo.toml`
+### Step 34 · `apps/laika-viewer/Cargo.toml`
 
 Defines the native `laika-viewer` binary linking `model`, `doc`, `io`, `engine`, `ui-egui`, and `eframe`'s `wgpu`/`wayland`/`x11` backends.
 
@@ -481,7 +513,7 @@ Defines the native `laika-viewer` binary linking `model`, `doc`, `io`, `engine`,
 --8<-- "laika_viewer/apps/laika-viewer/Cargo.toml"
 ```
 
-### Step 32 · `apps/laika-viewer/src/main.rs`
+### Step 35 · `apps/laika-viewer/src/main.rs`
 
 Opens CAD and Potree scenes in a `1360 × 840` desktop window with `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and `--capture` flags.
 
@@ -500,7 +532,7 @@ cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unkn
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
 ```
 
-Press `A` for Arctic GTAO, `F` to fit bounds, or type `layer` + `Enter` to inspect `quarter_0` and drag timber elements with `OSnap` badges.
+Press `A` for Arctic GTAO, `F` to fit bounds, or type `layer` + `Enter` to inspect `"quarter_0"` and drag timber elements with `OSnap` badges.
 
 ## Predict and try
 
@@ -508,7 +540,7 @@ Run the four targeted keyboard, `OSnap`, mobile touch Gumball, and Potree drop t
 
 ```sh
 cargo xtest -p laika-viewer-ui-egui -- canvas_shortcuts_and_type_anywhere --nocapture
-cargo xtest -p laika-viewer-ui-egui -- drag_only_osnap_collects_unselected_targets --nocapture
+cargo xtest -p laika-viewer-ui-egui -- drag_only_osnap_collects_unselected_targets_and_culls_offscreen_rows --nocapture
 cargo xtest -p laika-viewer-ui-egui -- mobile_touch_gizmo_drags_handle --nocapture
 cargo xtest -p laika-viewer-ui-egui -- dropped_potree2_trio_decodes_octree_and_fits_camera --nocapture
 ```
@@ -518,10 +550,10 @@ cargo xtest -p laika-viewer-ui-egui -- dropped_potree2_trio_decodes_octree_and_f
 
 ## Question and answer
 
-**Why does `ViewportTarget` render into dedicated `(Rgba8Unorm, Depth32Float)` offscreen textures instead of drawing inside `egui`'s swapchain pass?**
+**Why does `ViewportTarget` render into dedicated `(Rgba8Unorm, Depth32Float)` offscreen textures via `FrameComposer`?**
 
 ??? tip "Answer"
-    Dedicated `(Rgba8Unorm, Depth32Float)` textures decouple Reverse-Z depth clearing, depth-sampled post passes (EDL, GTAO, and `ribbon.wgsl`), and `frame_signature` caching (`0` passes when idle) from OS and browser swapchain formats.
+    Dedicated `(Rgba8Unorm, Depth32Float)` attachments keep Reverse-Z depth clearing, depth-sampled post passes (EDL, GTAO, and `ribbon.wgsl`), and `frame_signature` caching (`0` passes when idle) independent of OS and browser swapchain surface formats.
 
 ## Validation
 

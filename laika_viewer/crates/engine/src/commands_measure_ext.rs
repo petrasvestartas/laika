@@ -19,12 +19,11 @@ pub fn cmd_measure_distance(_doc: &mut Document, args: &Value) -> Result<Command
     let (a, b) = (req_vec3(args, "a")?, req_vec3(args, "b")?);
     let d = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
     let dm = d / MM_PER_METRE;
-    Ok(CommandOutput {
-        command_id: "measure.distance".to_owned(),
-        message: format!("Distance = {d:.3} mm ({dm:.4} m)"),
-        created: Vec::new(),
-        data: json!({ "distance_mm": d, "distance_m": dm }),
-    })
+    Ok(CommandOutput::ok(
+        "measure.distance",
+        format!("Distance = {d:.3} mm ({dm:.4} m)"),
+        json!({ "distance_mm": d, "distance_m": dm }),
+    ))
 }
 
 pub fn cmd_measure_bounding_box(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
@@ -35,12 +34,11 @@ pub fn cmd_measure_bounding_box(doc: &mut Document, _args: &Value) -> Result<Com
     let (mn, mx) = (b.min_point(), b.max_point());
     let (dx, dy, dz) = (mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
     let sm = [dx / MM_PER_METRE, dy / MM_PER_METRE, dz / MM_PER_METRE];
-    Ok(CommandOutput {
-        command_id: "measure.bounding_box".to_owned(),
-        message: format!("BBox = [{dx:.1}, {dy:.1}, {dz:.1}] mm"),
-        created: Vec::new(),
-        data: json!({ "size_mm": [dx, dy, dz], "size_m": sm }),
-    })
+    Ok(CommandOutput::ok(
+        "measure.bounding_box",
+        format!("BBox = [{dx:.1}, {dy:.1}, {dz:.1}] mm"),
+        json!({ "size_mm": [dx, dy, dz], "size_m": sm }),
+    ))
 }
 
 const GAUSS_8: [(f64, f64); 8] = [

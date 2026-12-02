@@ -1,4 +1,5 @@
-//! TeX tokenizer, `{{part}}` key normalizer, and `#rrggbb[aa]` colour parser.
+//! TeX tokenizer (`O(1)` incremental `{{part}}` depth tracking), key normalizer, and
+//! `#rrggbb[aa]` colour parser.
 
 use crate::tex_types::{Rgba, Tok};
 
@@ -7,104 +8,101 @@ const RAW: [&str; 5] = ["text", "textrm", "textbf", "mbox", "operatorname"];
 
 /// Split TeX source into tokens, preserving raw `\text{...}` payloads and `{{...}}` part spans.
 pub(crate) fn lex(src: &str) -> Vec<Tok> {
-    let chars: Vec<char> = src.chars().collect();
+    let bytes = src.as_bytes();
     let mut out = Vec::new();
+    let mut part_depth = 0_i32;
+    let mut braces: Vec<bool> = Vec::new();
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
+    while i < bytes.len() {
+        let Some(c) = src[i..].chars().next() else {
+            break;
+        };
         match c {
             '\\' => {
                 i += 1;
-                if i >= chars.len() {
+                if i >= bytes.len() {
                     break;
                 }
-                if chars[i].is_ascii_alphabetic() {
+                if bytes[i].is_ascii_alphabetic() {
                     let start = i;
-                    while i < chars.len() && chars[i].is_ascii_alphabetic() {
+                    while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
                         i += 1;
                     }
-                    let name: String = chars[start..i].iter().collect();
-                    let raw = RAW.contains(&name.as_str());
-                    out.push(Tok::Cmd(name));
+                    let name = &src[start..i];
+                    let raw = RAW.contains(&name);
+                    out.push(Tok::Cmd(name.to_owned()));
                     if raw {
                         let mut j = i;
-                        while j < chars.len() && chars[j] == ' ' {
+                        while j < bytes.len() && bytes[j] == b' ' {
                             j += 1;
                         }
-                        if chars.get(j) == Some(&'{') {
+                        if bytes.get(j) == Some(&b'{') {
                             let mut depth = 0_i32;
                             let mut k = j;
-                            while k < chars.len() {
-                                if chars[k] == '{' {
+                            while k < bytes.len() {
+                                if bytes[k] == b'{' {
                                     depth += 1;
-                                } else if chars[k] == '}' {
+                                } else if bytes[k] == b'}' {
                                     depth -= 1;
                                     if depth == 0 {
                                         break;
                                     }
                                 }
-                                k += 1;
+                                k += src[k..].chars().next().map_or(1, char::len_utf8);
                             }
-                            out.push(Tok::Raw(chars[j + 1..k.min(chars.len())].iter().collect()));
-                            i = k + 1;
+                            out.push(Tok::Raw(src[j + 1..k.min(bytes.len())].to_owned()));
+                            i = (k + 1).min(bytes.len());
                         }
                     }
                     continue;
                 }
-                out.push(Tok::Cmd(chars[i].to_string()));
+                if let Some(ch) = src[i..].chars().next() {
+                    out.push(Tok::Cmd(ch.to_string()));
+                    i += ch.len_utf8();
+                    continue;
+                }
             }
-            '{' if chars.get(i + 1) == Some(&'{') => {
+            '{' if bytes.get(i + 1) == Some(&b'{') => {
+                part_depth += 1;
+                braces.push(true);
                 out.push(Tok::PartOpen);
-                i += 1;
+                i += 2;
+                continue;
             }
-            '}' if chars.get(i + 1) == Some(&'}') && part_depth(&out) > 0 => {
+            '}' if bytes.get(i + 1) == Some(&b'}')
+                && part_depth > 0
+                && braces.last() != Some(&false) =>
+            {
+                part_depth -= 1;
+                braces.pop();
                 out.push(Tok::PartClose);
-                i += 1;
+                i += 2;
+                continue;
             }
-            '{' => out.push(Tok::Open),
-            '}' => out.push(Tok::Close),
+            '{' => {
+                braces.push(false);
+                out.push(Tok::Open);
+            }
+            '}' => {
+                braces.pop();
+                out.push(Tok::Close);
+            }
             '^' => out.push(Tok::Sup),
             '_' => out.push(Tok::Sub),
             '&' => out.push(Tok::Amp),
             '%' => {
-                while i < chars.len() && chars[i] != '\n' {
+                while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;
                 }
+                i += 1;
+                continue;
             }
-            c if c.is_whitespace() => {}
-            c => out.push(Tok::Ch(c)),
+            ch if ch.is_whitespace() => {}
+            ch => out.push(Tok::Ch(ch)),
         }
-        i += 1;
+        i += c.len_utf8();
     }
     out
-}
-
-/// Count unclosed `{{` part markers, ensuring `}}` closes inner `{...}` groups first.
-fn part_depth(toks: &[Tok]) -> i32 {
-    let mut depth = 0;
-    let mut braces: Vec<bool> = Vec::new();
-    for t in toks {
-        match t {
-            Tok::PartOpen => {
-                depth += 1;
-                braces.push(true);
-            }
-            Tok::PartClose => {
-                depth -= 1;
-                braces.pop();
-            }
-            Tok::Open => braces.push(false),
-            Tok::Close => {
-                braces.pop();
-            }
-            _ => {}
-        }
-    }
-    if braces.last() == Some(&false) {
-        0
-    } else {
-        depth
-    }
 }
 
 /// Canonical whitespace-normalized key string of a token slice.

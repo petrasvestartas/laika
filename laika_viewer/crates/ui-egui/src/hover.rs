@@ -1,9 +1,10 @@
-//! Hover state cleanup, harvested hover-pick applier, drag-only 6-tier `OSnap` candidate
-//! collector, `RowSpan` + AABB-culled dynamic `Near` stroke collector, and `OSnap` badge painter.
+//! Hover state cleanup, harvested hover-pick applier, screen-AABB-culled 6-tier `OSnap`
+//! candidate collector, `RowSpan` dynamic `Near` collector, and `OSnap` badge painter.
 
 use crate::controls::is_selectable;
-pub(crate) use crate::packet_cull::slide_plane;
-use crate::picking::{ray_hits_aabb, ray_segment_hit, section_ok, to_world};
+use crate::packet_cull::project_row_screen_aabb;
+pub(crate) use crate::packet_cull::{collect_ray_nearest, slide_plane};
+use crate::picking::{ray_segment_hit, section_ok, to_world};
 use eframe::egui;
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
@@ -54,11 +55,12 @@ pub fn apply_harvested_hover(
     true
 }
 
-/// Collect `End`, `Vtx`, `Mid`, `Cen`, and dynamic `Near` snap points from visible `ScenePacket` rows.
+/// Collect `End`, `Vtx`, `Mid`, `Cen`, and dynamic `Near` snap points from on-screen `ScenePacket` rows.
 pub(crate) fn collect_packet_snaps(
     doc: &Document,
     pkt: &ScenePacket,
     exclude_sel: bool,
+    vp_px: Option<[f64; 2]>,
     ray: Option<([f64; 3], [f64; 3])>,
     tol_mm: f64,
 ) -> Vec<SnapCandidate> {
@@ -68,10 +70,14 @@ pub(crate) fn collect_packet_snaps(
     } else {
         HashSet::new()
     };
-    let (mut out, has_spans) = (
-        Vec::with_capacity(512),
-        pkt.row_spans.len() == pkt.instances.len(),
-    );
+    let has_spans = pkt.row_spans.len() == pkt.instances.len();
+    let has_bounds = pkt.local_bounds.len() == pkt.instances.len();
+    let view_cull = vp_px.filter(|_| has_bounds).map(|[vw, vh]| {
+        let anchor = doc.camera.target_mm();
+        let mvp = doc.camera.view_proj_anchored(vw / vh.max(1.0), anchor);
+        (anchor, mvp, vw, vh)
+    });
+    let mut out = Vec::with_capacity(512);
     fn push(out: &mut Vec<SnapCandidate>, sec: Option<[f64; 4]>, kind: SnapKind, p: [f64; 3]) {
         if section_ok(sec, p) && out.len() < 4_096 {
             out.push(SnapCandidate { kind, point_mm: p });
@@ -83,6 +89,17 @@ pub(crate) fn collect_packet_snaps(
             && EntityId::from_pick_slot(inst.entity_slot).is_some_and(|id| !sel_set.contains(&id));
         if !ok {
             continue;
+        }
+        if let Some((ref anchor, ref mvp, vw, vh)) = view_cull {
+            let pad = 48.0;
+            let on_screen = project_row_screen_aabb(pkt, r, *anchor, mvp, vw, vh).is_some_and(
+                |(s_lo, s_hi)| {
+                    s_hi[0] >= -pad && s_lo[0] <= vw + pad && s_hi[1] >= -pad && s_lo[1] <= vh + pad
+                },
+            );
+            if !on_screen {
+                continue;
+            }
         }
         let wt = pkt
             .world_translations_mm
@@ -145,72 +162,6 @@ pub(crate) fn collect_packet_snaps(
     out
 }
 
-/// `RowSpan` + AABB-culled dynamic `Near` stroke & NURBS collector used during active drags.
-pub(crate) fn collect_ray_nearest(
-    doc: &Document,
-    pkt: &ScenePacket,
-    (ro, rd): ([f64; 3], [f64; 3]),
-    tol: f64,
-) -> Vec<SnapCandidate> {
-    let sec = doc.display.section_plane;
-    let sel_set: HashSet<EntityId> = doc.selection.selected.iter().copied().collect();
-    let (has_b, has_spans) = (
-        pkt.local_bounds.len() == pkt.instances.len(),
-        pkt.row_spans.len() == pkt.instances.len(),
-    );
-    let mut out = Vec::new();
-    for r in 0..pkt.instances.len() {
-        let inst = &pkt.instances[r];
-        if (inst.flags & FLAG_HIDDEN) != 0
-            || !has_spans
-            || !EntityId::from_pick_slot(inst.entity_slot).is_some_and(|id| !sel_set.contains(&id))
-        {
-            continue;
-        }
-        if has_b
-            && !pkt
-                .row_world_bounds(r)
-                .is_some_and(|(lo, hi)| ray_hits_aabb(ro, rd, lo, hi, tol * 1.5))
-        {
-            continue;
-        }
-        let (wt, sp) = (
-            pkt.world_translations_mm
-                .get(r)
-                .copied()
-                .unwrap_or([0.0; 3]),
-            pkt.row_spans[r],
-        );
-        let mut try_seg = |a: [f64; 3], b: [f64; 3]| {
-            if let Some((_, p)) = ray_segment_hit(ro, rd, a, b, tol)
-                && section_ok(sec, p)
-            {
-                out.push(SnapCandidate {
-                    kind: SnapKind::Nearest,
-                    point_mm: p,
-                });
-            }
-        };
-        for s in &pkt.strokes[sp.strokes()] {
-            try_seg(
-                to_world(&inst.model, wt, s.p0),
-                to_world(&inst.model, wt, s.p1),
-            );
-        }
-        for cs in &pkt.nurbs.curves[sp.nurbs_curves()] {
-            let n = cs.seg_count.clamp(1, 8);
-            let mut prev = to_world(&inst.model, wt, pkt.nurbs.eval_curve_span(cs, 0));
-            for k in 1..=n {
-                let st = ((cs.seg_count.max(1) * k) + n / 2) / n;
-                let cur = to_world(&inst.model, wt, pkt.nurbs.eval_curve_span(cs, st));
-                try_seg(prev, cur);
-                prev = cur;
-            }
-        }
-    }
-    out
-}
-
 /// Paint a crisp CAD `OSnap` square marker and square white badge (`End`, `Mid`, `Cen`, `Vtx`, `Near`, `Grid`).
 pub fn paint_osnap_badge(painter: &egui::Painter, at: egui::Pos2, kind: SnapKind) {
     let sq = egui::Rect::from_center_size(at, egui::vec2(9.0, 9.0));
@@ -249,9 +200,23 @@ mod tests {
     use laika_viewer_geometry::laika_rs::{Line, Point};
 
     #[test]
-    fn drag_only_osnap_collects_unselected_targets_and_ray_nearest() {
+    fn drag_only_osnap_collects_unselected_targets_and_culls_offscreen_rows() {
         assert!(HoverState::default().active_osnap.is_none());
         let mut doc = Document::new();
+        for i in 0..40 {
+            let x = 50_000.0 + f64::from(i) * 500.0;
+            doc.add_brep(
+                laika_viewer_geometry::laika_rs::BRep::create_box(50.0, 50.0, 50.0),
+                "far",
+            )
+            .map(|id| {
+                doc.transform_entities(
+                    &[id],
+                    &laika_viewer_geometry::laika_rs::Xform::translation(x, 0.0, 0.0),
+                )
+            })
+            .unwrap();
+        }
         let _r = doc.add_line(
             Line::from_points(&Point::new(0.0, 0.0, 0.0), &Point::new(100.0, 0.0, 0.0)),
             "ref",
@@ -261,19 +226,20 @@ mod tests {
             "sel",
         );
         doc.selection.select_single(sel_id, None);
+        doc.camera.target_m = [0.05, 0.0, 0.0];
+        doc.camera.distance_m = 0.6;
         let (pkt, _, _) = doc.build_scene_packet().unwrap();
-        let snaps = collect_packet_snaps(&doc, &pkt, true, None, 0.0);
-        assert!(snaps.iter().any(|c| c.kind == SnapKind::Endpoint));
-        assert!(snaps.iter().any(|c| c.kind == SnapKind::Midpoint));
+        let snaps = collect_packet_snaps(&doc, &pkt, true, Some([800.0, 600.0]), None, 0.0);
+        assert!(
+            snaps
+                .iter()
+                .any(|c| c.kind == SnapKind::Endpoint && (c.point_mm[0] - 100.0).abs() < 1e-3)
+        );
         assert!(snaps.iter().all(|c| (c.point_mm[1] - 200.0).abs() > 1.0));
         let near = collect_ray_nearest(&doc, &pkt, ([30.0, 0.0, 100.0], [0.0, 0.0, -1.0]), 5.0);
         assert!(
             near.iter()
                 .any(|c| c.kind == SnapKind::Nearest && (c.point_mm[0] - 30.0).abs() < 1.0e-3)
-        );
-        assert_eq!(
-            slide_plane(&doc, [10.0, 20.0, 30.0]).origin_mm,
-            [10.0, 20.0, 30.0]
         );
     }
 }

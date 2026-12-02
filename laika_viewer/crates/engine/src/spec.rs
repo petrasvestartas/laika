@@ -43,6 +43,33 @@ pub struct CommandOutput {
     pub data: Value,
 }
 
+impl CommandOutput {
+    /// Construct a non-creating `CommandOutput` for queries, transforms, and view/layer edits.
+    pub fn ok(id: &str, message: impl Into<String>, data: Value) -> Self {
+        Self {
+            command_id: id.to_owned(),
+            message: message.into(),
+            created: Vec::new(),
+            data,
+        }
+    }
+
+    /// Construct a `CommandOutput` carrying newly created `EntityId`s.
+    pub fn with_created(
+        id: &str,
+        message: impl Into<String>,
+        created: Vec<EntityId>,
+        data: Value,
+    ) -> Self {
+        Self {
+            command_id: id.to_owned(),
+            message: message.into(),
+            created,
+            data,
+        }
+    }
+}
+
 /// Immutable descriptor for one dotted lowercase command (`<area>.<thing>[.<variant>]`).
 #[derive(Clone, Copy)]
 pub struct CommandSpec {

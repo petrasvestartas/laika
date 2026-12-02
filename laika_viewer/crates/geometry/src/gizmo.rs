@@ -1,9 +1,12 @@
-//! 13-handle 3D Gumball (`Translate`, `Rotate`, `Scale`, `ScaleUniform`, `TranslatePlane`) and ray hit-testing.
+//! 13-handle 3D Gumball (`Gizmo`, `GizmoHandle`, `GizmoAlign`, `GizmoAxis`) frames and constructors.
 
 use crate::camera::OrbitCamera;
+use crate::cplane::CPlane;
 use crate::projection::{cross3, dot3};
 use laika_rs::{Point, Xform};
 use serde::{Deserialize, Serialize};
+
+pub use crate::gizmo_hit::{line_line_parameters, plane_hit};
 
 pub const ARM: f64 = 96.0;
 pub const HUB: f64 = 6.0;
@@ -12,8 +15,8 @@ pub const PLANE_MIN: f64 = 22.0;
 pub const PLANE_MAX: f64 = 34.0;
 pub const GRAB_PX: f64 = 8.0;
 pub const TOUCH_GRAB_PX: f64 = 18.0;
-type V3 = [f64; 3];
-pub type RayMm = (V3, V3);
+
+pub type RayMm = ([f64; 3], [f64; 3]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GizmoAxis {
@@ -24,9 +27,11 @@ pub enum GizmoAxis {
 
 impl GizmoAxis {
     pub const ALL: [Self; 3] = [Self::X, Self::Y, Self::Z];
+
     pub const fn index(self) -> usize {
         self as usize
     }
+
     pub const fn other_indices(self) -> (usize, usize) {
         [(1, 2), (2, 0), (0, 1)][self as usize]
     }
@@ -86,8 +91,8 @@ impl GizmoHandle {
     }
 
     pub fn title(self) -> String {
-        let (v, a, _) = self.labels();
-        [v, if a.is_empty() { "" } else { " " }, a].concat()
+        let (verb, axis, _) = self.labels();
+        [verb, if axis.is_empty() { "" } else { " " }, axis].concat()
     }
 }
 
@@ -96,22 +101,25 @@ pub const fn world_axes() -> [[f64; 3]; 3] {
 }
 
 fn unit_or(v: [f64; 3]) -> Option<[f64; 3]> {
-    let l = dot3(v, v).sqrt();
-    (l.is_finite() && l > 1.0e-9).then(|| [v[0] / l, v[1] / l, v[2] / l])
+    let len = dot3(v, v).sqrt();
+    (len.is_finite() && len > 1.0e-9).then(|| [v[0] / len, v[1] / len, v[2] / len])
+}
+
+fn try_orthonormal_basis(x: [f64; 3], y: [f64; 3]) -> Option<[[f64; 3]; 3]> {
+    let ux = unit_or(x)?;
+    let uy = unit_or(add_scaled(y, ux, -dot3(ux, y)))?;
+    let uz = unit_or(cross3(ux, uy))?;
+    Some([ux, uy, uz])
 }
 
 pub fn orthonormal_basis(x: [f64; 3], y: [f64; 3]) -> [[f64; 3]; 3] {
-    (|| {
-        let ux = unit_or(x)?;
-        let uy = unit_or(add_scaled(y, ux, -dot3(ux, y)))?;
-        Some([ux, uy, unit_or(cross3(ux, uy))?])
-    })()
-    .unwrap_or_else(world_axes)
+    try_orthonormal_basis(x, y).unwrap_or_else(world_axes)
 }
 
 pub fn basis_from_xform(place: &Xform) -> [[f64; 3]; 3] {
-    let col = |c: usize| [place.m[c * 4], place.m[c * 4 + 1], place.m[c * 4 + 2]];
-    orthonormal_basis(col(0), col(1))
+    let col0 = [place.m[0], place.m[1], place.m[2]];
+    let col1 = [place.m[4], place.m[5], place.m[6]];
+    orthonormal_basis(col0, col1)
 }
 
 pub fn basis_rotation(axes: &[[f64; 3]; 3]) -> Xform {
@@ -133,6 +141,11 @@ pub struct Gizmo {
 impl Gizmo {
     pub fn world_at(origin_mm: [f64; 3]) -> Self {
         Self::with_axes(origin_mm, world_axes(), GizmoAlign::World)
+    }
+
+    pub fn from_cplane(origin_mm: [f64; 3], cplane: &CPlane) -> Self {
+        let axes = orthonormal_basis(cplane.x_axis, cplane.y_axis);
+        Self::with_axes(origin_mm, axes, GizmoAlign::CPlane)
     }
 
     pub fn with_axes(origin_mm: [f64; 3], axes: [[f64; 3]; 3], align: GizmoAlign) -> Self {
@@ -164,8 +177,8 @@ impl Gizmo {
         let inv = Xform::from_matrix([
             x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, 0.0, 0.0, 0.0, 1.0,
         ]);
-        let p = Point::new(self.origin_mm[0], self.origin_mm[1], self.origin_mm[2]);
-        Self::centred_about(&((&basis_rotation(&self.axes) * inner) * inv), &p)
+        let pivot = Point::new(self.origin_mm[0], self.origin_mm[1], self.origin_mm[2]);
+        Self::centred_about(&((&basis_rotation(&self.axes) * inner) * inv), &pivot)
     }
 
     pub fn axis_others(&self, axis: GizmoAxis) -> ([f64; 3], [f64; 3]) {
@@ -173,106 +186,30 @@ impl Gizmo {
         (self.axes[i], self.axes[j])
     }
 
-    pub fn handle_point_mm(&self, handle: GizmoHandle, s: f64) -> [f64; 3] {
+    pub fn handle_point_mm(&self, handle: GizmoHandle, scale: f64) -> [f64; 3] {
         let o = self.origin_mm;
         match handle {
-            GizmoHandle::Translate(a) => add_scaled(o, self.axes[a.index()], ARM * 0.9 * s),
-            GizmoHandle::Scale(a) => add_scaled(o, self.axes[a.index()], BALL_AT * s),
+            GizmoHandle::Translate(a) => add_scaled(o, self.axes[a.index()], ARM * 0.9 * scale),
+            GizmoHandle::Scale(a) => add_scaled(o, self.axes[a.index()], BALL_AT * scale),
             GizmoHandle::ScaleUniform => o,
             GizmoHandle::TranslatePlane(a) => {
-                let ((u, v), m) = (self.axis_others(a), 0.5 * (PLANE_MIN + PLANE_MAX) * s);
-                add_scaled(add_scaled(o, u, m), v, m)
+                let (u, v) = self.axis_others(a);
+                let mid = 0.5 * (PLANE_MIN + PLANE_MAX) * scale;
+                add_scaled(add_scaled(o, u, mid), v, mid)
             }
             GizmoHandle::Rotate(a) => {
-                let ((u, v), r) = (self.axis_others(a), -ARM * s / core::f64::consts::SQRT_2);
+                let (u, v) = self.axis_others(a);
+                let r = -ARM * scale / core::f64::consts::SQRT_2;
                 add_scaled(add_scaled(o, u, r), v, r)
             }
         }
     }
-
-    pub fn hit_handle(&self, r: RayMm, c: &OrbitCamera, vh: f64) -> Option<GizmoHandle> {
-        self.hit_with_scale(r, self.mm_per_px(c, vh), GRAB_PX)
-    }
-
-    pub fn hit_handle_touch(&self, r: RayMm, c: &OrbitCamera, vh: f64) -> Option<GizmoHandle> {
-        self.hit_with_scale(r, self.mm_per_px(c, vh), TOUCH_GRAB_PX)
-    }
-
-    pub fn hit_with_scale(&self, (f, d): RayMm, s: f64, r_px: f64) -> Option<GizmoHandle> {
-        let (o, g) = (self.origin_mm, r_px.max(GRAB_PX) * s);
-        if ray_within(f, d, o, HUB.max(r_px * 0.65) * s) {
-            return Some(GizmoHandle::ScaleUniform);
-        }
-        for a in GizmoAxis::ALL {
-            let u = self.axes[a.index()];
-            if dot3(d, u).abs() <= 0.97 && ray_within(f, d, add_scaled(o, u, BALL_AT * s), g) {
-                return Some(GizmoHandle::Scale(a));
-            }
-        }
-        for a in GizmoAxis::ALL {
-            let u = self.axes[a.index()];
-            if dot3(d, u).abs() <= 0.97
-                && let Some((ta, tr)) = line_line_parameters(o, u, f, d)
-                && tr > 0.0
-                && (HUB * s..=ARM * s).contains(&ta)
-                && ray_within(f, d, add_scaled(o, u, ta), g)
-            {
-                return Some(GizmoHandle::Translate(a));
-            }
-        }
-        let pad = (r_px - GRAB_PX).max(0.0) * 0.45;
-        let pl_rng = (PLANE_MIN - pad) * s..=(PLANE_MAX + pad) * s;
-        for a in GizmoAxis::ALL {
-            let n = self.axes[a.index()];
-            if dot3(d, n).abs() >= 0.12
-                && let Some((p, _)) = plane_hit(f, d, o, n)
-            {
-                let (rel, (u, v)) = (sub3(p, o), self.axis_others(a));
-                if pl_rng.contains(&dot3(rel, u)) && pl_rng.contains(&dot3(rel, v)) {
-                    return Some(GizmoHandle::TranslatePlane(a));
-                }
-            }
-        }
-        for a in GizmoAxis::ALL {
-            if let Some((p, _)) = plane_hit(f, d, o, self.axes[a.index()]) {
-                let (rel, (u, v)) = (sub3(p, o), self.axis_others(a));
-                if dot3(rel, u) < 0.0
-                    && dot3(rel, v) < 0.0
-                    && (dot3(rel, rel).sqrt() - ARM * s).abs() <= g
-                {
-                    return Some(GizmoHandle::Rotate(a));
-                }
-            }
-        }
-        None
-    }
 }
 
-pub(crate) fn add_scaled(a: V3, b: V3, k: f64) -> V3 {
+pub(crate) fn add_scaled(a: [f64; 3], b: [f64; 3], k: f64) -> [f64; 3] {
     [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 }
-pub(crate) fn sub3(a: V3, b: V3) -> V3 {
+
+pub(crate) fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn ray_within(from: V3, dir: V3, at: V3, radius: f64) -> bool {
-    let (rel, t) = (sub3(at, from), dot3(sub3(at, from), dir));
-    let gap = add_scaled(rel, dir, -t);
-    t >= 0.0 && dot3(gap, gap) <= radius * radius
-}
-
-pub fn line_line_parameters(p: V3, u: V3, q: V3, v: V3) -> Option<(f64, f64)> {
-    let (w0, a, b, c) = (sub3(p, q), dot3(u, u), dot3(u, v), dot3(v, v));
-    let (denom, d, e) = (a * c - b * b, dot3(u, w0), dot3(v, w0));
-    (denom.is_finite() && denom > 1.0e-8)
-        .then(|| ((b * e - c * d) / denom, (a * e - b * d) / denom))
-        .filter(|(s, t)| s.is_finite() && t.is_finite())
-}
-
-pub fn plane_hit(f: V3, d: V3, o: V3, n: V3) -> Option<(V3, f64)> {
-    let dn = dot3(d, n);
-    (dn.is_finite() && dn.abs() > 1.0e-9)
-        .then(|| dot3(sub3(o, f), n) / dn)
-        .filter(|&t| t > 0.0 && t.is_finite())
-        .map(|t| (add_scaled(f, d, t), t))
 }

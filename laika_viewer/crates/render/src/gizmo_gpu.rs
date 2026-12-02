@@ -1,5 +1,5 @@
-//! `4x MSAA` 3D Gumball tile overlay (`GizmoOverlayGpu`) rendered into a depth-cleared
-//! offscreen tile and alpha-composited on top of the CAD frame.
+//! `4x MSAA` 3D Gumball tile overlay (`GizmoOverlayGpu`) rendered into a monotonically
+//! grown offscreen sub-tile and alpha-composited on top of the CAD frame.
 
 use crate::device::RenderDevice;
 use crate::packet::GizmoDrawState;
@@ -11,17 +11,23 @@ use laika_viewer_geometry::OrbitCamera;
 
 struct GizmoTile {
     size: [u32; 2],
-    views: [wgpu::TextureView; 3],
+    msaa_color: wgpu::TextureView,
+    msaa_depth: wgpu::TextureView,
+    resolved_color: wgpu::TextureView,
     bg: wgpu::BindGroup,
 }
 
 pub(crate) struct GizmoOverlayGpu {
-    mesh: (wgpu::Buffer, u32),
-    ubo: (wgpu::Buffer, wgpu::BindGroup),
+    vbo: wgpu::Buffer,
+    vertex_count: u32,
+    ubo_buf: wgpu::Buffer,
+    ubo_bg: wgpu::BindGroup,
     tex_bgl: wgpu::BindGroupLayout,
-    pipes: (wgpu::RenderPipeline, wgpu::RenderPipeline),
+    sampler: wgpu::Sampler,
+    mesh_pipe: wgpu::RenderPipeline,
+    composite_pipe: wgpu::RenderPipeline,
     tile: Option<GizmoTile>,
-    vp: Option<[u32; 2]>,
+    viewport_px: Option<[u32; 2]>,
 }
 
 impl GizmoOverlayGpu {
@@ -48,26 +54,38 @@ impl GizmoOverlayGpu {
                 },
             ],
         });
+        let lin = wgpu::FilterMode::Linear;
+        let sampler = dev.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("gizmo-tile-smp"),
+            mag_filter: lin,
+            min_filter: lin,
+            ..Default::default()
+        });
         let verts = gizmo_vertices();
         let vbo = upload_or_dummy(dev, "gizmo-vbo", &verts, wgpu::BufferUsages::VERTEX, 32);
         let u_use = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
-        let ubo = upload_or_dummy(dev, "gizmo-ubo", &[GizmoUniform::default()], u_use, 112);
+        let ubo_buf = upload_or_dummy(dev, "gizmo-ubo", &[GizmoUniform::default()], u_use, 112);
         let ubo_bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("gizmo-ubo-bg"),
             layout: &ubo_bgl,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: ubo.as_entire_binding(),
+                resource: ubo_buf.as_entire_binding(),
             }],
         });
-        let pipes = build_gizmo_pipelines(dev, frame_bgl, &ubo_bgl, &tex_bgl, fmt);
+        let (mesh_pipe, composite_pipe) =
+            build_gizmo_pipelines(dev, frame_bgl, &ubo_bgl, &tex_bgl, fmt);
         Self {
-            mesh: (vbo, verts.len() as u32),
-            ubo: (ubo, ubo_bg),
+            vbo,
+            vertex_count: verts.len() as u32,
+            ubo_buf,
+            ubo_bg,
             tex_bgl,
-            pipes,
+            sampler,
+            mesh_pipe,
+            composite_pipe,
             tile: None,
-            vp: None,
+            viewport_px: None,
         }
     }
 
@@ -80,17 +98,35 @@ impl GizmoOverlayGpu {
         sz: [u32; 2],
         ppp: f32,
     ) {
-        self.vp = None;
-        let Some((u, vp, tsz)) = gs.and_then(|s| compute_gizmo_placement(s, cam, anc, sz, ppp))
+        self.viewport_px = None;
+        let Some((mut u, vp, tsz)) = gs.and_then(|s| compute_gizmo_placement(s, cam, anc, sz, ppp))
         else {
             return;
         };
-        if self.tile.as_ref().is_none_or(|t| t.size != tsz) {
-            self.tile = Some(alloc_gizmo_tile(&rd.device, &self.tex_bgl, tsz));
+        let grow_to = match &self.tile {
+            Some(t) if t.size[0] >= tsz[0] && t.size[1] >= tsz[1] => None,
+            Some(t) => Some([t.size[0].max(tsz[0]), t.size[1].max(tsz[1])]),
+            None => Some(tsz),
+        };
+        if let Some(alloc_sz) = grow_to {
+            self.tile = Some(alloc_gizmo_tile(
+                &rd.device,
+                &self.tex_bgl,
+                &self.sampler,
+                alloc_sz,
+            ));
+        }
+        if let Some(tile) = &self.tile {
+            u.uv_scale = [
+                vp[0] as f32 / tile.size[0] as f32,
+                vp[1] as f32 / tile.size[1] as f32,
+                0.0,
+                0.0,
+            ];
         }
         rd.queue
-            .write_buffer(&self.ubo.0, 0, bytemuck::bytes_of(&u));
-        self.vp = Some(vp);
+            .write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&u));
+        self.viewport_px = Some(vp);
     }
 
     pub fn draw(
@@ -99,7 +135,7 @@ impl GizmoOverlayGpu {
         f_bg: &wgpu::BindGroup,
         dst: &wgpu::TextureView,
     ) {
-        let (Some(tile), Some([vp_w, vp_h])) = (&self.tile, self.vp) else {
+        let (Some(tile), Some([vp_w, vp_h])) = (&self.tile, self.viewport_px) else {
             return;
         };
         let clr_d = wgpu::Operations {
@@ -108,12 +144,12 @@ impl GizmoOverlayGpu {
         };
         {
             let c_att = [color_att(
-                &tile.views[0],
-                Some(&tile.views[2]),
+                &tile.msaa_color,
+                Some(&tile.resolved_color),
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             )];
             let d_att = wgpu::RenderPassDepthStencilAttachment {
-                view: &tile.views[1],
+                view: &tile.msaa_depth,
                 depth_ops: Some(clr_d),
                 stencil_ops: None,
             };
@@ -124,11 +160,11 @@ impl GizmoOverlayGpu {
                 ..Default::default()
             });
             p.set_viewport(0.0, 0.0, vp_w as f32, vp_h as f32, 0.0, 1.0);
-            p.set_pipeline(&self.pipes.0);
+            p.set_pipeline(&self.mesh_pipe);
             p.set_bind_group(0, f_bg, &[]);
-            p.set_bind_group(1, &self.ubo.1, &[]);
-            p.set_vertex_buffer(0, self.mesh.0.slice(..));
-            p.draw(0..self.mesh.1, 0..1);
+            p.set_bind_group(1, &self.ubo_bg, &[]);
+            p.set_vertex_buffer(0, self.vbo.slice(..));
+            p.draw(0..self.vertex_count, 0..1);
         }
         let c_att = [color_att(dst, None, wgpu::LoadOp::Load)];
         let mut comp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -136,9 +172,9 @@ impl GizmoOverlayGpu {
             color_attachments: &c_att,
             ..Default::default()
         });
-        comp.set_pipeline(&self.pipes.1);
+        comp.set_pipeline(&self.composite_pipe);
         comp.set_bind_group(0, f_bg, &[]);
-        comp.set_bind_group(1, &self.ubo.1, &[]);
+        comp.set_bind_group(1, &self.ubo_bg, &[]);
         comp.set_bind_group(2, &tile.bg, &[]);
         comp.draw(0..6, 0..1);
     }
@@ -147,6 +183,7 @@ impl GizmoOverlayGpu {
 fn alloc_gizmo_tile(
     dev: &wgpu::Device,
     tex_bgl: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
     [w, h]: [u32; 2],
 ) -> GizmoTile {
     let size = wgpu::Extent3d {
@@ -167,104 +204,35 @@ fn alloc_gizmo_tile(
         })
         .create_view(&Default::default())
     };
-    let (rt, rgba) = (
-        wgpu::TextureUsages::RENDER_ATTACHMENT,
-        wgpu::TextureFormat::Rgba8Unorm,
+    let rt = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    let rgba = wgpu::TextureFormat::Rgba8Unorm;
+    let msaa_color = mk("gizmo-msaa-c", rgba, GIZMO_MSAA_SAMPLES, rt);
+    let msaa_depth = mk("gizmo-msaa-d", DEPTH_FORMAT, GIZMO_MSAA_SAMPLES, rt);
+    let resolved_color = mk(
+        "gizmo-res",
+        rgba,
+        1,
+        rt | wgpu::TextureUsages::TEXTURE_BINDING,
     );
-    let views = [
-        mk("gizmo-msaa-c", rgba, GIZMO_MSAA_SAMPLES, rt),
-        mk("gizmo-msaa-d", DEPTH_FORMAT, GIZMO_MSAA_SAMPLES, rt),
-        mk(
-            "gizmo-res",
-            rgba,
-            1,
-            rt | wgpu::TextureUsages::TEXTURE_BINDING,
-        ),
-    ];
-    let lin = wgpu::FilterMode::Linear;
-    let smp = dev.create_sampler(&wgpu::SamplerDescriptor {
-        mag_filter: lin,
-        min_filter: lin,
-        ..Default::default()
-    });
     let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("gizmo-tile-bg"),
         layout: tex_bgl,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&views[2]),
+                resource: wgpu::BindingResource::TextureView(&resolved_color),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::Sampler(&smp),
+                resource: wgpu::BindingResource::Sampler(sampler),
             },
         ],
     });
     GizmoTile {
         size: [w, h],
-        views,
+        msaa_color,
+        msaa_depth,
+        resolved_color,
         bg,
-    }
-}
-
-impl crate::scene_gpu::SceneGpu {
-    pub fn draw_opaque_triangles<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.counts[1] > 0 {
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
-            pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.counts[1], 0, 0..1);
-        }
-    }
-
-    pub fn draw_points_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        if self.counts[3] > 0 {
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_pipeline(&self.point_pipe);
-            for (buf, cnt) in &self.marker_chunks {
-                if *cnt > 0 {
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..4, 0..*cnt);
-                }
-            }
-        }
-    }
-
-    pub fn encode_overlay_pass(
-        &self,
-        dev: &wgpu::Device,
-        enc: &mut wgpu::CommandEncoder,
-        color_view: &wgpu::TextureView,
-        depth_view: &wgpu::TextureView,
-    ) {
-        if self.counts[2] == 0 && self.nurbs.curve_segs() == 0 {
-            return;
-        }
-        let dbg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("rib-depth-bg"),
-            layout: &self.depth_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(depth_view),
-            }],
-        });
-        let mut pass = crate::pass_util::begin_color_pass(enc, "ribbon-overlay", color_view, false);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_bind_group(1, &dbg, &[]);
-        if self.counts[2] > 0 {
-            pass.set_pipeline(&self.ribbon_pipe);
-            for (buf, cnt) in &self.stroke_chunks {
-                if *cnt > 0 {
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..9, 0..*cnt);
-                }
-            }
-        }
-        self.nurbs.draw_curves(&mut pass, &self.bind_group, &dbg);
-    }
-
-    pub fn draw_gizmo_pass(&self, enc: &mut wgpu::CommandEncoder, color_view: &wgpu::TextureView) {
-        self.gizmo.draw(enc, &self.bind_group, color_view);
     }
 }

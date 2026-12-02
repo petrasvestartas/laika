@@ -119,7 +119,7 @@ impl Stage {
         };
         let origin = o.pos.at(now);
         let dim = alpha * o.opacity * (1.0 - 0.7 * o.dim.at(now));
-        let global = o.colors.get(&usize::MAX).map(|c| c.at(now));
+        let global = o.object_tint.as_ref().map(|c| c.at(now));
         let mut discs: Vec<([f32; 2], f32)> = Vec::new();
         for shape in shapes {
             if shape.kind == FlatKind::Point

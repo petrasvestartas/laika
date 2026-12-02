@@ -2,6 +2,7 @@
 //! PNG `Picture` decoder, and embedded ETH Zurich / BRG marks.
 
 use crate::font::Fonts;
+use crate::paint_frame::{Picture, picture};
 use egui::{Color32, Pos2, Rect, TextureHandle, TextureOptions};
 use std::collections::HashMap;
 use swash::scale::{Render, ScaleContext, Source, image::Content};
@@ -23,44 +24,6 @@ pub(crate) struct Slot {
     pub(crate) h: u32,
 }
 
-/// Decoded RGBA8 picture (`size = [width_px, height_px]`).
-#[derive(Clone, Debug)]
-pub struct Picture {
-    pub size: [usize; 2],
-    pub rgba: Vec<u8>,
-}
-
-/// Decode a PNG byte slice into straight RGBA8 pixels.
-pub fn picture(bytes: &[u8]) -> Result<Picture, String> {
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-    let mut data = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
-    data.truncate(info.buffer_size());
-    let rgba: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => data,
-        png::ColorType::Rgb => data
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|&[r, g, b]| [r, g, b, 255])
-            .collect(),
-        png::ColorType::GrayscaleAlpha => data
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .flat_map(|&[g, a]| [g, g, g, a])
-            .collect(),
-        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return Err("indexed PNG did not expand".into()),
-    };
-    Ok(Picture {
-        size: [info.width as usize, info.height as usize],
-        rgba,
-    })
-}
-
 /// Dilate an 8-bit alpha mask by `radius` pixels with a subpixel Euclidean contour ramp.
 pub fn dilate_alpha(src: &[u8], w: usize, h: usize, radius: f32) -> (usize, usize, i32, Vec<u8>) {
     let pad = (radius.ceil() as usize + 1).max(1);
@@ -68,6 +31,15 @@ pub fn dilate_alpha(src: &[u8], w: usize, h: usize, radius: f32) -> (usize, usiz
     let mut out = vec![0.0_f32; ow * oh];
     let limit = radius + 0.6;
     let reach = pad as isize;
+    let mut taps: Vec<(isize, isize, f32)> = Vec::new();
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let dist = ((dx * dx + dy * dy) as f32).sqrt();
+            if dist < limit + 0.5 {
+                taps.push((dx, dy, dist));
+            }
+        }
+    }
     for sy in 0..h {
         for sx in 0..w {
             let raw = src[sy * w + sx];
@@ -76,17 +48,13 @@ pub fn dilate_alpha(src: &[u8], w: usize, h: usize, radius: f32) -> (usize, usiz
             }
             let bias = f32::from(raw) / 255.0 - 0.5;
             let (cx, cy) = ((sx + pad) as isize, (sy + pad) as isize);
-            for dy in -reach..=reach {
-                let row = (cy + dy) as usize * ow;
-                let dy2 = (dy * dy) as f32;
-                for dx in -reach..=reach {
-                    let d = ((dx * dx) as f32 + dy2).sqrt() - bias;
-                    if d < limit {
-                        let cov = (radius + 0.5 - d).clamp(0.0, 1.0);
-                        let cell = &mut out[row + (cx + dx) as usize];
-                        if cov > *cell {
-                            *cell = cov;
-                        }
+            for &(dx, dy, dist) in &taps {
+                let d = dist - bias;
+                if d < limit {
+                    let cov = (radius + 0.5 - d).clamp(0.0, 1.0);
+                    let cell = &mut out[(cy + dy) as usize * ow + (cx + dx) as usize];
+                    if cov > *cell {
+                        *cell = cov;
                     }
                 }
             }
@@ -255,10 +223,18 @@ impl Atlas {
             return *s;
         }
         let Some(img) = self.rasterize_mask(font, gid, px) else {
+            self.slots.entry((font, gid, px)).or_insert(None);
             self.halos.insert(key, None);
             return None;
         };
         let (w, h) = (img.placement.width as usize, img.placement.height as usize);
+        let gkey = (font, gid, px);
+        if !self.slots.contains_key(&gkey) {
+            let gslot = self.pack(ctx, w, h, img.placement.left, img.placement.top, &img.data);
+            if gslot.is_some() || !self.overflowed {
+                self.slots.insert(gkey, gslot);
+            }
+        }
         let (ow, oh, pad, bytes) = dilate_alpha(&img.data, w, h, f32::from(r_half) * 0.5);
         let slot = self.pack(
             ctx,

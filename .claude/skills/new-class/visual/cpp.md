@@ -1,204 +1,87 @@
 # New Visual Class - C++ Template
 
-Extends basic class with visual properties.
+## Header Template (`laika_cpp/src/name.h`)
 
-## Header Template (src/name.h)
-
-Use `///` section separators and `///` docstrings on every public method.
-Order: Factory → Constructors → Accessors → domain-specific → Transformation → JSON → Protobuf → String → private Internal Helpers.
+Use `///` single-line comments only (no Doxygen `@brief`/`@class`/`@param` tags; see `/docstrings`).
 
 ```cpp
 #pragma once
 
+#include "color.h"
 #include "point.h"
 #include "xform.h"
-#include "color.h"
-#include "guid.h"
-#include "json.h"
-#include <vector>
+#include <nlohmann/json.hpp>
+#include <ostream>
 #include <string>
 
 namespace laika_cpp {
 
-/**
- * @class Name
- * @brief One-line summary of what this class represents.
- *
- * 2-3 sentences: what it stores, how it's defined, key design choices.
- */
+/// One-sentence summary of Name.
 class Name {
+private:
+    mutable std::string _guid;
+    double _x = 0.0;
+    double _y = 0.0;
+    double _z = 0.0;
+
 public:
-    std::string guid = ::guid();
     std::string name = "my_name";
     double width = 1.0;
-    Color surfacecolor = Color::black();  // or pointcolors/linecolors vectors
-    Xform xform = Xform::identity();
+    Color pointcolor = Color::black();
+    bool is_visible = true;
+    bool is_locked = false;
 
-    // Core data members
-    // ...
-
-public:
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Static Factory Methods
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Create a Name from parameters. One sentence on what it does.
-    static Name create(/* params */);
-
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Constructors & Destructor
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    Name();
+    Name() = default;
+    Name(double x, double y, double z);
     Name(const Name& other);
     Name& operator=(const Name& other);
+
+    const std::string& guid() const;
+    std::string& guid();
+
+    double operator[](size_t i) const;
+    double& operator[](size_t i);
     bool operator==(const Name& other) const;
     bool operator!=(const Name& other) const;
-    ~Name();
-
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Accessors
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Return true if internal state is consistent and non-empty.
     bool is_valid() const;
 
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Evaluation
-    ///////////////////////////////////////////////////////////////////////////////////////////
+    /// Apply xform to coordinates in place.
+    void transform(const Xform& xform);
 
-    /// Evaluate a 3D point at the given parameter(s).
-    Point point_at(/* params */) const;
+    /// Return a transformed copy with a new GUID.
+    Name transformed(const Xform& xform) const;
 
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Meshing (if applicable)
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Generate a triangle mesh using adaptive subdivision.
-    Mesh mesh() const;
-
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Transformation
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Apply the stored xform to all geometry and reset xform to identity.
-    void transform();
-
-    /// Return a copy with the stored xform applied.
-    Name transformed() const;
-
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // JSON Serialization
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Convert to JSON object with fields in alphabetical order.
     nlohmann::ordered_json jsondump() const;
-
-    /// Construct from a JSON object.
     static Name jsonload(const nlohmann::json& data);
+    void file_json_dump(const std::string& filename) const;
+    static Name file_json_load(const std::string& filename);
+    std::string file_json_dumps() const;
+    static Name file_json_loads(const std::string& json_string);
 
-    /// Write JSON to a file.
-    void json_dump(const std::string& filename) const;
-
-    /// Read from a JSON file.
-    static Name json_load(const std::string& filename);
-
-    /// Serialize to a JSON string.
-    std::string json_dumps() const;
-
-    /// Deserialize from a JSON string.
-    static Name json_loads(const std::string& json_string);
-
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Protobuf Serialization
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Serialize to a protobuf binary string.
     std::string pb_dumps() const;
-
-    /// Deserialize from a protobuf binary string.
     static Name pb_loads(const std::string& data);
-
-    /// Write protobuf to a file.
     void pb_dump(const std::string& filename) const;
-
-    /// Read from a protobuf file.
     static Name pb_load(const std::string& filename);
 
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // String Representation
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    /// Simple string (type and key properties).
     std::string str() const;
-
-    /// Detailed string with all internal state.
     std::string repr() const;
-
-    /// Stream output operator (calls str()).
     friend std::ostream& operator<<(std::ostream& os, const Name& obj);
-
-private:
-    ///////////////////////////////////////////////////////////////////////////////////////////
-    // Internal Helpers
-    ///////////////////////////////////////////////////////////////////////////////////////////
-
-    void deep_copy_from(const Name& src);
 };
 
 } // namespace laika_cpp
 ```
 
-## Implementation (src/name.cpp)
+## Transformation Test (`laika_cpp/src/name_test.cpp`)
 
 ```cpp
-Name::Name(const Name& other)
-    : guid(::guid())
-    , name(other.name)
-    , width(other.width)
-    , surfacecolor(other.surfacecolor)
-    , xform(other.xform) {}
+MINI_TEST("Name", "Transformation") {
+    Name obj(1.0, 2.0, 3.0);
+    const Xform xf = Xform::translation(10.0, 0.0, 0.0);
 
-void Name::transform() {
-    // Apply xform to geometry, then reset
-    xform = Xform::identity();
-}
+    const Name moved = obj.transformed(xf);
+    obj.transform(xf);
 
-Name Name::transformed() const {
-    Name result = *this;
-    result.transform();
-    return result;
-}
-```
-
-## JSON (fields alphabetically ordered)
-
-```cpp
-nlohmann::ordered_json Name::jsondump() const {
-    nlohmann::ordered_json j;
-    j["guid"] = guid;
-    j["name"] = name;
-    j["surfacecolor"] = surfacecolor.jsondump();
-    j["type"] = "Name";
-    j["width"] = width;
-    j["xform"] = xform.jsondump();
-    // ... domain fields alphabetically ...
-    return j;
-}
-```
-
-## Test
-
-```cpp
-MINI_TEST("Name", "transformation") {
-    Name obj = Name::create(/* params */);
-    obj.xform = Xform::translation(10.0, 0.0, 0.0);
-
-    Name copy = obj.transformed();
-    MINI_CHECK(/* transformed value */);
-    MINI_CHECK(/* original unchanged */);
-
-    obj.transform();
-    MINI_CHECK(/* now transformed */);
+    MINI_CHECK(moved[0] == 11.0);
+    MINI_CHECK(obj[0] == 11.0);
 }
 ```

@@ -21,8 +21,8 @@ pub struct SsaoUniform {
     pub cplane_o: [f32; 4], // [ao_width_px, ao_height_px, 0, dist_mm | ortho_span_mm]
     pub cplane_n: [f32; 4], // [cplane_nx, cplane_ny, cplane_nz, ao_radius_mm]
     pub params: [f32; 4],   // [full_width_px, full_height_px, ground_radius_mm, strength]
-    pub light_dir: [f32; 4], // [footprint_cx_rel, footprint_cy_rel, footprint_reach_mm, ground_on]
-    pub ambient: [f32; 4],  // [outline_px, sample_reach_cap_px, ground_height_rel_mm, 0]
+    pub ground_bounds: [f32; 4], // [footprint_cx_rel, footprint_cy_rel, footprint_reach_mm, ground_on]
+    pub ambient: [f32; 4],       // [outline_px, sample_reach_cap_px, ground_height_rel_mm, 0]
 }
 
 const _: () = assert!(core::mem::size_of::<SsaoUniform>() == 144);
@@ -57,13 +57,13 @@ impl SsaoUniform {
             cplane_o: [vw as f32, vh as f32, 0.0, z1 as f32],
             cplane_n: v4(cp.z_axis, r_ao),
             params: [vw as f32, vh as f32, r_gnd as f32, 1.0],
-            light_dir: [0.0, 0.0, 0.0, 1.0],
+            ground_bounds: [0.0, 0.0, 0.0, 1.0],
             ambient: [0.0, 128.0, (floor - anc[2]) as f32, 0.0],
         }
     }
 }
 
-/// Reusable GPU pipelines and half/DPR-scaled `R8Unorm` ping-pong targets for GTAO + floor shadows.
+/// Reusable GPU pipelines, cached bind groups, and half/DPR-scaled `R8Unorm` ping-pong targets.
 pub struct SsaoPass {
     bgl: wgpu::BindGroupLayout,
     ubo_buf: wgpu::Buffer,
@@ -74,6 +74,7 @@ pub struct SsaoPass {
     pong_tex: wgpu::Texture,
     ping_v: wgpu::TextureView,
     pong_v: wgpu::TextureView,
+    bgs: Option<(wgpu::TextureView, wgpu::BindGroup, wgpu::BindGroup)>,
     ao_size_px: [u32; 2],
     pub outline_px: f32,
     pub ground: bool,
@@ -109,10 +110,8 @@ impl SsaoPass {
             contents: bytemuck::bytes_of(&zero),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let (r8, blend) = (
-            wgpu::TextureFormat::R8Unorm,
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-        );
+        let r8 = wgpu::TextureFormat::R8Unorm;
+        let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
         let (ping_tex, pong_tex) = (alloc_r8(dev, 16, 16), alloc_r8(dev, 16, 16));
         let ping_v = ping_tex.create_view(&Default::default());
         let pong_v = pong_tex.create_view(&Default::default());
@@ -156,6 +155,7 @@ impl SsaoPass {
             pong_tex,
             ping_v,
             pong_v,
+            bgs: None,
             ao_size_px: [16, 16],
             outline_px: 0.0,
             ground: true,
@@ -165,15 +165,20 @@ impl SsaoPass {
         }
     }
 
-    /// Shrink half-resolution ping-pong buffers back to `16x16` (`512 B`) when leaving Arctic.
-    pub fn release_if_idle(&mut self, dev: &wgpu::Device) {
-        if self.ao_size_px != [16, 16] {
-            self.ping_tex = alloc_r8(dev, 16, 16);
-            self.pong_tex = alloc_r8(dev, 16, 16);
+    fn resize_r8(&mut self, dev: &wgpu::Device, size: [u32; 2]) {
+        if self.ao_size_px != size {
+            self.ping_tex = alloc_r8(dev, size[0], size[1]);
+            self.pong_tex = alloc_r8(dev, size[0], size[1]);
             self.ping_v = self.ping_tex.create_view(&Default::default());
             self.pong_v = self.pong_tex.create_view(&Default::default());
-            self.ao_size_px = [16, 16];
+            self.bgs = None;
+            self.ao_size_px = size;
         }
+    }
+
+    /// Shrink half-resolution ping-pong buffers back to `16x16` (`512 B`) when leaving Arctic.
+    pub fn release_if_idle(&mut self, dev: &wgpu::Device) {
+        self.resize_r8(dev, [16, 16]);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -191,25 +196,21 @@ impl SsaoPass {
         let (pw, ph) = (w.max(1), h.max(1));
         let ao_active = self.ambient[0] > 0.0 || (self.ground && self.ambient[1] > 0.0);
         let scale = (1.0 / self.ppp.max(1.0)).clamp(0.25, 0.5);
-        let (aw, ah) = if ao_active {
-            let aw = ((pw as f32 * scale).ceil() as u32).max(16);
-            let ah = ((ph as f32 * scale).ceil() as u32).max(16);
-            if self.ao_size_px != [aw, ah] {
-                self.ping_tex = alloc_r8(&rd.device, aw, ah);
-                self.pong_tex = alloc_r8(&rd.device, aw, ah);
-                self.ping_v = self.ping_tex.create_view(&Default::default());
-                self.pong_v = self.pong_tex.create_view(&Default::default());
-                self.ao_size_px = [aw, ah];
-            }
-            (aw, ah)
+        let [aw, ah] = if ao_active {
+            let sz = [
+                ((pw as f32 * scale).ceil() as u32).max(16),
+                ((ph as f32 * scale).ceil() as u32).max(16),
+            ];
+            self.resize_r8(&rd.device, sz);
+            sz
         } else {
             self.release_if_idle(&rd.device);
-            (16, 16)
+            [16, 16]
         };
         let mut ubo = SsaoUniform::from_camera(cam, cp, anc, [pw, ph], self.ambient);
         (ubo.cplane_o[0], ubo.cplane_o[1]) = (aw as f32, ah as f32);
         (ubo.ambient[0], ubo.ambient[1]) = (self.outline_px.max(0.0), 128.0 / scale);
-        ubo.light_dir = [
+        ubo.ground_bounds = [
             (self.footprint[0] - anc[0]) as f32,
             (self.footprint[1] - anc[1]) as f32,
             self.footprint[2].max(0.0) as f32,
@@ -218,13 +219,18 @@ impl SsaoPass {
         rd.queue
             .write_buffer(&self.ubo_buf, 0, bytemuck::bytes_of(&ubo));
 
-        let bg_cy = self.make_bg(&rd.device, depth_v, &self.pong_v);
+        if self.bgs.as_ref().is_none_or(|(dv, _, _)| dv != depth_v) {
+            let bg_pong = self.make_bg(&rd.device, depth_v, &self.pong_v);
+            let bg_ping = self.make_bg(&rd.device, depth_v, &self.ping_v);
+            self.bgs = Some((depth_v.clone(), bg_pong, bg_ping));
+        }
+        let Some((_, bg_pong, bg_ping)) = &self.bgs else {
+            return;
+        };
         if ao_active {
-            let bg_ao = self.make_bg(&rd.device, depth_v, &self.pong_v);
-            let bg_bx = self.make_bg(&rd.device, depth_v, &self.ping_v);
             for (lbl, view, pipe, bg) in [
-                ("ssao-raw", &self.ping_v, &self.ao_pipe, &bg_ao),
-                ("ssao-bx", &self.pong_v, &self.blur_x_pipe, &bg_bx),
+                ("ssao-raw", &self.ping_v, &self.ao_pipe, bg_pong),
+                ("ssao-bx", &self.pong_v, &self.blur_x_pipe, bg_ping),
             ] {
                 let mut pass = begin_color_pass(enc, lbl, view, true);
                 pass.set_pipeline(pipe);
@@ -234,7 +240,7 @@ impl SsaoPass {
         }
         let mut pass = begin_color_pass(enc, "ssao-cy", color_v, false);
         pass.set_pipeline(&self.composite_pipe);
-        pass.set_bind_group(0, &bg_cy, &[]);
+        pass.set_bind_group(0, bg_pong, &[]);
         pass.draw(0..3, 0..1);
     }
 

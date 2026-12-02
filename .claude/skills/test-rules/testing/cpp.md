@@ -1,6 +1,6 @@
 # Testing - C++
 
-## Test File Structure
+## Test File Structure (`laika_cpp/src/classname_test.cpp`)
 
 ```cpp
 #include "mini_test.h"
@@ -11,56 +11,50 @@ using namespace laika_cpp::mini_test;
 
 namespace laika_cpp {
 
-MINI_TEST("ClassName", "constructor") {
+MINI_TEST("ClassName", "Constructor") {
     ClassName obj(1.0, 2.0, 3.0);
+    const ClassName copy = obj;
 
-    std::string cstr = obj.str();
-    std::string crepr = obj.repr();
-
-    ClassName copy = obj;
-
-    MINI_CHECK(obj.is_valid() == true);
+    MINI_CHECK(obj.is_valid());
     MINI_CHECK(obj[0] == 1.0);
     MINI_CHECK(obj.name == "my_classname");
-    MINI_CHECK(!obj.guid.empty());
-    MINI_CHECK(cstr == "ClassName(1, 2, 3)");
-    MINI_CHECK(crepr.find("name=my_classname") != std::string::npos);
-    MINI_CHECK(copy.guid != obj.guid);
+    MINI_CHECK(!obj.guid().empty());
+    MINI_CHECK(copy.guid() != obj.guid());
     MINI_CHECK(copy == obj);
 }
 
-MINI_TEST("ClassName", "json_roundtrip") {
+MINI_TEST("ClassName", "Json Roundtrip") {
     ClassName obj(1.0, 2.0, 3.0);
     obj.name = "test_json";
 
-    std::string path = "test_classname.json";
-    obj.json_dump(path);
-    ClassName loaded = ClassName::json_load(path);
+    const std::string path = "serialization/test_classname.json";
+    obj.file_json_dump(path);
+    const ClassName loaded = ClassName::file_json_load(path);
 
     MINI_CHECK(loaded.name == obj.name);
-    MINI_CHECK(loaded[0] == obj[0]);
     MINI_CHECK(loaded == obj);
 }
 
-MINI_TEST("ClassName", "protobuf_roundtrip") {
+MINI_TEST("ClassName", "Protobuf Roundtrip") {
     ClassName obj(1.0, 2.0, 3.0);
     obj.name = "test_proto";
 
-    std::string path = "test_classname.bin";
-    obj.protobuf_dump(path);
-    ClassName loaded = ClassName::protobuf_load(path);
+    const std::string path = "serialization/test_classname.bin";
+    obj.pb_dump(path);
+    const ClassName loaded = ClassName::pb_load(path);
 
     MINI_CHECK(loaded.name == obj.name);
-    MINI_CHECK(loaded[0] == obj[0]);
     MINI_CHECK(loaded == obj);
 }
 
-REGISTER_MINI_TEST("ClassName", run_classname_tests);
-
 } // namespace laika_cpp
+
+int main() {
+    return laika_cpp::mini_test::run_all("cpp") ? 1 : 0;
+}
 ```
 
-## CMakeLists.txt Entry
+## CMakeLists.txt Entry (`laika_cpp/CMakeLists.txt`)
 
 ```cmake
 set(MINITEST_SOURCES

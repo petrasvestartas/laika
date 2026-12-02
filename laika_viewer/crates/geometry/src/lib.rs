@@ -18,6 +18,7 @@ pub mod coords;
 pub mod cplane;
 pub mod gizmo;
 pub mod gizmo_drag;
+pub mod gizmo_hit;
 pub mod projection;
 pub mod snap;
 

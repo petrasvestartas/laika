@@ -134,35 +134,35 @@ pub(crate) fn push_mesh(
     }
 
     let packed_edge = pack_rgba8(edge_rgba);
-    let mut edges: Vec<_> = edge_normals.into_iter().collect();
+    let mut edges: Vec<_> = edge_normals
+        .into_iter()
+        .filter(|(_, e)| e.has_valid && (e.count == 1 || (e.count >= 2 && e.sharp)))
+        .collect();
     edges.sort_unstable_by_key(|(k, _)| *k);
     for (edge_idx, (_key, e)) in edges.into_iter().enumerate() {
-        if !e.has_valid {
-            continue;
+        if out.strokes.len() >= limits.max_segments {
+            break;
         }
-        let (is_sharp, facing_oct) = match e.count {
-            0 => (false, NO_FACING),
-            1 => (true, NO_FACING),
-            2 if closed => (e.sharp, pack_facing_oct16(e.n0, e.n1)),
-            _ => (e.sharp, NO_FACING),
+        let facing_oct = if e.count == 2 && closed {
+            pack_facing_oct16(e.n0, e.n1)
+        } else {
+            NO_FACING
         };
-        if is_sharp && out.strokes.len() < limits.max_segments {
-            if out.snap_endpoints.len() < 256 {
-                for p in [e.pa, e.pb] {
-                    out.snap_endpoints.push(p.map(f64::from));
-                }
+        if out.snap_endpoints.len() < 256 {
+            for p in [e.pa, e.pb] {
+                out.snap_endpoints.push(p.map(f64::from));
             }
-            out.strokes.push(StrokeSegment {
-                p0: e.pa,
-                width_px: 1.5,
-                p1: e.pb,
-                object_row,
-                color_rgba: packed_edge,
-                head_kind: STROKE_SURFACE_EDGE,
-                sub_id: edge_idx as u32,
-                facing_oct,
-            });
         }
+        out.strokes.push(StrokeSegment {
+            p0: e.pa,
+            width_px: 1.5,
+            p1: e.pb,
+            object_row,
+            color_rgba: packed_edge,
+            head_kind: STROKE_SURFACE_EDGE,
+            sub_id: edge_idx as u32,
+            facing_oct,
+        });
     }
     Ok(())
 }

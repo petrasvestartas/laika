@@ -1,4 +1,4 @@
-//! L4 `laika-viewer-io`: hostile-input-bounded serializers and parsers for `.laika`
+//! L4 `laika-viewer-io`: hostile-input-bounded serializers and parsers for `.laika`/`.session`
 //! project archives, `laika_proto` `.pb`/`.pb.gz`/`.json`, `#session=<base64>` URLs,
 //! Wavefront `.obj`, `.ply` & `.xyz` point clouds, Potree 2.0 octrees, and YAML manifests.
 //!
@@ -7,17 +7,22 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod archive;
+pub mod driver;
 pub mod laika_pb;
 pub mod limits;
 pub mod manifest;
 pub mod mesh_cloud;
 pub mod ply;
+pub mod ply_header;
 pub mod potree;
 pub mod potree_meta;
 
 pub use archive::{
     LaikaArchive, SceneManifest, StageSlideSummary, load_laika_archive, parse_scene_manifest,
     parse_stage_deck_summary, save_laika_archive,
+};
+pub use driver::{
+    FORMAT_DRIVERS, FormatDriver, accepted_extensions, companion_urls, is_archive_name,
 };
 pub use laika_pb::{
     decode_base64_bounded, decode_hash_session, decode_session_json, decode_session_pb,
@@ -39,7 +44,7 @@ pub use potree::{
     potree2_sibling_paths,
 };
 
-use laika_viewer_doc::Document;
+use laika_viewer_doc::{Document, Layer};
 use laika_viewer_model::{Error, LayerId, Result};
 
 /// Open or import an in-memory batch of `(name, bytes)` files, automatically pairing
@@ -63,7 +68,7 @@ pub fn import_byte_batch(
                 doc.snapshot_for_undo();
                 *snap = true;
             }
-            if is_open || name.to_ascii_lowercase().ends_with(".laika") {
+            if is_open || is_archive_name(name) {
                 open_document_bytes(doc, name, bytes).map(|_| doc.records.len())
             } else {
                 import_into_document_bytes(doc, name, bytes).map(|(_, ids)| ids.len())
@@ -117,8 +122,8 @@ fn load_potree_pair(
         *snap = true;
     }
     if is_open {
+        reset_root_layer(doc);
         doc.load_session(Document::new().session, LayerId::DEFAULT);
-        doc.active_layer = LayerId::DEFAULT;
     }
     let lbl = if cloud.name.trim().is_empty() {
         "potree".to_owned()
@@ -127,8 +132,30 @@ fn load_potree_pair(
     };
     doc.add_point_cloud(cloud, &lbl)?;
     if is_open {
-        let b = doc.selection_or_scene_bounds();
-        let _ = doc.camera.fit_bounds(&b, 16.0 / 9.0);
+        fit_if_non_empty(doc);
     }
     Ok(1)
+}
+
+pub(crate) fn reset_root_layer(doc: &mut Document) {
+    doc.layers = vec![Layer::default_root(&doc.theme)];
+    doc.active_layer = LayerId::DEFAULT;
+}
+
+pub(crate) fn fit_if_non_empty(doc: &mut Document) {
+    let b = doc.selection_or_scene_bounds();
+    if b.is_valid() {
+        let _ = doc.camera.fit_bounds(&b, 16.0 / 9.0);
+    }
+}
+
+pub(crate) fn finish_open_session(
+    doc: &mut Document,
+    name: &str,
+    decoded: laika_rs::Session,
+) -> String {
+    reset_root_layer(doc);
+    doc.load_session(decoded, LayerId::DEFAULT);
+    fit_if_non_empty(doc);
+    format!("Opened `{name}` ({} objects)", doc.records.len())
 }

@@ -80,9 +80,9 @@ run-length encode: group consecutive equal values
 
 ---
 
-## Entity → Session Type Mapping
+## Entity → Laika Type Mapping
 
-| STEP Entity | Session Class | Notes |
+| STEP Entity | Laika Class | Notes |
 |---|---|---|
 | `CARTESIAN_POINT('',( x,y,z))` | `Point` | coordinates list |
 | `DIRECTION('',(x,y,z))` | `Vector` | direction_ratios |

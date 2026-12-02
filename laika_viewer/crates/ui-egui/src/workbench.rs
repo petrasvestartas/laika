@@ -74,7 +74,11 @@ impl LaikaWorkbench {
 
     pub fn execute_line(&mut self, line: &str) -> Result<String, String> {
         let trimmed = line.trim();
-        if let Some(msg) = self.try_stage_command(trimmed) {
+        if let Some(msg) = self
+            .stage_ext
+            .as_mut()
+            .and_then(|ext| ext.try_command(trimmed, &mut self.ui_state))
+        {
             self.ui_state.last_command = trimmed.to_owned();
             self.ui_state.record_command(trimmed, &msg);
             if let Some(ctx) = &self.ctx {
@@ -108,36 +112,29 @@ impl LaikaWorkbench {
         res
     }
 
-    fn try_stage_command(&mut self, trimmed: &str) -> Option<String> {
-        let rest = trimmed
-            .strip_prefix("stage")
-            .or_else(|| trimmed.strip_prefix("Stage"))?;
-        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
-            return None;
+    /// CPU ray-pick the closest visible `EntityId` at CSS viewport offset `(x_css_px, y_css_px)`.
+    pub fn pick_viewport(
+        &mut self,
+        x_css_px: f64,
+        y_css_px: f64,
+    ) -> Option<laika_viewer_model::EntityId> {
+        let ppp = self
+            .ctx
+            .as_ref()
+            .map_or(1.0, |c| f64::from(c.pixels_per_point().clamp(1.0, 5.0)));
+        if let Some(vp) = &mut self.viewport {
+            let _ = vp.sync_packet(&self.doc);
+            return laika_viewer_doc::screen_ray_pick(
+                &self.doc,
+                &vp.cached_packet,
+                x_css_px * ppp,
+                y_css_px * ppp,
+                vp.size_px,
+                9.0 * ppp,
+            );
         }
-        let toks: Vec<&str> = rest.split_whitespace().collect();
-        if toks.first().is_some_and(|t| t.eq_ignore_ascii_case("off"))
-            || (toks.is_empty() && self.ui_state.stage_deck.is_some())
-        {
-            self.ui_state.stage_deck = None;
-            return Some("Stage Off".to_owned());
-        }
-        let deck = toks.first().copied().unwrap_or("01");
-        self.ui_state.stage_deck = Some(deck.to_owned());
-        self.ui_state.stage_chapter = None;
-        self.ui_state.stage_step = None;
-        for &tok in toks.iter().skip(1) {
-            if tok.eq_ignore_ascii_case("dark") || tok.eq_ignore_ascii_case("light") {
-                self.ui_state.stage_theme = Some(tok.to_ascii_lowercase());
-            } else if let Ok(n) = tok.parse::<usize>() {
-                if self.ui_state.stage_chapter.is_none() {
-                    self.ui_state.stage_chapter = Some(n);
-                } else {
-                    self.ui_state.stage_step = Some(n);
-                }
-            }
-        }
-        Some(format!("Stage {deck}"))
+        let (pkt, _, _) = self.doc.build_scene_packet().ok()?;
+        laika_viewer_doc::screen_ray_pick(&self.doc, &pkt, x_css_px, y_css_px, [1_280, 720], 9.0)
     }
 
     pub(crate) fn invoke(&mut self, id: &str, params: serde_json::Value) {

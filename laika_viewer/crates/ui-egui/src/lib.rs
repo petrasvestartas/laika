@@ -7,9 +7,11 @@
 pub mod box_select;
 pub mod command_dock;
 pub mod completion;
+pub(crate) mod completion_verbs;
 pub mod controls;
 pub mod dock_popup;
 pub mod fonts;
+pub mod gizmo_session;
 pub mod hover;
 pub mod keys;
 pub mod lasso;
@@ -30,6 +32,7 @@ pub mod theme;
 pub mod touch;
 pub mod viewport;
 pub mod viewport_input;
+pub mod viewport_sync;
 pub mod web_capture;
 pub mod web_io;
 pub mod workbench;
@@ -37,7 +40,8 @@ pub mod workbench;
 pub use fonts::install_fonts;
 pub use number_box::GizmoNumberBox;
 pub use stage_ext::{
-    StageIntegration, entity_label_anchor_mm, paint_fallback_cad_text, project_mm_to_rect,
+    ExtraVerb, StageIntegration, entity_label_anchor_mm, paint_fallback_cad_text,
+    project_mm_to_rect,
 };
 pub use state::UiState;
 pub use theme::apply_theme_tokens;

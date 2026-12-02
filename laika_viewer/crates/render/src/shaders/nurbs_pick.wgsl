@@ -1,29 +1,5 @@
 // GPU ID picking (`Rg32Uint`) for shader-subdivided NURBS surfaces (`vs_pick_surf`)
-// and NURBS curves (`vs_pick_curve`) rendered into the cropped `19x19` pick target.
-
-struct FrameUniform {
-    view_proj: mat4x4<f32>,
-    eye_rel: vec4<f32>,
-    light_dir: vec4<f32>,
-    viewport_px: vec4<f32>,
-    section_plane: vec4<f32>,
-    cplane_origin: vec4<f32>,
-    cplane_x: vec4<f32>,
-    cplane_y: vec4<f32>,
-    clip_planes: array<vec4<f32>, 6>,
-    view_flags: vec4<f32>,
-    clip_opts: vec4<f32>,
-};
-
-struct InstanceRow {
-    model: mat4x4<f32>,
-    tint_rgba: vec4<f32>,
-    flags: u32,
-    entity_slot: u32,
-    line_width_px: f32,
-    point_size_px: f32,
-    reserved: vec4<f32>,
-};
+// and NURBS curves (`vs_pick_curve`), composed after `common.wgsl`.
 
 struct GpuCurveSpan {
     prefix_segs: u32,
@@ -59,18 +35,11 @@ struct GpuSurfaceSpan {
     flags: u32,
 };
 
-@group(0) @binding(0) var<uniform> frame: FrameUniform;
-@group(0) @binding(1) var<storage, read> instances: array<InstanceRow>;
-@group(0) @binding(2) var<storage, read> translations: array<vec4<f32>>;
-
 @group(1) @binding(0) var<storage, read> nurbs_cvs: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read> nurbs_knots: array<f32>;
 @group(1) @binding(2) var<storage, read> nurbs_curves: array<GpuCurveSpan>;
 @group(1) @binding(3) var<storage, read> nurbs_surfaces: array<GpuSurfaceSpan>;
-
 @group(2) @binding(0) var<uniform> pick_crop: vec4<f32>;
-
-const CLIP_SLACK: f32 = 7.62939453125e-6;
 
 struct PickOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -121,11 +90,15 @@ fn vs_pick_surf(@builtin(vertex_index) corner: u32, @builtin(instance_index) qua
     var hi = arrayLength(&nurbs_surfaces);
     while (lo + 1u < hi) {
         let mid = (lo + hi) >> 1u;
-        if (quad_idx < nurbs_surfaces[mid - 1u].prefix_quads) { hi = mid; } else { lo = mid; }
+        if (quad_idx < nurbs_surfaces[mid - 1u].prefix_quads) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
     let sp = nurbs_surfaces[lo];
     let inst = instances[sp.object_row];
-    if ((inst.flags & 44u) != 0u || corner >= 6u) {
+    if ((inst.flags & FLAG_CULLED_SOLID) != 0u || corner >= 6u) {
         return culled_pick(inst.flags);
     }
     let prev_q = select(0u, nurbs_surfaces[lo - 1u].prefix_quads, lo > 0u);
@@ -171,11 +144,15 @@ fn vs_pick_curve(@builtin(vertex_index) corner: u32, @builtin(instance_index) se
     var hi = arrayLength(&nurbs_curves);
     while (lo + 1u < hi) {
         let mid = (lo + hi) >> 1u;
-        if (seg_idx < nurbs_curves[mid - 1u].prefix_segs) { hi = mid; } else { lo = mid; }
+        if (seg_idx < nurbs_curves[mid - 1u].prefix_segs) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
     let sp = nurbs_curves[lo];
     let inst = instances[sp.object_row];
-    if ((inst.flags & 4u) != 0u || corner >= 6u) {
+    if ((inst.flags & FLAG_HIDDEN) != 0u || corner >= 6u) {
         return culled_pick(inst.flags);
     }
     let prev_s = select(0u, nurbs_curves[lo - 1u].prefix_segs, lo > 0u);
@@ -204,13 +181,8 @@ fn vs_pick_curve(@builtin(vertex_index) corner: u32, @builtin(instance_index) se
 
 @fragment
 fn fs_pick(in: PickOut) -> @location(0) vec2<u32> {
-    if ((in.flags & 32u) == 0u) {
-        let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
-        for (var i = 0u; i < clip_cnt; i++) {
-            let pl = frame.clip_planes[i];
-            let slack = CLIP_SLACK * (abs(in.world_rel.x) + abs(in.world_rel.y) + abs(in.world_rel.z) + abs(pl.w));
-            if (dot(pl.xyz, in.world_rel) + pl.w - slack < 0.0) { discard; }
-        }
+    if ((in.flags & FLAG_CLIPPING_PLANE) == 0u && !clip_planes_ok(in.world_rel)) {
+        discard;
     }
     return vec2<u32>(in.slot, in.sub_id);
 }

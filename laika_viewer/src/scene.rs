@@ -130,6 +130,34 @@ pub(crate) fn dir_of(url: &str) -> String {
         .map_or_else(String::new, |i| url[..=i].to_owned())
 }
 
+/// Extract `(relative_key, resolved_url)` asset entries (including Potree 2.0 companions) from YAML text.
+pub fn manifest_asset_urls(yaml_text: &str, base: &str) -> Result<Vec<(String, String)>, String> {
+    use serde_yaml_ng::Value;
+    let val: Value =
+        serde_yaml_ng::from_str(yaml_text).map_err(|e| format!("invalid YAML: {e}"))?;
+    let mut out: Vec<(String, String)> = Vec::new();
+    for key in ["items", "files"] {
+        let Some(seq) = val.get(key).and_then(Value::as_sequence) else {
+            continue;
+        };
+        for entry in seq {
+            let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim) else {
+                continue;
+            };
+            if f.is_empty() {
+                continue;
+            }
+            for rel in core::iter::once(f.to_owned()).chain(laika_viewer_io::companion_urls(f)) {
+                if !out.iter().any(|(k, _)| k == &rel) {
+                    let url = resolve_item_url(base, &rel);
+                    out.push((rel, url));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(target_arch = "wasm32")]
 pub async fn fetch_all(urls: &[String]) -> Result<Vec<Vec<u8>>, String> {
     use wasm_bindgen::JsCast;
@@ -172,37 +200,16 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(target_arch = "wasm32")]
 pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
-    use serde_yaml_ng::Value;
     use std::collections::BTreeMap;
     let text =
         String::from_utf8(fetch_bytes(manifest).await?).map_err(|e| format!("{manifest}: {e}"))?;
-    let val: Value =
-        serde_yaml_ng::from_str(&text).map_err(|e| format!("{manifest}: invalid YAML: {e}"))?;
-    let mut keys = Vec::new();
-    let mut urls = Vec::new();
-    for key in ["items", "files"] {
-        if let Some(seq) = val.get(key).and_then(Value::as_sequence) {
-            for entry in seq {
-                if let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim)
-                    && !f.is_empty()
-                    && !keys.iter().any(|k: &String| k == f)
-                {
-                    keys.push(f.to_owned());
-                    urls.push(resolve_item_url(base, f));
-                    if let Some((hier, oct)) = laika_viewer_io::potree2_sibling_paths(f) {
-                        for sib in [hier, oct] {
-                            if !keys.contains(&sib) {
-                                urls.push(resolve_item_url(base, &sib));
-                                keys.push(sib);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let mut payloads: BTreeMap<String, Vec<u8>> =
-        keys.into_iter().zip(fetch_all(&urls).await?).collect();
+    let pairs = manifest_asset_urls(&text, base).map_err(|e| format!("{manifest}: {e}"))?;
+    let urls: Vec<String> = pairs.iter().map(|(_, u)| u.clone()).collect();
+    let mut payloads: BTreeMap<String, Vec<u8>> = pairs
+        .into_iter()
+        .map(|(k, _)| k)
+        .zip(fetch_all(&urls).await?)
+        .collect();
     laika_viewer_io::load_manifest_with(&text, manifest, |f| {
         payloads
             .remove(f)

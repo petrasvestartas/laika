@@ -2,8 +2,9 @@
 //! `Command:` prompt, inline clickable option words, ghost completion suffix, expandable
 //! history, and ONLY the single `+` / `–` collapse toggle on the far right.
 
-use crate::completion::{active_option_chips, completion_choices};
+use crate::completion::{CompletionItem, active_option_chips_with, completion_choices_with};
 use crate::keys::key_to_command_char;
+use crate::stage_ext::StageIntegration;
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{
@@ -15,6 +16,14 @@ pub const COMMAND_INPUT_ID: &str = "laika-command-input";
 
 pub fn command_input_egui_id() -> Id {
     Id::new(COMMAND_INPUT_ID)
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DockKeyInput {
+    pub nav: isize,
+    pub tab: bool,
+    pub enter: bool,
+    pub esc: bool,
 }
 
 pub(crate) fn select_text_range(ctx: &egui::Context, id: Id, start: usize, end: usize) {
@@ -33,7 +42,7 @@ pub(crate) fn move_cursor_to_end(ctx: &egui::Context, id: Id, text: &str) {
     select_text_range(ctx, id, end, end);
 }
 
-fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> (isize, bool, bool, bool) {
+fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> DockKeyInput {
     let wheel = ui.input_mut(|i| {
         let over = i.pointer.hover_pos().is_some_and(|p| rect_hint.contains(p));
         if !over {
@@ -59,7 +68,10 @@ fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> (isize, b
         ui.memory_mut(|m| m.request_focus(id));
     }
     if !ui.memory(|m| m.has_focus(id)) {
-        return (wheel, false, false, false);
+        return DockKeyInput {
+            nav: wheel,
+            ..DockKeyInput::default()
+        };
     }
     ui.input_mut(|i| {
         let has_text = i
@@ -85,7 +97,7 @@ fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> (isize, b
                 .collect();
             i.events.extend(synth);
         }
-        let d = if wheel != 0 {
+        let nav = if wheel != 0 {
             wheel
         } else if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
             1
@@ -94,12 +106,12 @@ fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> (isize, b
         } else {
             0
         };
-        (
-            d,
-            i.consume_key(Modifiers::NONE, Key::Tab),
-            i.consume_key(Modifiers::NONE, Key::Enter),
-            i.consume_key(Modifiers::NONE, Key::Escape),
-        )
+        DockKeyInput {
+            nav,
+            tab: i.consume_key(Modifiers::NONE, Key::Tab),
+            enter: i.consume_key(Modifiers::NONE, Key::Enter),
+            esc: i.consume_key(Modifiers::NONE, Key::Escape),
+        }
     })
 }
 
@@ -142,6 +154,11 @@ impl LaikaWorkbench {
         };
         let (mut pending, mut cancel) = (None, false);
         let (mut edit_rect, mut dock_top) = (egui::Rect::NOTHING, 0.0_f32);
+        let mut choices: Vec<CompletionItem> = Vec::new();
+        let extra = self
+            .stage_ext
+            .as_deref()
+            .map_or(&[][..], StageIntegration::extra_verbs);
 
         panel
             .show_separator_line(false)
@@ -155,17 +172,13 @@ impl LaikaWorkbench {
                 }
 
                 let id = command_input_egui_id();
-                let (nav, tab, enter, esc) = read_dock_keys(ui, id, ui.max_rect());
-                cancel |= esc;
+                let keys = read_dock_keys(ui, id, ui.max_rect());
+                cancel |= keys.esc;
                 let size = egui::vec2(ui.available_width(), 22.0);
                 ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
                     ui.label(RichText::new("Command:").color(ink));
 
-                    let chips = if self.ui_state.command_input.trim().is_empty() {
-                        &[][..]
-                    } else {
-                        active_option_chips(&self.ui_state.command_input)
-                    };
+                    let chips = active_option_chips_with(&self.ui_state.command_input, extra);
                     for &(lbl, cmd) in chips {
                         let r = ui
                             .add(
@@ -205,14 +218,17 @@ impl LaikaWorkbench {
                             .hint_text(RichText::new(hint).color(muted)),
                     );
                     edit_rect = resp.rect;
-                    self.paint_inline_ghost(ui, &resp, muted, ink);
                     if resp.changed() {
                         self.ui_state.completion_index = 0;
                         self.ui_state.completion_visible =
                             !self.ui_state.command_input.trim().is_empty();
                         self.browsed_popup = false;
                     }
-                    if esc {
+                    if self.ui_state.completion_visible || keys.nav != 0 || keys.tab || keys.enter {
+                        choices = completion_choices_with(&self.ui_state.command_input, extra);
+                    }
+                    self.paint_inline_ghost(ui, &resp, muted, ink, &choices);
+                    if keys.esc {
                         resp.surrender_focus();
                     }
                     let exp_lbl = if self.ui_state.command_expanded {
@@ -228,10 +244,11 @@ impl LaikaWorkbench {
                         self.ui_state.command_expanded = !self.ui_state.command_expanded;
                     }
                 });
-                self.apply_dock_key_nav(ui.ctx(), id, nav, tab, enter, &mut pending);
+                if self.ui_state.completion_visible || keys.nav != 0 || keys.tab || keys.enter {
+                    self.apply_dock_key_nav(ui.ctx(), id, keys, &choices, extra, &mut pending);
+                }
             });
 
-        let choices = completion_choices(&self.ui_state.command_input);
         if self.ui_state.completion_visible
             && !choices.is_empty()
             && edit_rect.width() > 0.0

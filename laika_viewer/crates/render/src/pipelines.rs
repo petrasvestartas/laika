@@ -1,11 +1,25 @@
-//! `wgpu` vertex-buffer descriptors, bind-group builders, and Reverse-Z render pipeline
-//! constructors (`GreaterEqual` depth test on `Depth32Float`, `4x MSAA` 3D Gumball pass).
+//! `wgpu` vertex-buffer descriptors, bind-group builders, and explicit `PipelineSpec`
+//! Reverse-Z render pipeline constructors (`GreaterEqual` depth test on `Depth32Float`).
 
+pub use crate::pass_util::begin_cad_pass;
+pub(crate) use crate::pass_util::color_att;
 use crate::shaders::GIZMO_WGSL;
 use wgpu::util::DeviceExt;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 pub const GIZMO_MSAA_SAMPLES: u32 = 4;
+
+/// Explicit studio render-pipeline descriptor (no fragile debug-label string branching).
+#[derive(Clone, Copy)]
+pub(crate) struct PipelineSpec<'a> {
+    pub label: &'a str,
+    pub wgsl: &'a str,
+    pub buffers: &'a [wgpu::VertexBufferLayout<'a>],
+    pub format: wgpu::TextureFormat,
+    pub depth_write: Option<bool>,
+    pub alpha_blend: bool,
+    pub topology: wgpu::PrimitiveTopology,
+}
 
 pub(crate) fn bgl_entry(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -41,6 +55,7 @@ pub(crate) fn upload_or_dummy<T: bytemuck::Pod>(
     usage: wgpu::BufferUsages,
     min_bytes: u64,
 ) -> wgpu::Buffer {
+    let usage = usage | wgpu::BufferUsages::COPY_DST;
     if slice.is_empty() {
         empty_buf(dev, label, usage, min_bytes)
     } else {
@@ -166,61 +181,27 @@ fn create_rp(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_pipeline(
+pub(crate) fn build_spec_pipeline(
     dev: &wgpu::Device,
     pl: &wgpu::PipelineLayout,
-    lbl: &str,
-    wgsl: &str,
-    vbo: &[wgpu::VertexBufferLayout<'_>],
-    format: wgpu::TextureFormat,
-    depth_write: bool,
-    alpha_blend: bool,
-) -> wgpu::RenderPipeline {
-    let topo = if lbl == "point" {
-        wgpu::PrimitiveTopology::TriangleStrip
-    } else {
-        wgpu::PrimitiveTopology::TriangleList
-    };
-    build_pipeline_with_topo(
-        dev,
-        pl,
-        lbl,
-        wgsl,
-        vbo,
-        format,
-        depth_write,
-        alpha_blend,
-        topo,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_pipeline_with_topo(
-    dev: &wgpu::Device,
-    pl: &wgpu::PipelineLayout,
-    lbl: &str,
-    wgsl: &str,
-    vbo: &[wgpu::VertexBufferLayout<'_>],
-    format: wgpu::TextureFormat,
-    depth_write: bool,
-    alpha_blend: bool,
-    topology: wgpu::PrimitiveTopology,
+    spec: PipelineSpec<'_>,
 ) -> wgpu::RenderPipeline {
     let sh = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(lbl),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+        label: Some(spec.label),
+        source: wgpu::ShaderSource::Wgsl(spec.wgsl.into()),
     });
     let tgt = wgpu::ColorTargetState {
-        format,
-        blend: alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
+        format: spec.format,
+        blend: spec.alpha_blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
         write_mask: wgpu::ColorWrites::ALL,
     };
-    let (depth, ep) = (
-        (lbl != "ribbon").then_some(depth_write),
+    create_rp(
+        dev,
+        (spec.label, pl, &sh),
         ("vs_main", "fs_main"),
-    );
-    create_rp(dev, (lbl, pl, &sh), ep, vbo, (tgt, depth, 1, topology))
+        spec.buffers,
+        (tgt, spec.depth_write, 1, spec.topology),
+    )
 }
 
 pub(crate) fn build_gizmo_pipelines(
@@ -267,6 +248,3 @@ pub(crate) fn build_gizmo_pipelines(
     );
     (mp, cp)
 }
-
-pub use crate::pass_util::begin_cad_pass;
-pub(crate) use crate::pass_util::color_att;

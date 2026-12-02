@@ -18,13 +18,8 @@ pub const P_BY_ID: &[ParamSpec] = &[ParamSpec::req("id", "u64", "1-based EntityI
 const S_MODES: &str = "object|edge|face|controls";
 pub const P_SELECT_MODE: &[ParamSpec] = &[ParamSpec::req("mode", "string", S_MODES)];
 
-fn ok_edit(id: &str, message: String, data: Value) -> Result<CommandOutput> {
-    Ok(CommandOutput {
-        command_id: id.to_owned(),
-        message,
-        created: Vec::new(),
-        data,
-    })
+fn ok_edit(id: &str, message: impl Into<String>, data: Value) -> Result<CommandOutput> {
+    Ok(CommandOutput::ok(id, message, data))
 }
 
 fn selection_pivot(doc: &Document) -> Point {
@@ -115,7 +110,7 @@ pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput
         .collect();
     doc.selection.sub_target = None;
     let n = doc.selection.selected.len();
-    doc.bump_revision();
+    doc.bump_instance_revision();
     ok_edit(
         "select.all",
         format!("Selected {n} object(s)"),
@@ -134,7 +129,8 @@ pub fn cmd_select_hide(doc: &mut Document, args: &Value) -> Result<CommandOutput
     }
     doc.selection.selected.retain(|id| !targets.contains(id));
     if hidden > 0 {
-        doc.bump_revision();
+        doc.sync_clipping_planes();
+        doc.bump_instance_revision();
     }
     ok_edit(
         "select.hide",
@@ -152,7 +148,8 @@ pub fn cmd_select_show(doc: &mut Document, _args: &Value) -> Result<CommandOutpu
         }
     }
     if shown > 0 {
-        doc.bump_revision();
+        doc.sync_clipping_planes();
+        doc.bump_instance_revision();
     }
     ok_edit(
         "select.show",
@@ -175,7 +172,7 @@ pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutpu
     } else {
         doc.selection.select_single(id, None);
     }
-    doc.bump_revision();
+    doc.bump_instance_revision();
     ok_edit(
         "select.by_id",
         format!("Selected #{}", id.0),
@@ -186,8 +183,8 @@ pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutpu
 pub fn cmd_select_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
     doc.selection.clear();
     doc.selection.lasso_armed = false;
-    doc.bump_revision();
-    ok_edit("select.clear", "Selection cleared".into(), json!({}))
+    doc.bump_instance_revision();
+    ok_edit("select.clear", "Selection cleared", json!({}))
 }
 
 pub fn cmd_select_mode(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -202,7 +199,7 @@ pub fn cmd_select_mode(doc: &mut Document, args: &Value) -> Result<CommandOutput
     if doc.selection.mode == SelectionMode::Object {
         doc.selection.sub_target = None;
     }
-    doc.bump_revision();
+    doc.bump_instance_revision();
     let lbl = format!("{:?}", doc.selection.mode);
     ok_edit(
         "select.mode",
@@ -215,7 +212,7 @@ pub fn cmd_select_lasso(doc: &mut Document, _args: &Value) -> Result<CommandOutp
     doc.selection.lasso_armed = true;
     ok_edit(
         "select.lasso",
-        "Select Lasso — drag a loop around objects".into(),
+        "Select Lasso — drag a loop around objects",
         json!({ "lasso_armed": true }),
     )
 }

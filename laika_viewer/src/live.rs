@@ -152,7 +152,6 @@ async fn poll_once(
     cached: &mut BTreeMap<String, Vec<u8>>,
     seed_only: bool,
 ) -> Option<crate::scene::Scene> {
-    use serde_yaml_ng::Value;
     let mut any_changed = match fetch_checked(&cfg.manifest_url, revs).await? {
         Some(b) => {
             cached.insert(cfg.manifest_url.clone(), b);
@@ -162,28 +161,11 @@ async fn poll_once(
     };
     let manifest_bytes = cached.get(&cfg.manifest_url)?.clone();
     let text = core::str::from_utf8(&manifest_bytes).ok()?;
-    let val: Value = serde_yaml_ng::from_str(text).ok()?;
-    let mut item_urls = Vec::new();
-    for key in ["items", "files"] {
-        if let Some(seq) = val.get(key).and_then(Value::as_sequence) {
-            for entry in seq {
-                if let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim)
-                    && !f.is_empty()
-                {
-                    let mut paths = vec![f.to_owned()];
-                    if let Some((h, o)) = laika_viewer_io::potree2_sibling_paths(f) {
-                        paths.extend([h, o]);
-                    }
-                    for rel in paths {
-                        let url = crate::scene::resolve_item_url(&cfg.base, &rel);
-                        if let Some(b) = fetch_checked(&url, revs).await? {
-                            cached.insert(url.clone(), b);
-                            any_changed = true;
-                        }
-                        item_urls.push((rel, url));
-                    }
-                }
-            }
+    let item_urls = crate::scene::manifest_asset_urls(text, &cfg.base).ok()?;
+    for (_, url) in &item_urls {
+        if let Some(b) = fetch_checked(url, revs).await? {
+            cached.insert(url.clone(), b);
+            any_changed = true;
         }
     }
     if !any_changed || seed_only {

@@ -1,22 +1,42 @@
-//! Embedded WGSL shader sources for the Reverse-Z studio passes (`mesh`, `ribbon`,
-//! `point`, `grid`, `gizmo`, `ssao`, `clip`, `nurbs_surf`, and `nurbs_curve`), validated by `naga`.
+//! Embedded WGSL shader sources composed from shared headers (`common.wgsl`, `ribbon_aa.wgsl`)
+//! and validated against `naga` across all studio passes.
 
-pub const MESH_WGSL: &str = include_str!("shaders/mesh.wgsl");
-pub const RIBBON_WGSL: &str = include_str!("shaders/ribbon.wgsl");
-pub const POINT_WGSL: &str = include_str!("shaders/point.wgsl");
+pub const MESH_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/mesh.wgsl"),
+);
+pub const RIBBON_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/ribbon_aa.wgsl"),
+    include_str!("shaders/ribbon.wgsl"),
+);
+pub const POINT_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/point.wgsl"),
+);
 pub const GRID_WGSL: &str = include_str!("shaders/grid.wgsl");
 pub const GIZMO_WGSL: &str = include_str!("shaders/gizmo.wgsl");
 pub const SSAO_WGSL: &str = include_str!("shaders/ssao.wgsl");
-pub const CLIP_WGSL: &str = include_str!("shaders/clip.wgsl");
-pub const NURBS_SURF_WGSL: &str = include_str!("shaders/nurbs_surf.wgsl");
-pub const NURBS_CURVE_WGSL: &str = include_str!("shaders/nurbs_curve.wgsl");
+pub const CLIP_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/clip.wgsl"),
+);
+pub const NURBS_SURF_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/nurbs_surf.wgsl"),
+);
+pub const NURBS_CURVE_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/ribbon_aa.wgsl"),
+    include_str!("shaders/nurbs_curve.wgsl"),
+);
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn all_seven_studio_wgsl_shaders_parse_cleanly_under_naga() {
+    fn all_studio_wgsl_shaders_parse_cleanly_under_naga() {
         for (name, src) in [
             ("mesh.wgsl", MESH_WGSL),
             ("ribbon.wgsl", RIBBON_WGSL),

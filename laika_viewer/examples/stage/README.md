@@ -15,6 +15,9 @@ https://petrasvestartas.github.io/laika/?stage=thrust-network_analysis_horizonta
 https://petrasvestartas.github.io/laika/?stage=thrust-network_analysis_vertical_equilibrium 8 · vertical equilibrium of a thrust network: every matrix of 7.9 to 7.14 built step by step
 https://petrasvestartas.github.io/laika/?stage=thrust-network_analysis_horizontal_methods 9 · five published methods for the force diagram, side by side on one plan
 https://petrasvestartas.github.io/laika/?stage=thrust-network_analysis_geometries 10 · which plans stand, repairing a plan (Vouga et al. 2012), and the vaults
+https://petrasvestartas.github.io/laika/?stage=tutorials-foundations          11 · viewer architecture foundations (Tutorials 1–5)
+https://petrasvestartas.github.io/laika/?stage=tutorials-interaction          12 · picking, gumball, layers and display modes (Tutorials 6–11)
+https://petrasvestartas.github.io/laika/?stage=tutorials-systems              13 · visibility, 114-command engine, FastMCP and formats (Tutorials 12–17)
 &chapter=7&step=3                                                           open at chapter 7, after its third step
 ```
 
@@ -262,11 +265,13 @@ Mistakes (an unknown name, an unknown TeX command) are listed in red at the top 
 
 ```bash
 cd laika/laika_viewer
-cargo test --target x86_64-pc-windows-msvc --lib stage::     # plays every step: no errors, no overlaps
-bash ../../wood/tools/buildslot.sh stage env CARGO_BUILD_JOBS=8 trunk serve
-# then open http://127.0.0.1:8080/?stage=decks/force-density/index.yaml&data=off
+cargo test -p laika-viewer-stage --target x86_64-unknown-linux-gnu --lib   # plays every step: no errors, no overlaps
+trunk serve
+# then open http://127.0.0.1:8770/?stage=decks/force-density/index.yaml&data=off
 # trunk copies examples/stage into the site as decks/ and reloads the page when a YAML file is saved
 ```
+
+You can also inspect and verify decks via `laika_mcp` (`stage_list_decks`, `stage_inspect_deck`, `stage_verify_decks`).
 
 Publish (the live site reads the decks from R2, no rebuild needed for a YAML change):
 
@@ -276,9 +281,4 @@ aws s3 sync examples/stage s3://laika-viewer/stage/ --delete \
   --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
 ```
 
-The runtime is `src/app/stage/`: `deck.rs` (YAML, step keys, blocks), `net.rs` (the net, its
-matrices and the solve), `tex.rs` and `font.rs` (TeX and code layout), `run.rs` (the stage, its
-navigation and the frame), `object.rs`, `layout.rs`, `matrix.rs` (objects and the column),
-`geometry.rs`, `spatial.rs`, `view.rs` (the 3D side in the viewer's scene), `actions.rs`,
-`morph.rs`, `tween.rs` (what a step does and how it moves), `check.rs` (overlaps) and `paint.rs`,
-`draw.rs` (drawing the column and the labels).
+The `L6` runtime lives in `crates/stage/src/`: `deck.rs`, `deck_parse.rs`, `deck_step.rs`, `deck_macros.rs` (YAML, step keys, `$hole` blocks), `net.rs` and `net_matrices.rs` (the net, its matrices and the Force Density solve), `tex.rs` and `font.rs` (OpenType `MATH` TeX and `NewCM` code layout), `run.rs` and `presentation.rs` (the stage, navigation and frame), `object.rs`, `layout.rs`, `matrix.rs` (objects and the right-hand column), `geometry.rs`, `spatial.rs`, `view.rs` (the 3D side in the viewer's scene), `actions_apply.rs`, `morph.rs`, `tween.rs` (what a step does and how it moves), `check.rs` (overlaps and slide bounds) and `paint.rs`, `draw.rs` (drawing the column, halos and labels).

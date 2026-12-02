@@ -1,6 +1,6 @@
 ---
 name: laika_viewer_math_steps
-description: Writing the steps of a laika viewer stage deck - the short step keys (eq, becomes, then, text, code, image, matrix, row, show, solve, highlight) and the blocks (project, walk, node, fill, reveal, eliminate, multiply, your own blocks). Use when writing or shortening slides.
+description: Writing the steps of a Laika Viewer Stage deck - the short step keys (eq, becomes, then, text, code, image, matrix, row, show, solve, highlight) and the blocks (project, walk, node, fill, reveal, eliminate, multiply, your own blocks). Use when writing or shortening slides.
 argument-hint: <slide or idea>
 ---
 
@@ -32,7 +32,7 @@ twice or the order between different keys matters.
 | point at something | `highlight: [n0, 'DN[0,:]']` |
 | colour until reset | `color: {target: 'C[:,0]', color: accent}` then `color: reset` |
 
-Blocks, one line for a whole idea:
+Blocks (`laika_viewer/crates/stage/src/deck_macros.rs`), one line for a whole idea:
 
 | block | does |
 |---|---|
@@ -69,4 +69,5 @@ Habits:
 - A matrix with more than 14 rows or columns draws as a pattern of small squares: talk about
   its shape, not its entries.
 - Long forms (`add`, `derive`, `morph`, `fly`, `move`, `set`, `camera`) cover what the keys do
-  not; the README lists them. Reach for them last, and read `/laika_viewer_math_motion` first.
+  not; `laika_viewer/examples/stage/README.md` lists them. Reach for them last, and read
+  `/laika_viewer_math_motion` first.

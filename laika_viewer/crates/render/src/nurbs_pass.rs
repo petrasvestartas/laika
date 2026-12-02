@@ -1,41 +1,15 @@
-//! GPU shader-side NURBS curve & surface pass (`NurbsGpuPass`) and `128 MiB`-paged VBO
-//! chunk uploader (`upload_vbo_chunks`) keeping `12M+` point clouds and `5M+` curves/meshes
-//! safely below WebGPU's `256 MiB` per-buffer validation ceiling.
+//! GPU shader-side NURBS curve & surface pass (`NurbsGpuPass`) reusing SSBO capacity via
+//! `write_or_grow_buf` and rebuilding `@group(1)` bind groups ONLY when a buffer grows.
 
-use crate::pipelines::{bgl_entry, build_pipeline_with_topo, empty_buf, upload_or_dummy};
+use crate::device::RenderDevice;
+use crate::pass_util::write_or_grow_buf;
+use crate::pipelines::{PipelineSpec, bgl_entry, build_spec_pipeline, upload_or_dummy};
 use crate::shaders::{NURBS_CURVE_WGSL, NURBS_SURF_WGSL};
 use bytemuck::Zeroable;
 use laika_viewer_mesh::{GpuCurveSpan, GpuSurfaceSpan, NurbsGpuTable};
-use wgpu::util::DeviceExt;
 
 /// `128 MiB` per-buffer ceiling (half of WebGPU's `256 MiB` `max_buffer_size`).
 pub const MAX_VBO_CHUNK_BYTES: usize = 128 * 1024 * 1024;
-
-/// Split large `Pod` arrays into `<= 128 MiB` `VERTEX` buffers so `10M+` point clouds never panic.
-pub(crate) fn upload_vbo_chunks<T: bytemuck::Pod>(
-    dev: &wgpu::Device,
-    label: &str,
-    slice: &[T],
-    min_bytes: u64,
-) -> Vec<(wgpu::Buffer, u32)> {
-    let usage = wgpu::BufferUsages::VERTEX;
-    if slice.is_empty() {
-        return vec![(empty_buf(dev, label, usage, min_bytes), 0)];
-    }
-    let elem = core::mem::size_of::<T>().max(1);
-    let max_elems = (MAX_VBO_CHUNK_BYTES / elem).max(1);
-    slice
-        .chunks(max_elems)
-        .map(|chunk| {
-            let buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: bytemuck::cast_slice(chunk),
-                usage,
-            });
-            (buf, chunk.len() as u32)
-        })
-        .collect()
-}
 
 /// `@group(1)` SSBOs (`cvs`, `knots`, `curves`, `surfaces`) and pipelines for GPU NURBS evaluation.
 pub struct NurbsGpuPass {
@@ -48,7 +22,9 @@ pub struct NurbsGpuPass {
     surf_opaque: wgpu::RenderPipeline,
     surf_trans: wgpu::RenderPipeline,
     curve_ribbon: wgpu::RenderPipeline,
-    counts: [u32; 3], // [total_curve_segs, opaque_surf_quads, total_surf_quads]
+    total_curve_segs: u32,
+    opaque_surf_quads: u32,
+    total_surf_quads: u32,
 }
 
 impl NurbsGpuPass {
@@ -87,38 +63,44 @@ impl NurbsGpuPass {
         let bg = make_nurbs_bg(dev, &bgl, [&cv_buf, &knot_buf, &curve_buf, &surf_buf]);
         let tri = wgpu::PrimitiveTopology::TriangleList;
         Self {
-            surf_opaque: build_pipeline_with_topo(
+            surf_opaque: build_spec_pipeline(
                 dev,
                 &surf_pl,
-                "nurbs-surf",
-                NURBS_SURF_WGSL,
-                &[],
-                fmt,
-                true,
-                false,
-                tri,
+                PipelineSpec {
+                    label: "nurbs-surf",
+                    wgsl: NURBS_SURF_WGSL,
+                    buffers: &[],
+                    format: fmt,
+                    depth_write: Some(true),
+                    alpha_blend: false,
+                    topology: tri,
+                },
             ),
-            surf_trans: build_pipeline_with_topo(
+            surf_trans: build_spec_pipeline(
                 dev,
                 &surf_pl,
-                "nurbs-trans",
-                NURBS_SURF_WGSL,
-                &[],
-                fmt,
-                false,
-                true,
-                tri,
+                PipelineSpec {
+                    label: "nurbs-trans",
+                    wgsl: NURBS_SURF_WGSL,
+                    buffers: &[],
+                    format: fmt,
+                    depth_write: Some(false),
+                    alpha_blend: true,
+                    topology: tri,
+                },
             ),
-            curve_ribbon: build_pipeline_with_topo(
+            curve_ribbon: build_spec_pipeline(
                 dev,
                 &curve_pl,
-                "ribbon",
-                NURBS_CURVE_WGSL,
-                &[],
-                fmt,
-                false,
-                true,
-                tri,
+                PipelineSpec {
+                    label: "nurbs-curve",
+                    wgsl: NURBS_CURVE_WGSL,
+                    buffers: &[],
+                    format: fmt,
+                    depth_write: None,
+                    alpha_blend: true,
+                    topology: tri,
+                },
             ),
             bgl,
             bg,
@@ -126,55 +108,47 @@ impl NurbsGpuPass {
             knot_buf,
             curve_buf,
             surf_buf,
-            counts: [0; 3],
+            total_curve_segs: 0,
+            opaque_surf_quads: 0,
+            total_surf_quads: 0,
         }
     }
 
-    pub fn upload(&mut self, dev: &wgpu::Device, tbl: &NurbsGpuTable) {
+    pub fn upload(&mut self, rd: &RenderDevice, tbl: &NurbsGpuTable) {
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        self.cv_buf = if tbl.cvs.is_empty() {
-            upload_or_dummy(dev, "nurbs-cvs", &[[0.0_f32; 4]], ssbo, 16)
-        } else {
-            upload_or_dummy(dev, "nurbs-cvs", &tbl.cvs, ssbo, 16)
-        };
-        self.knot_buf = if tbl.knots.is_empty() {
-            upload_or_dummy(dev, "nurbs-knots", &[0.0_f32, 1.0], ssbo, 16)
-        } else {
-            upload_or_dummy(dev, "nurbs-knots", &tbl.knots, ssbo, 16)
-        };
-        self.curve_buf = if tbl.curves.is_empty() {
-            upload_or_dummy(dev, "nurbs-curves", &[GpuCurveSpan::zeroed()], ssbo, 48)
-        } else {
-            upload_or_dummy(dev, "nurbs-curves", &tbl.curves, ssbo, 48)
-        };
-        self.surf_buf = if tbl.surfaces.is_empty() {
-            upload_or_dummy(dev, "nurbs-surfs", &[GpuSurfaceSpan::zeroed()], ssbo, 64)
-        } else {
-            upload_or_dummy(dev, "nurbs-surfs", &tbl.surfaces, ssbo, 64)
-        };
-        self.bg = make_nurbs_bg(
-            dev,
-            &self.bgl,
-            [
-                &self.cv_buf,
-                &self.knot_buf,
-                &self.curve_buf,
-                &self.surf_buf,
-            ],
-        );
-        self.counts = [
-            tbl.total_curve_segs,
-            tbl.opaque_surf_quads,
-            tbl.total_surf_quads,
-        ];
+        let mut rebind = false;
+        if !tbl.cvs.is_empty() {
+            rebind |= write_or_grow_buf(rd, &mut self.cv_buf, "nurbs-cvs", &tbl.cvs, ssbo, 16);
+        }
+        if !tbl.knots.is_empty() {
+            rebind |=
+                write_or_grow_buf(rd, &mut self.knot_buf, "nurbs-knots", &tbl.knots, ssbo, 16);
+        }
+        rebind |= sync_span_buf(rd, &mut self.curve_buf, "nurbs-curves", &tbl.curves, 48);
+        rebind |= sync_span_buf(rd, &mut self.surf_buf, "nurbs-surfs", &tbl.surfaces, 64);
+        if rebind {
+            self.bg = make_nurbs_bg(
+                &rd.device,
+                &self.bgl,
+                [
+                    &self.cv_buf,
+                    &self.knot_buf,
+                    &self.curve_buf,
+                    &self.surf_buf,
+                ],
+            );
+        }
+        self.total_curve_segs = tbl.total_curve_segs;
+        self.opaque_surf_quads = tbl.opaque_surf_quads;
+        self.total_surf_quads = tbl.total_surf_quads;
     }
 
     pub fn curve_segs(&self) -> u32 {
-        self.counts[0]
+        self.total_curve_segs
     }
 
     pub fn total_surf_quads(&self) -> u32 {
-        self.counts[2]
+        self.total_surf_quads
     }
 
     pub fn bgl(&self) -> &wgpu::BindGroupLayout {
@@ -192,24 +166,23 @@ impl NurbsGpuPass {
         xray: bool,
         opacity: f32,
     ) {
-        let [_, opaque_q, total_q] = self.counts;
-        if total_q == 0 {
+        if self.total_surf_quads == 0 {
             return;
         }
         pass.set_bind_group(0, frame_bg, &[]);
         pass.set_bind_group(1, &self.bg, &[]);
-        if opaque_q > 0 {
+        if self.opaque_surf_quads > 0 {
             let p = if xray || opacity < 0.999 {
                 &self.surf_trans
             } else {
                 &self.surf_opaque
             };
             pass.set_pipeline(p);
-            pass.draw(0..6, 0..opaque_q);
+            pass.draw(0..6, 0..self.opaque_surf_quads);
         }
-        if total_q > opaque_q {
+        if self.total_surf_quads > self.opaque_surf_quads {
             pass.set_pipeline(&self.surf_trans);
-            pass.draw(0..6, opaque_q..total_q);
+            pass.draw(0..6, self.opaque_surf_quads..self.total_surf_quads);
         }
     }
 
@@ -219,14 +192,36 @@ impl NurbsGpuPass {
         frame_bg: &'a wgpu::BindGroup,
         depth_bg: &'a wgpu::BindGroup,
     ) {
-        if self.counts[0] > 0 {
+        if self.total_curve_segs > 0 {
             pass.set_pipeline(&self.curve_ribbon);
             pass.set_bind_group(0, frame_bg, &[]);
             pass.set_bind_group(1, &self.bg, &[]);
             pass.set_bind_group(2, depth_bg, &[]);
-            pass.draw(0..9, 0..self.counts[0]);
+            pass.draw(0..9, 0..self.total_curve_segs);
         }
     }
+}
+
+/// Write `spans` into `buf` and fill any trailing capacity with `0xFF` so WGSL `arrayLength`
+/// binary search (`prefix_segs` / `prefix_quads`) always bounds active spans accurately.
+fn sync_span_buf<T: bytemuck::Pod>(
+    rd: &RenderDevice,
+    buf: &mut wgpu::Buffer,
+    label: &str,
+    spans: &[T],
+    min_bytes: u64,
+) -> bool {
+    if spans.is_empty() {
+        return false;
+    }
+    let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+    let grew = write_or_grow_buf(rd, buf, label, spans, ssbo, min_bytes);
+    let used = (core::mem::size_of_val(spans)) as u64;
+    if buf.size() > used {
+        let pad = vec![0xFF_u8; (buf.size() - used) as usize];
+        rd.queue.write_buffer(buf, used, &pad);
+    }
+    grew
 }
 
 fn make_nurbs_bg(
@@ -243,29 +238,4 @@ fn make_nurbs_bg(
         layout,
         entries: &entries,
     })
-}
-
-impl crate::scene_gpu::SceneGpu {
-    pub fn nurbs_bind_group_layout(&self) -> &wgpu::BindGroupLayout {
-        self.nurbs.bgl()
-    }
-    pub(crate) fn opaque_index_count(&self) -> u32 {
-        self.counts[1]
-    }
-    pub(crate) fn marker_count(&self) -> u32 {
-        self.counts[3]
-    }
-    pub(crate) fn has_point_cloud(&self) -> bool {
-        self.has_cloud
-    }
-    pub fn write_instances(
-        &self,
-        rd: &crate::device::RenderDevice,
-        rows: &[laika_viewer_mesh::InstanceRow],
-    ) {
-        if !rows.is_empty() {
-            rd.queue
-                .write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(rows));
-        }
-    }
 }

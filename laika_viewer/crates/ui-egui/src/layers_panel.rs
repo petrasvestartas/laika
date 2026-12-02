@@ -12,6 +12,9 @@ use eframe::egui::{self, Frame, Panel, ScrollArea, TextStyle};
 use laika_viewer_model::LayerId;
 use serde_json::json;
 use std::collections::BTreeSet;
+use std::rc::Rc;
+
+pub(crate) type GraphEdgeList = Rc<[(String, String)]>;
 
 #[derive(Default)]
 pub(crate) struct LayersUiState {
@@ -21,6 +24,8 @@ pub(crate) struct LayersUiState {
     pub graph_open: bool,
     pub seen_expand_all: u64,
     pub seeded_rev: u64,
+    pub rollup: Option<(u64, Rc<LayerRollup>)>,
+    pub graph_edges: Option<(u64, GraphEdgeList)>,
 }
 
 impl LaikaWorkbench {
@@ -85,7 +90,14 @@ impl LaikaWorkbench {
                 } else {
                     rest
                 };
-                let rollup = LayerRollup::build(&self.doc);
+                let rollup = match &self.layers_ui.rollup {
+                    Some((rev, r)) if *rev == self.doc.revision => r.clone(),
+                    _ => {
+                        let r = Rc::new(LayerRollup::build(&self.doc));
+                        self.layers_ui.rollup = Some((self.doc.revision, r.clone()));
+                        r
+                    }
+                };
 
                 ScrollArea::vertical()
                     .id_salt("layer-rows")
@@ -134,8 +146,8 @@ impl LaikaWorkbench {
         let has_children = !child_layers.is_empty() || !child_rows.is_empty();
         let is_open = self.layers_ui.expanded.contains(&lid);
         let is_current = self.doc.active_layer == lid;
-        let (sub_total, sub_sel_cap, sub_sel_cnt) = rollup.stats(lid);
-        let row_sel = sub_sel_cap > 0 && sub_sel_cnt == sub_sel_cap;
+        let st = rollup.stats(lid);
+        let row_sel = st.selectable > 0 && st.selected == st.selectable;
         let eff_vis = rollup.vis_map.get(&lid).copied().unwrap_or(layer.visible);
         let eff_lock = rollup.lock_map.get(&lid).copied().unwrap_or(layer.locked);
         let tokens = &self.doc.theme;
@@ -167,8 +179,9 @@ impl LaikaWorkbench {
                 );
             } else {
                 let ink = to_color32(tokens.ink_primary);
-                let tip = format!("{} · {} objects", layer.name, sub_total);
-                let resp = draw_left_label(ui, name_w, row_h, &layer.name, ink).on_hover_text(tip);
+                let resp = draw_left_label(ui, name_w, row_h, &layer.name, ink).on_hover_ui(|ui| {
+                    ui.label(format!("{} · {} objects", layer.name, st.total));
+                });
                 if resp.double_clicked() || resp.triple_clicked() {
                     actions.push(LayerAction::Cmd(
                         "layer.set_current",
@@ -189,7 +202,7 @@ impl LaikaWorkbench {
                         &layer.name,
                         is_root,
                         is_current,
-                        sub_total,
+                        st.total,
                         &mut self.layers_ui.expanded,
                         actions,
                     );

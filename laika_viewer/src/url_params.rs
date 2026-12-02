@@ -219,41 +219,17 @@ mod wasm {
     }
 
     fn run_session_viewer_command(doc: &mut Document, line: &str) -> bool {
-        let preset = |d: &mut Document, n: &str| {
-            let _ = run_by_id(d, "view.standard", &json!({ "preset": n }));
-        };
-        match line.to_ascii_lowercase().as_str() {
-            "arctic on" => {
-                let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": true }));
-            }
-            "arctic off" => {
-                let _ = run_by_id(doc, "view.arctic", &json!({ "enabled": false }));
-            }
-            "view isometric" => preset(doc, "isometric"),
-            "view top" => preset(doc, "top"),
-            "view front" => preset(doc, "front"),
-            "view right" => preset(doc, "right"),
-            "view back" => preset(doc, "back"),
-            "view left" => preset(doc, "left"),
-            "view bottom" => {
-                preset(doc, "top");
-                doc.camera.yaw_rad = -core::f64::consts::FRAC_PI_2;
-                doc.camera.pitch_rad = -1.560;
-            }
-            "view orthographic" => {
-                let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": true }));
-            }
-            "view perspective" => {
-                let _ = run_by_id(doc, "view.projection", &json!({ "orthographic": false }));
-            }
-            "fit" => {
-                let _ = run_by_id(doc, "view.fit", &json!({}));
-            }
-            "layers off" => return false,
-            _ => {
-                let _ = run_command_line(doc, line);
-            }
+        let trimmed = line.trim();
+        if trimmed.eq_ignore_ascii_case("layers off") {
+            return false;
         }
+        if trimmed.eq_ignore_ascii_case("view bottom") {
+            let _ = run_by_id(doc, "view.standard", &json!({ "preset": "top" }));
+            doc.camera.yaw_rad = -core::f64::consts::FRAC_PI_2;
+            doc.camera.pitch_rad = -1.560;
+            return true;
+        }
+        let _ = run_command_line(doc, trimmed);
         true
     }
 }

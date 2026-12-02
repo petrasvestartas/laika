@@ -1,6 +1,9 @@
-//! Shared `wgpu` 2D texture, color render-pass, and pipeline constructors for `SectionPass` and `SsaoPass`.
+//! Shared `wgpu` 2D texture, capacity-reusing GPU buffer (`write_or_grow_buf`,
+//! `sync_vbo_chunks`), color render-pass, and pipeline helpers.
 
-use crate::pipelines::DEPTH_FORMAT;
+use crate::device::{MAX_GPU_BUFFER_BYTES, RenderDevice};
+use crate::nurbs_pass::MAX_VBO_CHUNK_BYTES;
+use crate::pipelines::{DEPTH_FORMAT, empty_buf, upload_or_dummy};
 
 pub(crate) fn tex_bgl_entry(
     binding: u32,
@@ -42,6 +45,69 @@ pub(crate) fn create_tex_2d(
     })
 }
 
+/// Reuse `buf` via `queue.write_buffer` when its byte capacity suffices; otherwise grow (`true`).
+pub(crate) fn write_or_grow_buf<T: bytemuck::Pod>(
+    rd: &RenderDevice,
+    buf: &mut wgpu::Buffer,
+    label: &str,
+    slice: &[T],
+    usage: wgpu::BufferUsages,
+    min_bytes: u64,
+) -> bool {
+    let bytes: &[u8] = bytemuck::cast_slice(slice);
+    if bytes.is_empty() {
+        return false;
+    }
+    let needed = (bytes.len() as u64).max(min_bytes);
+    if buf.size() >= needed {
+        rd.queue.write_buffer(buf, 0, bytes);
+        return false;
+    }
+    let grown = needed
+        .next_power_of_two()
+        .max(min_bytes)
+        .min(MAX_GPU_BUFFER_BYTES.max(needed));
+    let next = empty_buf(&rd.device, label, usage, grown);
+    rd.queue.write_buffer(&next, 0, bytes);
+    *buf = next;
+    true
+}
+
+/// Sync `<= 128 MiB` paged `VERTEX` buffer chunks in-place without reallocating fitting pages.
+pub(crate) fn sync_vbo_chunks<T: bytemuck::Pod>(
+    rd: &RenderDevice,
+    chunks: &mut Vec<(wgpu::Buffer, u32)>,
+    label: &str,
+    slice: &[T],
+    min_bytes: u64,
+) {
+    let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
+    if slice.is_empty() {
+        if chunks.is_empty() {
+            chunks.push((empty_buf(&rd.device, label, usage, min_bytes), 0));
+        } else {
+            chunks.truncate(1);
+            chunks[0].1 = 0;
+        }
+        return;
+    }
+    let elem = core::mem::size_of::<T>().max(1);
+    let max_elems = (MAX_VBO_CHUNK_BYTES / elem).max(1);
+    chunks.truncate(slice.len().div_ceil(max_elems));
+    for (idx, part) in slice.chunks(max_elems).enumerate() {
+        let count = part.len() as u32;
+        if let Some((buf, cnt)) = chunks.get_mut(idx) {
+            write_or_grow_buf(rd, buf, label, part, usage, min_bytes);
+            *cnt = count;
+        } else {
+            chunks.push((
+                upload_or_dummy(&rd.device, label, part, usage, min_bytes),
+                count,
+            ));
+        }
+    }
+}
+
 pub(crate) fn begin_color_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     label: &'a str,
@@ -55,15 +121,7 @@ pub(crate) fn begin_color_pass<'a>(
     };
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            resolve_target: None,
-            depth_slice: None,
-            ops: wgpu::Operations {
-                load,
-                store: wgpu::StoreOp::Store,
-            },
-        })],
+        color_attachments: &[color_att(view, None, load)],
         depth_stencil_attachment: None,
         timestamp_writes: None,
         occlusion_query_set: None,
@@ -143,7 +201,6 @@ pub fn begin_cad_pass<'a>(
         Some(c) => (wgpu::LoadOp::Clear(c), wgpu::LoadOp::Clear(0.0)),
         None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
     };
-    let store = wgpu::StoreOp::Store;
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("laika-cad-pass"),
         color_attachments: &[color_att(color_view, None, c_load)],
@@ -151,7 +208,7 @@ pub fn begin_cad_pass<'a>(
             view: depth_view,
             depth_ops: Some(wgpu::Operations {
                 load: d_load,
-                store,
+                store: wgpu::StoreOp::Store,
             }),
             stencil_ops: None,
         }),

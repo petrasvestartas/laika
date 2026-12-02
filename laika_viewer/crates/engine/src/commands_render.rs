@@ -165,7 +165,7 @@ pub fn cmd_edit_color(doc: &mut Document, args: &Value) -> Result<CommandOutput>
         }
     }
     if updated > 0 {
-        doc.bump_revision();
+        doc.bump_instance_revision();
     }
     let kind = if edge { "edge" } else { "face" };
     out(

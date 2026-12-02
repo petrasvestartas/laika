@@ -228,3 +228,26 @@ fn measure_select_lock_element_snap_and_outline_commands() {
     assert!(run_command_line(&mut doc, "Area").is_err());
     assert!(run_command_line(&mut doc, &"x".repeat(70_000)).is_err());
 }
+
+#[test]
+fn selection_color_and_layer_toggles_preserve_geom_revision() {
+    let mut doc = Document::new();
+    run_command_line(&mut doc, "solid.box 0,0,0 100 100 100").unwrap();
+    run_command_line(&mut doc, "layer.create Timber").unwrap();
+    let g0 = doc.geom_revision;
+    for cmd in [
+        "select.all",
+        "Select By Name box",
+        "Select Small 500",
+        "edit.color #cc6238",
+        "layer.rename 1 Timber2",
+        "layer.set_visible 1 false",
+        "layer.set_locked 1 true",
+        "layer.set_current 0",
+    ] {
+        let r_prev = doc.revision;
+        run_command_line(&mut doc, cmd).unwrap();
+        assert!(doc.revision > r_prev, "revision did not advance on `{cmd}`");
+        assert_eq!(doc.geom_revision, g0, "geom_revision bumped on `{cmd}`");
+    }
+}

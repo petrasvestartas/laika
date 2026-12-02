@@ -1,56 +1,67 @@
 # New Basic Class - Python Template
 
-## Implementation (src/laika_py/name.py)
+## Implementation (`laika_py/src/laika_py/name.py`)
 
 ```python
-import uuid
+from __future__ import annotations
+
 import json
 import math
+import uuid
+from typing import Any
 
 
 class Name:
-    def __init__(self, x: float = 0.0, y: float = 0.0, z: float = 0.0):
-        self.guid = str(uuid.uuid4())
+    def __init__(self, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
+        self._guid: str = ""
         self.name = "my_name"
         self._x = float(x)
         self._y = float(y)
         self._z = float(z)
 
+    @property
+    def guid(self) -> str:
+        if not self._guid:
+            self._guid = str(uuid.uuid4())
+        return self._guid
+
+    @guid.setter
+    def guid(self, value: str) -> None:
+        self._guid = value
+
     def __getitem__(self, i: int) -> float:
-        if i == 0: return self._x
-        elif i == 1: return self._y
-        elif i == 2: return self._z
+        if i == 0:
+            return self._x
+        if i == 1:
+            return self._y
+        if i == 2:
+            return self._z
         raise IndexError("Index out of bounds")
 
-    def __setitem__(self, i: int, value: float):
-        if i == 0: self._x = float(value)
-        elif i == 1: self._y = float(value)
-        elif i == 2: self._z = float(value)
-        else: raise IndexError("Index out of bounds")
+    def __setitem__(self, i: int, value: float) -> None:
+        if i == 0:
+            self._x = float(value)
+        elif i == 1:
+            self._y = float(value)
+        elif i == 2:
+            self._z = float(value)
+        else:
+            raise IndexError("Index out of bounds")
 
-    def __eq__(self, other: "Name") -> bool:
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Name):
             return False
         return self._x == other._x and self._y == other._y and self._z == other._z
 
-    def __ne__(self, other: "Name") -> bool:
-        return not self.__eq__(other)
-
-    def __str__(self) -> str:
-        return f"Name({self._x}, {self._y}, {self._z})"
-
-    def __repr__(self) -> str:
-        return f"Name(\n  name={self.name},\n  x={self._x},\n  y={self._y},\n  z={self._z}\n)"
-
     def is_valid(self) -> bool:
-        return not math.isnan(self._x) and not math.isnan(self._y) and not math.isnan(self._z)
+        return math.isfinite(self._x) and math.isfinite(self._y) and math.isfinite(self._z)
 
-    def duplicate(self) -> "Name":
+    def duplicate(self) -> Name:
         copy = Name(self._x, self._y, self._z)
         copy.name = self.name
         return copy
 
-    def __jsondump__(self) -> dict:
+    def __jsondump__(self) -> dict[str, Any]:
         return {
             "guid": self.guid,
             "name": self.name,
@@ -61,28 +72,31 @@ class Name:
         }
 
     @staticmethod
-    def __jsonload__(data: dict) -> "Name":
-        obj = Name.__new__(Name)
-        obj.guid = data["guid"]
-        obj.name = data["name"]
-        obj._x = data["x"]
-        obj._y = data["y"]
-        obj._z = data["z"]
+    def __jsonload__(data: dict[str, Any]) -> Name:
+        obj = Name(data["x"], data["y"], data["z"])
+        obj.guid = data.get("guid", "")
+        obj.name = data.get("name", "my_name")
         return obj
 
-    def json_dump(self, filename: str):
-        with open(filename, "w") as f:
-            json.dump(self.__jsondump__(), f, indent=2)
+    def file_json_dumps(self) -> str:
+        return json.dumps(self.__jsondump__(), indent=2)
 
     @staticmethod
-    def json_load(filename: str) -> "Name":
-        with open(filename, "r") as f:
-            return Name.__jsonload__(json.load(f))
+    def file_json_loads(raw: str) -> Name:
+        return Name.__jsonload__(json.loads(raw))
+
+    def file_json_dump(self, filename: str) -> None:
+        with open(filename, "w", encoding="utf-8") as f:
+            f.write(self.file_json_dumps())
+
+    @staticmethod
+    def file_json_load(filename: str) -> Name:
+        with open(filename, encoding="utf-8") as f:
+            return Name.file_json_loads(f.read())
 ```
 
-## Package Registration
+## Package Registration (`laika_py/src/laika_py/__init__.py`)
 
-Add to `src/laika_py/__init__.py`:
 ```python
-from laika_py.name import Name
+from .name import Name
 ```

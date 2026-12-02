@@ -73,7 +73,8 @@ pub fn snap_point(
     let anchor = camera.target_mm();
     let mvp = camera.view_proj_anchored(aspect, anchor);
 
-    if config.enabled {
+    if config.enabled && config.aperture_px >= 0.0 {
+        let ap2 = config.aperture_px * config.aperture_px;
         let mut best: Option<(SnapKind, f64, [f64; 3])> = None;
         for cand in candidates {
             let Some(screen) = project_anchored_pixels(cand.point_mm, anchor, &mvp, vw, vh) else {
@@ -81,14 +82,14 @@ pub fn snap_point(
             };
             let dx = screen[0] - cursor_px[0];
             let dy = screen[1] - cursor_px[1];
-            let dist_px = (dx * dx + dy * dy).sqrt();
-            if dist_px <= config.aperture_px {
+            let d2 = dx * dx + dy * dy;
+            if d2 <= ap2 {
                 let replace = match best {
                     None => true,
-                    Some((k, d, _)) => (cand.kind, dist_px) < (k, d),
+                    Some((k, best_d2, _)) => (cand.kind, d2) < (k, best_d2),
                 };
                 if replace {
-                    best = Some((cand.kind, dist_px, cand.point_mm));
+                    best = Some((cand.kind, d2, cand.point_mm));
                 }
             }
         }

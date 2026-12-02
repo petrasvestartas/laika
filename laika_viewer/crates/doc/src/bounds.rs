@@ -94,6 +94,25 @@ impl Document {
         all
     }
 
+    fn build_gizmo(
+        &self,
+        origin_mm: [f64; 3],
+        object_axes: impl FnOnce() -> Option<[[f64; 3]; 3]>,
+    ) -> Gizmo {
+        let axes = match self.gizmo.align {
+            GizmoAlign::World => world_axes(),
+            GizmoAlign::Object => object_axes().unwrap_or_else(world_axes),
+            GizmoAlign::CPlane => orthonormal_basis(self.cplane.x_axis, self.cplane.y_axis),
+        };
+        Gizmo {
+            origin_mm,
+            axes,
+            arm_px: ARM,
+            align: self.gizmo.align,
+            custom_pivot: self.gizmo.custom_pivot_mm,
+        }
+    }
+
     /// `O(selected)` Gumball placement using precomputed `pkt.local_bounds` (zero BRep tessellation).
     pub fn active_gizmo_with_packet(&self, pkt: &ScenePacket) -> Option<Gizmo> {
         if self.selection.selected.is_empty() {
@@ -120,37 +139,17 @@ impl Document {
                 if lo[0] > hi[0] {
                     return None;
                 }
-                [
-                    0.5 * (lo[0] + hi[0]),
-                    0.5 * (lo[1] + hi[1]),
-                    0.5 * (lo[2] + hi[2]),
-                ]
+                [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]))
             }
         };
-        let axes = match self.gizmo.align {
-            GizmoAlign::World => world_axes(),
-            GizmoAlign::Object => self
-                .selection
-                .primary()
-                .and_then(|id| self.row_of(id))
-                .and_then(|row| pkt.instances.get(row))
-                .map(|inst| {
-                    let m = &inst.model;
-                    orthonormal_basis(
-                        [f64::from(m[0]), f64::from(m[1]), f64::from(m[2])],
-                        [f64::from(m[4]), f64::from(m[5]), f64::from(m[6])],
-                    )
-                })
-                .unwrap_or_else(world_axes),
-            GizmoAlign::CPlane => orthonormal_basis(self.cplane.x_axis, self.cplane.y_axis),
-        };
-        Some(Gizmo {
-            origin_mm,
-            axes,
-            arm_px: ARM,
-            align: self.gizmo.align,
-            custom_pivot: self.gizmo.custom_pivot_mm,
-        })
+        Some(self.build_gizmo(origin_mm, || {
+            let row = self.row_of(self.selection.primary()?)?;
+            let m = &pkt.instances.get(row)?.model;
+            Some(orthonormal_basis(
+                [f64::from(m[0]), f64::from(m[1]), f64::from(m[2])],
+                [f64::from(m[4]), f64::from(m[5]), f64::from(m[6])],
+            ))
+        }))
     }
 
     /// Resolve the active 13-handle `Gizmo` for the current selection, `GizmoAlign`, and `custom_pivot_mm`.
@@ -169,24 +168,10 @@ impl Document {
                 [c[0], c[1], c[2]]
             }
         };
-        let axes = match self.gizmo.align {
-            GizmoAlign::World => world_axes(),
-            GizmoAlign::Object => self
-                .selection
-                .primary()
-                .and_then(|id| self.record(id))
-                .and_then(|rec| self.session.world_xforms().get(&rec.guid).cloned())
-                .map(|xf| basis_from_xform(&xf))
-                .unwrap_or_else(world_axes),
-            GizmoAlign::CPlane => orthonormal_basis(self.cplane.x_axis, self.cplane.y_axis),
-        };
-        Some(Gizmo {
-            origin_mm,
-            axes,
-            arm_px: ARM,
-            align: self.gizmo.align,
-            custom_pivot: self.gizmo.custom_pivot_mm,
-        })
+        Some(self.build_gizmo(origin_mm, || {
+            let rec = self.record(self.selection.primary()?)?;
+            Some(basis_from_xform(&self.world_xform(&rec.guid)))
+        }))
     }
 
     pub fn transform_entities(&mut self, ids: &[EntityId], delta: &Xform) -> usize {

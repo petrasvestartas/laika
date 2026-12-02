@@ -39,12 +39,7 @@ pub const P_SECTION: &[ParamSpec] = &[
 pub const P_CPLANE: &[ParamSpec] = &[ParamSpec::req("plane", "string", "xy | xz | yz")];
 
 fn view_out(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOutput> {
-    Ok(CommandOutput {
-        command_id: id.to_owned(),
-        message: msg.into(),
-        created: Vec::new(),
-        data,
-    })
+    Ok(CommandOutput::ok(id, msg, data))
 }
 
 pub fn cmd_view_fit(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {

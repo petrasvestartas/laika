@@ -1,31 +1,26 @@
 //! Offscreen Reverse-Z `Rgba8Unorm` + `Depth32Float` 3D CAD viewport bound to an
-//! `egui::TextureId`, with dirty-frame render caching, `O(records)` transform updates,
-//! half-res Arctic GTAO + floor shadows, `4x MSAA` 3D Gumball, and cropped `19x19` picking.
+//! `egui::TextureId`, orchestrated by `FrameComposer` + cropped `19x19` `AsyncPicker`.
 
 use crate::box_select::BoxSelectState;
-use crate::controls::effective_pick_filter;
+use crate::controls::{compute_selection_gizmo, effective_pick_filter};
 use crate::hover::HoverState;
 use crate::lasso::{LassoState, paint_sub_target_edge};
 use crate::number_box::{GizmoDragSession, show_number_box};
 use crate::object_drag::ObjectDragState;
-use crate::picking::{alloc_targets, compute_selection_gizmo};
-use crate::stage_ext::frame_signature;
 use crate::state::UiState;
 use crate::touch::TouchState;
+use crate::viewport_sync::{alloc_targets, frame_signature};
 use eframe::egui::{self, Sense};
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
 use laika_viewer_render::{
-    AsyncPicker, DisplayStyle, GizmoDrawState, RenderDevice, RenderOptions, SceneGpu, ScenePacket,
-    SectionPass, SsaoPass, begin_cad_pass,
+    AsyncPicker, FrameComposer, GizmoDrawState, RenderDevice, RenderOptions, ScenePacket,
 };
 
-/// Live GPU target and modular gesture state for the central 3D viewport.
+/// Live GPU target (`FrameComposer` + `AsyncPicker`) and gesture state for the central 3D viewport.
 pub struct ViewportTarget {
     pub(crate) rd: RenderDevice,
-    pub(crate) scene_gpu: SceneGpu,
-    pub(crate) section: SectionPass,
-    pub(crate) ssao: SsaoPass,
+    pub(crate) composer: FrameComposer,
     pub(crate) picker: AsyncPicker,
     pub(crate) color_tex: wgpu::Texture,
     pub(crate) color_view: wgpu::TextureView,
@@ -52,14 +47,12 @@ impl ViewportTarget {
     pub fn new(rs: &RenderState) -> Self {
         let rd = RenderDevice::from_parts(rs.device.clone(), rs.queue.clone());
         let fmt = wgpu::TextureFormat::Rgba8Unorm;
-        let scene_gpu = SceneGpu::new(&rd, fmt);
-        let section = SectionPass::new(&rd, fmt, scene_gpu.bind_group_layout());
+        let composer = FrameComposer::new(&rd, fmt);
         let picker = AsyncPicker::new(
             &rd,
-            scene_gpu.bind_group_layout(),
-            scene_gpu.nurbs_bind_group_layout(),
+            composer.gpu.bind_group_layout(),
+            composer.gpu.nurbs_bind_group_layout(),
         );
-        let ssao = SsaoPass::new(&rd, fmt);
         let (color_tex, color_view, depth_tex, depth_view) = alloc_targets(&rd.device, 64, 64);
         let lin = wgpu::FilterMode::Linear;
         let texture_id = rs
@@ -68,9 +61,7 @@ impl ViewportTarget {
             .register_native_texture(&rd.device, &color_view, lin);
         Self {
             rd,
-            scene_gpu,
-            section,
-            ssao,
+            composer,
             picker,
             color_tex,
             color_view,
@@ -124,18 +115,7 @@ impl ViewportTarget {
         let opts = doc.display.to_render_options();
         let sig = frame_signature(doc, [pw, ph], ppp, &opts, gs.as_ref());
         if sig != self.last_render_sig || self.picker.has_pending() {
-            self.scene_gpu
-                .upload(&self.rd, &self.cached_packet, doc.camera.target_mm());
-            self.scene_gpu.set_pixels_per_point(ppp);
-            self.scene_gpu.prepare_frame_opts(
-                &self.rd,
-                &doc.camera,
-                &doc.cplane,
-                [pw, ph],
-                &opts,
-                gs.as_ref(),
-            );
-            self.encode_and_submit(ui, doc, &opts, ppp, [pw, ph]);
+            self.encode_and_submit(ui, doc, &opts, ppp, [pw, ph], gs.as_ref());
             self.last_render_sig = sig;
             state.frames_rendered = state.frames_rendered.saturating_add(1);
         } else if self.picker.is_busy() {
@@ -166,79 +146,25 @@ impl ViewportTarget {
         opts: &RenderOptions,
         ppp: f32,
         [pw, ph]: [u32; 2],
+        gizmo: Option<&GizmoDrawState>,
     ) {
-        let (cam, cp) = (&doc.camera, &doc.cplane);
-        let bg = if opts.style == DisplayStyle::Arctic {
-            [0.949, 0.949, 0.941, 1.0]
-        } else {
-            doc.theme.viewport_bg.to_f32_array()
-        };
-        let [r, g, b, _] = bg.map(f64::from);
-        let clear = wgpu::Color { r, g, b, a: 1.0 };
         let mut enc = self.rd.device.create_command_encoder(&Default::default());
-        {
-            let mut pass =
-                begin_cad_pass(&mut enc, &self.color_view, &self.depth_view, Some(clear));
-            self.scene_gpu
-                .draw_base_pass(&mut pass, opts.style, opts.opacity, opts.show_grid);
-        }
-        self.section.encode_caps(
+        self.composer.encode_cad_frame(
             &self.rd,
             &mut enc,
-            &self.scene_gpu,
+            &self.cached_packet,
             &self.color_view,
             &self.depth_view,
-            cam,
+            &doc.camera,
+            &doc.cplane,
             [pw, ph],
+            ppp,
+            doc.theme.viewport_bg,
             opts,
+            gizmo,
         );
-        if opts.uses_post_pass() {
-            let use_ao = opts.uses_ao();
-            self.ssao.outline_px = if opts.outlines {
-                opts.outline_px * ppp
-            } else {
-                0.0
-            };
-            (self.ssao.ground, self.ssao.ppp) = (use_ao && opts.ground_shadow, ppp);
-            if !use_ao {
-                self.ssao.ambient = [0.0; 3];
-            } else if self.ssao.ambient[0] <= 0.0 && !self.cached_packet.instances.is_empty() {
-                (self.ssao.ambient, self.ssao.footprint) =
-                    self.cached_packet.ambient_and_footprint();
-            }
-            let anc = self.scene_gpu.rebase.anchor_mm;
-            self.ssao.encode(
-                &self.rd,
-                &mut enc,
-                &self.depth_view,
-                &self.color_view,
-                cam,
-                cp,
-                anc,
-                [pw, ph],
-            );
-        } else {
-            self.ssao.release_if_idle(&self.rd.device);
-        }
-        self.section.encode_points_edl(
-            &self.rd,
-            &mut enc,
-            &self.scene_gpu,
-            &self.color_view,
-            &self.depth_view,
-            cam,
-            [pw, ph],
-            opts.edl_strength,
-        );
-        self.scene_gpu.encode_overlay_pass(
-            &self.rd.device,
-            &mut enc,
-            &self.color_view,
-            &self.depth_view,
-        );
-        self.scene_gpu.draw_gizmo_pass(&mut enc, &self.color_view);
         self.picker
-            .encode_if_pending(&self.rd, &mut enc, &self.scene_gpu, [pw, ph]);
+            .encode_if_pending(&self.rd, &mut enc, &self.composer.gpu, [pw, ph]);
         self.rd.queue.submit(Some(enc.finish()));
         let ctx = ui.ctx().clone();
         self.picker
@@ -252,7 +178,7 @@ impl ViewportTarget {
 
     pub(crate) fn clear_hover(&mut self, doc: &mut Document) {
         self.hover
-            .clear(doc, &mut self.cached_packet, &self.rd, &self.scene_gpu);
+            .clear(doc, &mut self.cached_packet, &self.rd, &self.composer.gpu);
     }
 
     pub(crate) fn queue_click(

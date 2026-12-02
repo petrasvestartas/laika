@@ -4,7 +4,7 @@
 use crate::curves::{curve_pen_px, push_raw_segments};
 use crate::extract::{DisplayBatch, ExtractLimits, grow_bounds_xyz};
 use crate::layout::{STROKE_ARROWHEAD, StrokeSegment, pack_rgba8};
-use crate::nurbs_ext::emit_curve_spans;
+use crate::nurbs_ext::{SpanGpuMeta, emit_curve_spans};
 use crate::nurbs_gpu::MAX_GPU_NURBS_ORDER;
 use crate::nurbs_spans::{curve_span_steps, push_norm_knots};
 use crate::octahedral::NO_FACING;
@@ -127,9 +127,11 @@ pub(crate) fn sample_nurbs_curve(curve: &NurbsCurve, limits: ExtractLimits) -> V
     if spans.is_empty() {
         return Vec::new();
     }
-    let total: usize = spans.iter().map(|s| s.2).sum();
+    let total: usize = spans.iter().map(|s| s.steps).sum();
     let mut pts = Vec::with_capacity(total + 1);
-    for (idx, &(_, [ta, tb], steps)) in spans.iter().enumerate() {
+    for (idx, span) in spans.iter().enumerate() {
+        let [ta, tb] = span.domain;
+        let steps = span.steps;
         let last = idx + 1 == spans.len();
         let end = if last { steps } else { steps - 1 };
         for s in 0..=end {
@@ -220,27 +222,29 @@ pub(crate) fn push_nurbs_curve_gpu(
     if out.snap_endpoints.len() + 2 <= 256 {
         out.snap_endpoints.extend_from_slice(&[p_start, p_end]);
     }
-    let k_base = push_norm_knots(&mut out.nurbs.knots, curve.nurbsknot_array(), t0, t1);
-    let (packed, inv_d) = (pack_rgba8(rgba), 1.0 / (t1 - t0));
+    let knot_base = push_norm_knots(&mut out.nurbs.knots, curve.nurbsknot_array(), t0, t1);
+    let color_rgba = pack_rgba8(rgba);
+    let meta = SpanGpuMeta {
+        cv_base,
+        knot_base,
+        order: ord as u32,
+        object_row,
+        color_rgba,
+        domain_min: t0,
+        inv_domain: 1.0 / (t1 - t0),
+        width_px: w_px,
+    };
     let end_arrow = matches!(curve.arrowhead, Arrowhead::END | Arrowhead::BOTH);
-    emit_curve_spans(
-        out,
-        &spans,
-        [cv_base, k_base, ord as u32, object_row, packed],
-        [t0, inv_d],
-        w_px,
-        end_arrow,
-        None,
-    );
+    emit_curve_spans(out, &spans, meta, end_arrow, None);
     if matches!(curve.arrowhead, Arrowhead::START | Arrowhead::BOTH) {
-        let dt = (spans[0].1[1] - spans[0].1[0]) / (spans[0].2.max(1) as f64);
+        let dt = (spans[0].domain[1] - spans[0].domain[0]) / (spans[0].steps.max(1) as f64);
         let p1 = eval_curve_fast(curve, t0 + dt);
         out.strokes.push(StrokeSegment {
             p0: p1.map(|v| v as f32),
             width_px: w_px,
             p1: p_start.map(|v| v as f32),
             object_row,
-            color_rgba: packed,
+            color_rgba,
             head_kind: STROKE_ARROWHEAD,
             sub_id: 0,
             facing_oct: NO_FACING,

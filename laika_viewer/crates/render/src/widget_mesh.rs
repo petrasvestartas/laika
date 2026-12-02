@@ -221,7 +221,7 @@ pub(crate) fn compute_gizmo_placement(
         wi.div_ceil(64).clamp(1, 16) * 64,
         hi.div_ceil(64).clamp(1, 16) * 64,
     ];
-    let vp = tile;
+    let vp = [wi.min(1024), hi.min(1024)];
     let active = gs.active_handle.map_or(-1.0_f32, |h| h.shader_id() as f32);
     let ax = gs.gizmo.axes;
     let ubo = GizmoUniform {

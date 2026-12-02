@@ -1,7 +1,7 @@
 //! Batched `egui::Mesh` glyph, Euclidean halo, rectangle, picture, and path emitter.
 
 use crate::draw::rounded;
-use crate::paint_atlas::Atlas;
+use crate::paint_atlas::{Atlas, Slot};
 use crate::paint_frame::{Frame, c32};
 use crate::run_types::{DPrim, Draw};
 use crate::tex::{Rgba, Shape};
@@ -29,6 +29,45 @@ impl Out<'_> {
     }
 }
 
+fn quantize_glyph_px(exact: f32) -> f32 {
+    if exact < 24.0 {
+        exact.round()
+    } else if exact < 64.0 {
+        (exact / 2.0).round() * 2.0
+    } else {
+        (exact / 4.0).round() * 4.0
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_atlas_quad(
+    out: &mut Out,
+    atlas: &Atlas,
+    f: &Frame,
+    p: &DPrim,
+    slot: Slot,
+    scale: f32,
+    tint: Rgba,
+    snap: bool,
+) {
+    let (mut x, mut y) = ((f.ox + p.x * f.k) * f.ppp, (f.oy + p.y * f.k) * f.ppp);
+    if snap && (scale - 1.0).abs() < 0.02 {
+        x = x.round();
+        y = y.round();
+    }
+    let rect = Rect::from_min_size(
+        Pos2::new(
+            (x + slot.left as f32 * scale) / f.ppp,
+            (y - slot.top as f32 * scale) / f.ppp,
+        ),
+        egui::vec2(slot.w as f32 * scale / f.ppp, slot.h as f32 * scale / f.ppp),
+    );
+    let tex = atlas.tex.as_ref().map(|t| t.id()).unwrap_or_default();
+    out.mesh
+        .get_or_insert_with(|| egui::Mesh::with_texture(tex))
+        .add_rect_with_uv(rect, slot.uv, c32(tint));
+}
+
 pub(crate) fn prim(out: &mut Out, atlas: &mut Atlas, f: &Frame, p: &DPrim, snap: bool) {
     if p.color[3] <= 0.002 {
         return;
@@ -39,33 +78,10 @@ pub(crate) fn prim(out: &mut Out, atlas: &mut Atlas, f: &Frame, p: &DPrim, snap:
             if exact < 1.0 {
                 return;
             }
-            let q = if exact < 24.0 {
-                exact.round()
-            } else if exact < 64.0 {
-                (exact / 2.0).round() * 2.0
-            } else {
-                (exact / 4.0).round() * 4.0
-            };
-            let Some(slot) = atlas.slot(out.painter.ctx(), font, gid, q as u16) else {
-                return;
-            };
-            let s = exact / q;
-            let (mut x, mut y) = ((f.ox + p.x * f.k) * f.ppp, (f.oy + p.y * f.k) * f.ppp);
-            if snap && (s - 1.0).abs() < 0.02 {
-                x = x.round();
-                y = y.round();
+            let q = quantize_glyph_px(exact);
+            if let Some(slot) = atlas.slot(out.painter.ctx(), font, gid, q as u16) {
+                emit_atlas_quad(out, atlas, f, p, slot, exact / q, p.color, snap);
             }
-            let rect = Rect::from_min_size(
-                Pos2::new(
-                    (x + slot.left as f32 * s) / f.ppp,
-                    (y - slot.top as f32 * s) / f.ppp,
-                ),
-                egui::vec2(slot.w as f32 * s / f.ppp, slot.h as f32 * s / f.ppp),
-            );
-            let tex = atlas.tex.as_ref().map(|t| t.id()).unwrap_or_default();
-            out.mesh
-                .get_or_insert_with(|| egui::Mesh::with_texture(tex))
-                .add_rect_with_uv(rect, slot.uv, c32(p.color));
         }
         Shape::Rect {
             w,
@@ -135,35 +151,12 @@ pub(crate) fn halo_prim(
             if exact < 1.0 {
                 return;
             }
-            let q = if exact < 24.0 {
-                exact.round()
-            } else if exact < 64.0 {
-                (exact / 2.0).round() * 2.0
-            } else {
-                (exact / 4.0).round() * 4.0
-            };
+            let q = quantize_glyph_px(exact);
             let r_bmp = (LABEL_HALO * q / size.max(1.0)).clamp(1.5, 16.0);
             let r_half = (r_bmp * 2.0).round().clamp(3.0, 32.0) as u8;
-            let Some(slot) = atlas.halo_slot(out.painter.ctx(), font, gid, q as u16, r_half) else {
-                return;
-            };
-            let s = exact / q;
-            let (mut x, mut y) = ((f.ox + p.x * f.k) * f.ppp, (f.oy + p.y * f.k) * f.ppp);
-            if snap && (s - 1.0).abs() < 0.02 {
-                x = x.round();
-                y = y.round();
+            if let Some(slot) = atlas.halo_slot(out.painter.ctx(), font, gid, q as u16, r_half) {
+                emit_atlas_quad(out, atlas, f, p, slot, exact / q, halo, snap);
             }
-            let rect = Rect::from_min_size(
-                Pos2::new(
-                    (x + slot.left as f32 * s) / f.ppp,
-                    (y - slot.top as f32 * s) / f.ppp,
-                ),
-                egui::vec2(slot.w as f32 * s / f.ppp, slot.h as f32 * s / f.ppp),
-            );
-            let tex = atlas.tex.as_ref().map(|t| t.id()).unwrap_or_default();
-            out.mesh
-                .get_or_insert_with(|| egui::Mesh::with_texture(tex))
-                .add_rect_with_uv(rect, slot.uv, c32(halo));
         }
         Shape::Rect { w, h, radius, .. } => {
             let pad = LABEL_HALO * f.k;

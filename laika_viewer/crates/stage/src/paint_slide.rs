@@ -1,6 +1,7 @@
 //! Full-slide painter: 2D paper column, subtle divider, 3D open-circle nodes & elongated
 //! arrowheads + haloed TeX labels clipped to the 3D side, headers, `say` prose, and progress bar.
 
+use crate::layout::{TypesetMode, typeset_cached};
 use crate::paint_atlas::Atlas;
 use crate::paint_frame::{Frame, c32};
 use crate::paint_logos::{logos, paint_spatial_markers};
@@ -13,8 +14,13 @@ use egui::{Pos2, Rect, Shape as EShape, Stroke};
 const SAY: f32 = 40.0;
 const TEXT: f32 = 23.0;
 
-fn text(
-    stage: &mut Stage,
+fn emit_chrome(
+    stage: &Stage,
+    cache: &mut std::collections::HashMap<
+        (TypesetMode, u32),
+        std::collections::HashMap<String, std::rc::Rc<crate::tex::Expr>>,
+    >,
+    errors: &mut Vec<String>,
     out: &mut Out,
     atlas: &mut Atlas,
     f: &Frame,
@@ -24,7 +30,20 @@ fn text(
     if src.is_empty() || color[3] <= 0.0 {
         return;
     }
-    let e = stage.chrome(src, bold, width / size);
+    let mode = if bold {
+        TypesetMode::BoldProse
+    } else {
+        TypesetMode::Prose
+    };
+    let e = typeset_cached(
+        &stage.fonts,
+        &stage.palette,
+        cache,
+        errors,
+        src,
+        mode,
+        width / size,
+    );
     for p in &e.prims {
         let c = p
             .color
@@ -50,7 +69,7 @@ pub fn paint(
     paint_with_options(stage, atlas, painter, whole, screen, false);
 }
 
-/// Paint the Stage slide, optionally rendering crisp open-circle 3D nodes and elongated arrowheads.
+/// Evaluate `Stage::frame` and paint the complete Stage slide.
 pub fn paint_with_options(
     stage: &mut Stage,
     atlas: &mut Atlas,
@@ -59,13 +78,34 @@ pub fn paint_with_options(
     screen: Rect,
     with_3d_markers: bool,
 ) {
+    let draws = stage.frame(stage.now);
+    paint_draws(
+        stage,
+        atlas,
+        painter,
+        whole,
+        screen,
+        with_3d_markers,
+        &draws,
+    );
+}
+
+/// Paint a precomputed `draws` slice onto `painter` (`0` duplicate `Stage::frame` calls).
+pub fn paint_draws(
+    stage: &mut Stage,
+    atlas: &mut Atlas,
+    painter: &egui::Painter,
+    whole: &Frame,
+    screen: Rect,
+    with_3d_markers: bool,
+    draws: &[Draw],
+) {
     let bg = stage.palette("bg");
     let (scene_side, f) = (&whole.side(0.0), &whole.side(W));
     let ground = whole.rect_2d(screen, stage.split);
     painter.add(EShape::rect_filled(ground, 0.0, c32(bg)));
 
     let snap = !stage.animating();
-    let draws = stage.frame(stage.now);
     let mut out = Out {
         painter,
         mesh: None,
@@ -121,22 +161,25 @@ pub fn paint_with_options(
     }
 
     let (ink, accent, now) = (stage.palette("ink"), stage.palette("accent"), stage.now);
-    let ch_title = stage
-        .chapters
-        .get(stage.chapter)
-        .map_or("", |c| c.title.as_str());
+    let mut cache = std::mem::take(&mut stage.cache);
+    let mut errors = std::mem::take(&mut stage.errors);
     let head = if !stage.title.0.is_empty() {
-        stage.title.0.clone()
+        stage.title.0.as_str()
     } else {
-        ch_title.to_owned()
+        stage
+            .chapters
+            .get(stage.chapter)
+            .map_or("", |c| c.title.as_str())
     };
-    text(
+    emit_chrome(
         stage,
+        &mut cache,
+        &mut errors,
         &mut out,
         atlas,
         scene_side,
         (
-            &head,
+            head,
             true,
             [40.0, SAY],
             TEXT,
@@ -148,16 +191,17 @@ pub fn paint_with_options(
     let (x0, pw) = (stage.split * W + 33.6, W - 56.0 - (stage.split * W + 33.6));
     let fs = (((now - stage.say.2) / 650.0).clamp(0.0, 1.0)) as f32;
     let in_a = smooth(f64::from((fs - 0.4) / 0.6)) as f32;
-    let (say, old_say) = (stage.say.0.clone(), stage.say.1.clone());
     if fs < 1.0 {
         let out_a = 1.0 - smooth(f64::from(fs / 0.4)) as f32;
-        text(
+        emit_chrome(
             stage,
+            &mut cache,
+            &mut errors,
             &mut out,
             atlas,
             f,
             (
-                &old_say,
+                &stage.say.1,
                 false,
                 [x0, SAY],
                 TEXT,
@@ -167,13 +211,15 @@ pub fn paint_with_options(
         );
     }
     let rise = (1.0 - in_a) * 6.0;
-    text(
+    emit_chrome(
         stage,
+        &mut cache,
+        &mut errors,
         &mut out,
         atlas,
         f,
         (
-            &say,
+            &stage.say.0,
             false,
             [x0, SAY + rise],
             TEXT,
@@ -198,9 +244,8 @@ pub fn paint_with_options(
         c32(accent),
     ));
     logos(&mut out, atlas, f, ink);
-    if !stage.errors.is_empty() {
-        let msg = stage
-            .errors
+    if !errors.is_empty() {
+        let msg = errors
             .iter()
             .rev()
             .take(3)
@@ -208,8 +253,10 @@ pub fn paint_with_options(
             .collect::<Vec<_>>()
             .join(" · ")
             .replace('$', "");
-        text(
+        emit_chrome(
             stage,
+            &mut cache,
+            &mut errors,
             &mut out,
             atlas,
             scene_side,
@@ -223,5 +270,7 @@ pub fn paint_with_options(
             ),
         );
     }
+    stage.cache = cache;
+    stage.errors = errors;
     out.flush();
 }

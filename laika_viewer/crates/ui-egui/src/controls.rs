@@ -170,41 +170,6 @@ pub fn apply_selection_set(
     sel.selected.len()
 }
 
-pub(crate) fn alloc_targets(
-    dev: &wgpu::Device,
-    w: u32,
-    h: u32,
-) -> (
-    wgpu::Texture,
-    wgpu::TextureView,
-    wgpu::Texture,
-    wgpu::TextureView,
-) {
-    let size = wgpu::Extent3d {
-        width: w,
-        height: h,
-        depth_or_array_layers: 1,
-    };
-    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-    let mk = |lbl, format| {
-        dev.create_texture(&wgpu::TextureDescriptor {
-            label: Some(lbl),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        })
-    };
-    let color = mk("viewport-rgba8", wgpu::TextureFormat::Rgba8Unorm);
-    let cv = color.create_view(&Default::default());
-    let depth = mk("viewport-depth32f", wgpu::TextureFormat::Depth32Float);
-    let dv = depth.create_view(&Default::default());
-    (color, cv, depth, dv)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

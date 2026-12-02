@@ -1,9 +1,7 @@
 //! CPU-to-GPU scene batch (`ScenePacket`), per-row primitive spans (`RowSpan`),
-//! single-pass `ambient_and_footprint`, and paged GPU buffer upload (`UploadedGeometry`).
+//! single-pass `ambient_and_footprint`, and `GizmoDrawState`.
 
 pub(crate) use crate::gizmo_gpu::GizmoOverlayGpu;
-use crate::nurbs_pass::upload_vbo_chunks;
-use crate::pipelines::upload_or_dummy;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
 use laika_viewer_mesh::{
     FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, NurbsGpuTable,
@@ -176,48 +174,6 @@ impl ScenePacket {
             0.5 * (x1 - x0).hypot(y1 - y0) + 6.5 * r_gnd_mm.max(0.0),
         ]
     }
-
-    pub(crate) fn upload_buffers(&self, device: &wgpu::Device) -> UploadedGeometry {
-        let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        let (vbo, ibo) = (wgpu::BufferUsages::VERTEX, wgpu::BufferUsages::INDEX);
-        let (instance_buf, instance_cap) = if self.instances.is_empty() {
-            (
-                upload_or_dummy(
-                    device,
-                    "instances-ssbo",
-                    &[InstanceRow::default()],
-                    ssbo,
-                    112,
-                ),
-                1,
-            )
-        } else {
-            (
-                upload_or_dummy(device, "instances-ssbo", &self.instances, ssbo, 112),
-                self.instances.len(),
-            )
-        };
-        let total_idx = self.indices.len() as u32;
-        let opaque_idx = if self.has_translucent || self.opaque_index_count > 0 {
-            self.opaque_index_count.min(total_idx)
-        } else {
-            total_idx
-        };
-        UploadedGeometry {
-            instance_buf,
-            vertex_buf: upload_or_dummy(device, "mesh-vbo", &self.vertices, vbo, 24),
-            index_buf: upload_or_dummy(device, "mesh-ibo", &self.indices, ibo, 16),
-            stroke_chunks: upload_vbo_chunks(device, "stroke-vbo", &self.strokes, 48),
-            marker_chunks: upload_vbo_chunks(device, "marker-vbo", &self.markers, 32),
-            instance_cap,
-            counts: [
-                total_idx,
-                opaque_idx,
-                self.strokes.len() as u32,
-                self.markers.len() as u32,
-            ],
-        }
-    }
 }
 
 /// Optional 3D Gumball overlay state for the current frame.
@@ -225,14 +181,4 @@ impl ScenePacket {
 pub struct GizmoDrawState {
     pub gizmo: Gizmo,
     pub active_handle: Option<GizmoHandle>,
-}
-
-pub(crate) struct UploadedGeometry {
-    pub instance_buf: wgpu::Buffer,
-    pub vertex_buf: wgpu::Buffer,
-    pub index_buf: wgpu::Buffer,
-    pub stroke_chunks: Vec<(wgpu::Buffer, u32)>,
-    pub marker_chunks: Vec<(wgpu::Buffer, u32)>,
-    pub instance_cap: usize,
-    pub counts: [u32; 4],
 }

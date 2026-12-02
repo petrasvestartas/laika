@@ -1,33 +1,6 @@
-struct FrameUniform {
-    view_proj: mat4x4<f32>,
-    eye_rel: vec4<f32>,
-    light_dir: vec4<f32>,
-    viewport_px: vec4<f32>,
-    section_plane: vec4<f32>,
-    cplane_origin: vec4<f32>,
-    cplane_x: vec4<f32>,
-    cplane_y: vec4<f32>,
-    clip_planes: array<vec4<f32>, 6>,
-    view_flags: vec4<f32>,
-    clip_opts: vec4<f32>,
-};
+// GPU ID picking (`Rg32Uint`) for meshes, strokes, and point markers, composed after `common.wgsl`.
 
-struct InstanceRow {
-    model: mat4x4<f32>,
-    tint_rgba: vec4<f32>,
-    flags: u32,
-    entity_slot: u32,
-    line_width_px: f32,
-    point_size_px: f32,
-    reserved: vec4<f32>,
-};
-
-@group(0) @binding(0) var<uniform> frame: FrameUniform;
-@group(0) @binding(1) var<storage, read> instances: array<InstanceRow>;
-@group(0) @binding(2) var<storage, read> translations: array<vec4<f32>>;
 @group(1) @binding(0) var<uniform> pick_crop: vec4<f32>;
-
-const CLIP_SLACK: f32 = 7.62939453125e-6;
 
 struct MeshPickIn {
     @builtin(vertex_index) vert_id: u32,
@@ -66,24 +39,13 @@ fn crop_clip(c: vec4<f32>) -> vec4<f32> {
 }
 
 fn is_clipped(flags: u32, w: vec3<f32>) -> bool {
-    if ((flags & 32u) != 0u) {
-        return false;
-    }
-    let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
-    for (var i = 0u; i < clip_cnt; i++) {
-        let pl = frame.clip_planes[i];
-        let slack = CLIP_SLACK * (abs(w.x) + abs(w.y) + abs(w.z) + abs(pl.w));
-        if (dot(pl.xyz, w) + pl.w - slack < 0.0) {
-            return true;
-        }
-    }
-    return false;
+    return (flags & FLAG_CLIPPING_PLANE) == 0u && !clip_planes_ok(w);
 }
 
 @vertex
 fn vs_mesh(v: MeshPickIn) -> PickOut {
     let inst = instances[v.object_row];
-    if ((inst.flags & 44u) != 0u) {
+    if ((inst.flags & FLAG_CULLED_SOLID) != 0u) {
         return culled_pick(inst.flags);
     }
     var out: PickOut;
@@ -114,7 +76,7 @@ struct SegPickIn {
 @vertex
 fn vs_stroke(s: SegPickIn) -> PickOut {
     let inst = instances[s.object_row];
-    if ((inst.flags & 4u) != 0u || s.corner >= 6u) {
+    if ((inst.flags & FLAG_HIDDEN) != 0u || s.corner >= 6u) {
         return culled_pick(inst.flags);
     }
     var out: PickOut;
@@ -160,7 +122,7 @@ struct DotPickIn {
 @vertex
 fn vs_point(d: DotPickIn) -> PickOut {
     let inst = instances[d.object_row];
-    if ((inst.flags & 4u) != 0u || d.corner >= 4u) {
+    if ((inst.flags & FLAG_HIDDEN) != 0u || d.corner >= 4u) {
         return culled_pick(inst.flags);
     }
     let world_rel = (inst.model * vec4<f32>(d.pos, 1.0)).xyz + translations[d.object_row].xyz;

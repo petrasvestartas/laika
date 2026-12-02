@@ -1,6 +1,6 @@
 ---
 name: laika_viewer_math
-description: Make or change a mathematical presentation (stage deck) for the laika viewer - a 3D picture on the left, equations and matrices on the right, written only in YAML. Use for "/laika_viewer_math <request>", "add a slide", "make a presentation about ...", "explain this derivation in the viewer".
+description: Make or change a mathematical presentation (Stage deck) for Laika Viewer - a 3D picture on the left, equations and matrices on the right, written only in YAML. Use for "/laika_viewer_math <request>", "add a slide", "make a presentation about ...", "explain this derivation in the viewer".
 argument-hint: <what to present or change>
 ---
 
@@ -25,8 +25,7 @@ title) and one progress bar along the bottom. Nothing else: no slide counter, no
    `/laika_viewer_math_steps`.
 4. **Check every movement** against `/laika_viewer_math_motion`: a thing moves only when the
    movement is the idea.
-5. **Check and look.** Run the test, open the chapter, step through it. See
-   `/laika_viewer_math_publish`. A chapter is not done until you have looked at it.
+5. **Check and look.** Run the test (`stage_verify_decks` or `cargo test -p laika-viewer-stage --target x86_64-unknown-linux-gnu --lib`), open the chapter, step through it. See `/laika_viewer_math_publish`. A chapter is not done until you have looked at it.
 6. **Publish** only when asked: upload the YAML (and pictures) to R2. The viewer itself needs a
    push only when Rust changed.
 
@@ -59,14 +58,14 @@ title) and one progress bar along the bottom. Nothing else: no slide counter, no
 
 ## Adding to the engine
 
-Only when a pattern repeats in three places and no key or block covers it. A block is a function
-in `laika_viewer/src/app/stage/deck.rs` that expands to existing actions, plus one test in
-`tests.rs` and one row in the README. Drawing stays in the viewer's own wgpu pipelines (points,
-lines and arrows go into the scene through `spatial.rs`; arrowheads are `arrow.wgsl`): never
-paint 3D geometry over the scene.
+Only when a pattern repeats in three places and no key or block covers it. A built-in block is a
+function in `laika_viewer/crates/stage/src/deck_macros.rs` (dispatched from `deck_step.rs`) that
+expands to existing actions, plus one test in `crates/stage/src/tests.rs` (keeping every file
+`<= 280` lines) and one row in `laika_viewer/examples/stage/README.md`. Drawing stays in the
+viewer's own `wgpu` pipelines (points, lines and arrows go into the scene through
+`crates/stage/src/spatial.rs` and `crates/render/src/shaders/ribbon.wgsl`): never paint 3D
+geometry over the scene in 2D.
 
 A shader that draws on the desktop but not on a phone is a driver fault, not a logic fault: do
-not guess. Add a temporary `?name=` switch that draws plain squares coloured by the shader's own
-intermediate values, get one screenshot from the phone, fix, then remove the switch. Known fault
-(2026-11-11): an Android driver corrupts a WGSL struct with a scalar packed behind a `vec3` when
-it is passed to a function, so shader functions take such rows field by field.
+not guess. Pass row vectors field-by-field in WGSL functions rather than passing a struct with a
+scalar packed behind a `vec3`, which some mobile GPU drivers corrupt.

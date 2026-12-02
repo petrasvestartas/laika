@@ -237,14 +237,18 @@ pub fn build_default_lod(cloud: &mut PointCloud) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn load_potree_named(p: &std::path::Path) -> Result<(PointCloud, String)> {
-    let c = crate::potree::load_potree_path(p, PotreeOptions::default())?;
-    let d = if p.is_dir() { Some(p) } else { p.parent() };
-    let dn = d.and_then(|x| x.file_name()).and_then(|s| s.to_str());
-    let nm = Some(c.name.as_str())
+pub(crate) fn load_potree_named(path: &std::path::Path) -> Result<(PointCloud, String)> {
+    let cloud = crate::potree::load_potree_path(path, PotreeOptions::default())?;
+    let dir = if path.is_dir() {
+        Some(path)
+    } else {
+        path.parent()
+    };
+    let dir_name = dir.and_then(|d| d.file_name()).and_then(|s| s.to_str());
+    let label = Some(cloud.name.as_str())
         .filter(|s| !s.is_empty() && *s != "potree")
-        .or(dn)
+        .or(dir_name)
         .unwrap_or("potree")
         .to_owned();
-    Ok((c, nm))
+    Ok((cloud, label))
 }

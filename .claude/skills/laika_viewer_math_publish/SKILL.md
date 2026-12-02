@@ -1,27 +1,27 @@
 ---
 name: laika_viewer_math_publish
-description: Check, preview and publish a laika viewer stage deck - the test that plays every step, local preview, uploading YAML and pictures to R2, and the live links. Use before saying a presentation is done, and when asked to publish it.
+description: Check, preview and publish a Laika Viewer Stage deck - the test that plays every step, local preview, uploading YAML and pictures to R2, and the live links. Use before saying a presentation is done, and when asked to publish it.
 argument-hint: [presentation name]
 ---
 
-Work from `laika/laika_viewer`. Heavy commands go through the build slot (superproject
-`CLAUDE.md`).
+Work from `laika/laika_viewer` (when running inside a shared workspace, wrap heavy Cargo/Trunk jobs with `python -B ../../bash/workspace_storage.py run -- ...`).
 
 ## 1. Test: every step of every deck
 
 ```bash
-bash ../../wood/tools/buildslot.sh --run stage env CARGO_BUILD_JOBS=8 timeout 590 \
-  cargo test --target x86_64-pc-windows-msvc --lib stage::
+cargo test -p laika-viewer-stage --target x86_64-unknown-linux-gnu --lib
 ```
 
-It fails with the chapter and step on an unknown name, an unknown TeX command, or overlapping
-blocks. A new presentation folder must be added to `DECKS` in `src/app/stage/tests.rs`.
+Or call `stage_verify_decks` / `stage_inspect_deck` through `laika_mcp` (`FastMCP`).
+`decks_rest_cleanly_at_every_step` fails with the exact chapter and step on an unknown name, an
+unknown TeX command, an item leaving the slide, or overlapping blocks. Add any new presentation
+folder to `DECKS` in `crates/stage/src/deck_tests.rs`.
 
 ## 2. Look at it
 
 ```bash
-bash ../../wood/tools/buildslot.sh stage env CARGO_BUILD_JOBS=8 trunk serve
-# http://127.0.0.1:8080/?stage=decks/<name>/index.yaml&data=off     add &chapter=3&step=2 to jump
+trunk serve
+# http://127.0.0.1:8770/?stage=decks/<name>/index.yaml&data=off     add &chapter=3&step=2 to jump
 ```
 
 Trunk copies `examples/stage` into the site as `decks/` and reloads on save. Step through every
@@ -45,13 +45,13 @@ Link: `https://petrasvestartas.github.io/laika/?stage=<name>`.
 
 ## 4. When Rust changed
 
-A new key or block works on the live site only after the viewer is pushed and the `viewer-pages`
-workflow has deployed (about 20 minutes). Upload slides that use it **after** that deploy, or the
-live deck shows an error. Push once and wait: each push cancels the deploy before it.
+A new key or block works on the live site only after `laika` is pushed and the `viewer-pages`
+workflow has deployed. Upload slides that use it **after** that deploy, or the live deck shows an
+error. Push once and wait (`gh run watch`): each push cancels the deploy before it.
 
 ## Done means
 
-- the test passes;
+- `cargo test -p laika-viewer-stage --target x86_64-unknown-linux-gnu --lib` passes;
 - you looked at the changed slides at desktop and phone size;
 - the "next" pointers of neighbouring presentations and the list in
   `examples/stage/README.md` still name the right presentations;

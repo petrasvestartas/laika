@@ -5,7 +5,7 @@ use crate::geometry::SpatialKind;
 use crate::paint_atlas::Atlas;
 use crate::paint_frame::{Frame, c32};
 use crate::paint_prims::{Out, draw, halo_prim, prim};
-use crate::run_types::{DPrim, Draw, H, Stage, W};
+use crate::run_types::{Draw, H, Stage, W};
 use crate::tex::{Expr, Rgba};
 use crate::tween::with_alpha;
 use egui::{Pos2, Rect, Stroke, TextureOptions};
@@ -77,22 +77,19 @@ pub fn paint_expr_at(
     let (w, h) = (expr.w * size, (expr.h + expr.d) * size);
     let ox = center_pt.x - w * 0.5;
     let oy = center_pt.y - h * 0.5 + expr.h * size;
-    let dprims: Vec<DPrim> = expr
-        .prims
-        .iter()
-        .map(|p| crate::morph::scaled(p, size, ox, oy, p.color.unwrap_or(color)))
-        .collect();
     let mut out = Out {
         painter,
         mesh: None,
     };
     if let Some(bg) = halo_bg {
-        for dp in &dprims {
-            halo_prim(&mut out, atlas, &f, dp, bg, true);
+        for p in &expr.prims {
+            let dp = crate::morph::scaled(p, size, ox, oy, p.color.unwrap_or(color));
+            halo_prim(&mut out, atlas, &f, &dp, bg, true);
         }
     }
-    for dp in &dprims {
-        prim(&mut out, atlas, &f, dp, true);
+    for p in &expr.prims {
+        let dp = crate::morph::scaled(p, size, ox, oy, p.color.unwrap_or(color));
+        prim(&mut out, atlas, &f, &dp, true);
     }
     out.flush();
 }

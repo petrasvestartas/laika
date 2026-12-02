@@ -7,6 +7,9 @@
 /// Sentinel value indicating an unlit point marker (no surface normal).
 pub const NO_NORMAL: u32 = 0x8000_8000;
 
+/// Sentinel value indicating an unlit point-cloud splat (renders via EDL / flat colour).
+pub const OCT_NORMAL_UNLIT: u32 = 0x8000_8001;
+
 /// Pack a 3D normal into 32-bit octahedral `Snorm16x2` (`lo16 = x`, `hi16 = y`).
 pub fn oct32_encode(n: [f32; 3]) -> u32 {
     let l1 = n[0].abs() + n[1].abs() + n[2].abs();

@@ -3,7 +3,8 @@
 
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
-use laika_rs::{AABB, Geometry, Point, Xform};
+use crate::ext::xform_pt;
+use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
     ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
@@ -184,11 +185,10 @@ impl Document {
                         kind: SnapKind::Center,
                         point_mm: [c[0], c[1], c[2]],
                     });
-                    for p in &batch.snap_endpoints {
-                        let wp = Point::new(p[0], p[1], p[2]).transformed(&xform);
+                    for &p in &batch.snap_endpoints {
                         snaps.push(SnapCandidate {
                             kind: SnapKind::Endpoint,
-                            point_mm: [wp[0], wp[1], wp[2]],
+                            point_mm: xform_pt(&xform, p),
                         });
                     }
                 }

@@ -1,14 +1,16 @@
 //! YAML / JSON scene manifest loader (`view_floor.yaml`, `view_live.yaml`) and multi-format
-//! `Document` open & active-layer import helpers (`.pb`, `.json`, Potree 2.0, `.ply`, `.xyz`).
+//! `Document` open & active-layer import helpers (`.laika`/`.session`, `.pb`, `.json`, Potree 2.0, `.ply`, `.xyz`).
 
 use crate::archive::load_laika_archive;
+use crate::driver::is_archive_name;
 use crate::laika_pb::{decode_session_json, decode_session_pb};
 use crate::limits::validate_bytes_len;
 use crate::mesh_cloud::{apply_point_size, cloud_into_session, import_obj_str, import_xyz_str};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::ply::load_potree_named;
 use crate::ply::{file_stem_label, import_ply_bytes};
 use crate::potree::{PotreeOptions, is_potree2_metadata_path, load_potree2_with};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::potree_meta::load_potree_named;
+use crate::{finish_open_session, fit_if_non_empty, reset_root_layer};
 use laika_rs::{Session, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
@@ -75,13 +77,19 @@ where
     }
     let wire: ManifestWire = serde_yaml_ng::from_str(yaml_text)
         .map_err(|e| Error::io(format!("{label}: invalid scene manifest: {e}")))?;
-    let has = !wire.items.is_empty();
-    let entries = if has { wire.items } else { wire.files };
+    let entries = if !wire.items.is_empty() {
+        wire.items
+    } else {
+        wire.files
+    };
     if entries.len() > MAX_MANIFEST_ITEMS {
         return Err(Error::out_of_bounds("manifest exceeds 100,000 items"));
     }
-    let name = wire.name.or(wire.title).filter(|s| !s.is_empty());
-    let name = name.unwrap_or_else(|| "scene".into());
+    let name = wire
+        .name
+        .or(wire.title)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "scene".into());
     let (mut session, mut count) = (None::<Session>, 0_usize);
     for item in &entries {
         let file = item.file.trim();
@@ -98,17 +106,14 @@ where
         } else if lower.ends_with(".ply") {
             cloud_into_session(import_ply_bytes(&bytes)?, custom, &stem, ps)?
         } else if lower.ends_with(".xyz") {
-            let c = import_xyz_str(utf8_str(&bytes)?)?;
-            cloud_into_session(c, custom, &stem, ps)?
+            cloud_into_session(import_xyz_str(utf8_str(&bytes)?)?, custom, &stem, ps)?
         } else if lower.ends_with(".json") {
             decode_session_json(utf8_str(&bytes)?)?
         } else {
             decode_session_pb(&bytes)?
         };
         apply_point_size(&mut part, ps);
-        if let Some(xf) = xform
-            && let Some(root) = part.tree.root()
-        {
+        if let (Some(xf), Some(root)) = (xform, part.tree.root()) {
             for child in root.borrow().children() {
                 let top = child.borrow().name.clone();
                 part.set_xform(&top, xf.clone() * part.xform(&top));
@@ -133,15 +138,23 @@ where
 
 pub fn open_document_bytes(doc: &mut Document, name: &str, bytes: &[u8]) -> Result<String> {
     validate_bytes_len(bytes.len(), name)?;
-    if name.to_ascii_lowercase().ends_with(".laika") {
+    let lower = name.to_ascii_lowercase();
+    if is_archive_name(&lower) {
         doc.adopt_loaded(load_laika_archive(bytes)?);
         return Ok(format!("Opened `{name}` ({} objects)", doc.records.len()));
     }
-    let prev_layer = doc.active_layer;
+    if lower.ends_with(".pb") || lower.ends_with(".pb.gz") || lower.ends_with(".gz") {
+        return Ok(finish_open_session(doc, name, decode_session_pb(bytes)?));
+    }
+    if !is_potree2_metadata_path(name) && lower.ends_with(".json") {
+        let decoded = decode_session_json(utf8_str(bytes)?)?;
+        return Ok(finish_open_session(doc, name, decoded));
+    }
+    let (prev_layers, prev_layer) = (doc.layers.clone(), doc.active_layer);
+    reset_root_layer(doc);
     doc.load_session(Document::new().session, LayerId::DEFAULT);
-    doc.active_layer = LayerId::DEFAULT;
     if let Err(err) = import_into_document_bytes(doc, name, bytes) {
-        doc.active_layer = prev_layer;
+        (doc.layers, doc.active_layer) = (prev_layers, prev_layer);
         return Err(err);
     }
     fit_if_non_empty(doc);
@@ -161,7 +174,7 @@ pub fn import_into_document_bytes(
         return Err(Error::invalid("Potree metadata.json needs hierarchy.bin"));
     } else if lower.ends_with(".json") {
         doc.append_session(decode_session_json(utf8_str(b)?)?, doc.active_layer)?
-    } else if lower.ends_with(".laika") {
+    } else if is_archive_name(&lower) {
         doc.append_session(load_laika_archive(b)?.session, doc.active_layer)?
     } else if lower.ends_with(".obj") {
         vec![doc.add_mesh(import_obj_str(utf8_str(b)?)?, &stem)?]
@@ -203,15 +216,14 @@ pub fn open_document_path(doc: &mut Document, path: &Path) -> Result<String> {
         if let Some(grid) = scene.grid {
             doc.display.show_grid = grid;
         }
-        doc.load_session(scene.session, LayerId::DEFAULT);
-        fit_if_non_empty(doc);
-        let cnt = doc.records.len();
-        return Ok(format!("Opened scene `{}` ({cnt} objects)", scene.name));
+        let _ = finish_open_session(doc, &scene.name, scene.session);
+        let n = doc.records.len();
+        return Ok(format!("Opened scene `{}` ({n} objects)", scene.name));
     }
     if path.is_dir() || is_potree2_metadata_path(&name) {
         let (cloud, label) = load_potree_named(path)?;
+        reset_root_layer(doc);
         doc.load_session(Document::new().session, LayerId::DEFAULT);
-        doc.active_layer = LayerId::DEFAULT;
         doc.add_point_cloud(cloud, &label)?;
         fit_if_non_empty(doc);
         return Ok(format!("Opened `{name}` ({} objects)", doc.records.len()));
@@ -246,12 +258,6 @@ fn read_fs(p: &Path) -> Result<Vec<u8>> {
 }
 fn utf8_str(bytes: &[u8]) -> Result<&str> {
     core::str::from_utf8(bytes).map_err(|e| Error::io(e.to_string()))
-}
-fn fit_if_non_empty(doc: &mut Document) {
-    let b = doc.selection_or_scene_bounds();
-    if b.is_valid() {
-        let _ = doc.camera.fit_bounds(&b, 16.0 / 9.0);
-    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

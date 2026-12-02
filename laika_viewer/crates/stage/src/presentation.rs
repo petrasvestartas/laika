@@ -153,16 +153,30 @@ impl Presentation {
         ppp: f32,
         with_3d_markers: bool,
     ) -> bool {
+        let draws = self.stage.frame(self.stage.now);
+        self.paint_prepared(painter, screen, ppp, with_3d_markers, &draws)
+    }
+
+    /// Paint a precomputed `Stage::frame` draw list so hosts evaluate `frame(now)` once per frame.
+    pub fn paint_prepared(
+        &mut self,
+        painter: &egui::Painter,
+        screen: egui::Rect,
+        ppp: f32,
+        with_3d_markers: bool,
+        draws: &[run::Draw],
+    ) -> bool {
         let frame = paint::Frame::new(screen, ppp).stacked(screen, self.stage.split);
         self.frame = Some(frame);
         self.atlas.overflowed = false;
-        paint::paint_with_options(
+        paint::paint_draws(
             &mut self.stage,
             &mut self.atlas,
             painter,
             &frame,
             screen,
             with_3d_markers,
+            draws,
         );
         let more = self.stage.animating() || self.stage.changed || self.atlas.overflowed;
         self.stage.changed = false;

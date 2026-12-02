@@ -1,11 +1,14 @@
 //! Shared `O(1)` 8-corner screen-AABB projection, `SubTarget::Edge` highlight, `slide_plane`,
-//! and coarse-on-demand GPU NURBS span evaluators for CPU ray/OSnap/Box/Lasso queries.
+//! and coarse-on-demand GPU NURBS span evaluators for CPU Box/Lasso marquee queries.
 
-use crate::picking::{ray_segment_hit, ray_triangle_t, to_world};
+use crate::picking::{ray_hits_aabb, ray_segment_hit, section_ok, to_world};
 use eframe::egui;
 use laika_viewer_doc::Document;
-use laika_viewer_geometry::{CPlane, project_anchored_pixels};
+use laika_viewer_geometry::{CPlane, SnapCandidate, SnapKind, project_anchored_pixels};
+use laika_viewer_mesh::FLAG_HIDDEN;
+use laika_viewer_model::EntityId;
 use laika_viewer_render::{RowSpan, ScenePacket};
+use std::collections::HashSet;
 
 /// Project all 8 corners of `pkt.row_world_bounds(row)` to 2D viewport pixels (`None` if behind near plane).
 pub(crate) fn project_row_screen_aabb(
@@ -47,52 +50,6 @@ fn srf_pt(
     pkt.nurbs
         .eval_surface_span(ss, su.min(ss.steps_u), sv.min(ss.steps_v))
         .0
-}
-
-/// Intersect ray `(origin, dir)` against GPU-subdivided `NurbsCurve` & `NurbsSurface` spans of one row.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn ray_pick_nurbs_row(
-    pkt: &ScenePacket,
-    sp: RowSpan,
-    model: &[f32; 16],
-    wt: [f64; 3],
-    origin: [f64; 3],
-    dir: [f64; 3],
-    tol_mm: f64,
-    mut on_hit: impl FnMut(f64, [f64; 3]),
-) {
-    for cs in &pkt.nurbs.curves[sp.nurbs_curves()] {
-        let n = cs.seg_count.clamp(1, 8);
-        let mut prev = to_world(model, wt, crv_pt(pkt, cs, 0, n));
-        for k in 1..=n {
-            let cur = to_world(model, wt, crv_pt(pkt, cs, k, n));
-            if let Some((t, hit)) = ray_segment_hit(origin, dir, prev, cur, tol_mm) {
-                on_hit(t, hit);
-            }
-            prev = cur;
-        }
-    }
-    for ss in &pkt.nurbs.surfaces[sp.nurbs_surfaces()] {
-        const N: usize = 6;
-        let mut g = [[[0.0_f64; 3]; N + 1]; N + 1];
-        for (iu, row_g) in g.iter_mut().enumerate() {
-            for (iv, dst) in row_g.iter_mut().enumerate() {
-                let lp = srf_pt(pkt, ss, iu as u32, N as u32, iv as u32, N as u32);
-                *dst = to_world(model, wt, lp);
-            }
-        }
-        for iu in 0..N {
-            for iv in 0..N {
-                let (p00, p10, p11, p01) =
-                    (g[iu][iv], g[iu + 1][iv], g[iu + 1][iv + 1], g[iu][iv + 1]);
-                for (a, b, c) in [(p00, p10, p11), (p00, p11, p01)] {
-                    if let Some(t) = ray_triangle_t(origin, dir, a, b, c) {
-                        on_hit(t, [0, 1, 2].map(|k| origin[k] + dir[k] * t));
-                    }
-                }
-            }
-        }
-    }
 }
 
 pub(crate) enum MarqueePrim {
@@ -186,4 +143,69 @@ pub(crate) fn paint_sub_target_edge(
             painter.line_segment([pa, pb], pen);
         }
     }
+}
+
+/// `RowSpan` + AABB-culled dynamic `Near` stroke & NURBS collector used during active drags.
+pub(crate) fn collect_ray_nearest(
+    doc: &Document,
+    pkt: &ScenePacket,
+    (ro, rd): ([f64; 3], [f64; 3]),
+    tol: f64,
+) -> Vec<SnapCandidate> {
+    let sec = doc.display.section_plane;
+    let sel_set: HashSet<EntityId> = doc.selection.selected.iter().copied().collect();
+    let (has_b, has_spans) = (
+        pkt.local_bounds.len() == pkt.instances.len(),
+        pkt.row_spans.len() == pkt.instances.len(),
+    );
+    let mut out = Vec::new();
+    for r in 0..pkt.instances.len() {
+        let inst = &pkt.instances[r];
+        if (inst.flags & FLAG_HIDDEN) != 0
+            || !has_spans
+            || !EntityId::from_pick_slot(inst.entity_slot).is_some_and(|id| !sel_set.contains(&id))
+        {
+            continue;
+        }
+        if has_b
+            && !pkt
+                .row_world_bounds(r)
+                .is_some_and(|(lo, hi)| ray_hits_aabb(ro, rd, lo, hi, tol * 1.5))
+        {
+            continue;
+        }
+        let (wt, sp) = (
+            pkt.world_translations_mm
+                .get(r)
+                .copied()
+                .unwrap_or([0.0; 3]),
+            pkt.row_spans[r],
+        );
+        let mut try_seg = |a: [f64; 3], b: [f64; 3]| {
+            if let Some((_, p)) = ray_segment_hit(ro, rd, a, b, tol)
+                && section_ok(sec, p)
+            {
+                out.push(SnapCandidate {
+                    kind: SnapKind::Nearest,
+                    point_mm: p,
+                });
+            }
+        };
+        for s in &pkt.strokes[sp.strokes()] {
+            try_seg(
+                to_world(&inst.model, wt, s.p0),
+                to_world(&inst.model, wt, s.p1),
+            );
+        }
+        for cs in &pkt.nurbs.curves[sp.nurbs_curves()] {
+            let n = cs.seg_count.clamp(1, 8);
+            let mut prev = to_world(&inst.model, wt, pkt.nurbs.eval_curve_span(cs, 0));
+            for k in 1..=n {
+                let cur = to_world(&inst.model, wt, crv_pt(pkt, cs, k, n));
+                try_seg(prev, cur);
+                prev = cur;
+            }
+        }
+    }
+    out
 }

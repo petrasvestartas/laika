@@ -5,13 +5,16 @@ build-backend = "hatchling.build"
 [project]
 name = "laika-mcp"
 version = "0.1.0"
-description = "FastMCP server and JSONL client for Laika Viewer (backed by laika-viewer-cli)"
+description = "FastMCP and zero-dependency JSON-RPC 2.0 MCP server and client for Laika Viewer"
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = []
 
 [project.optional-dependencies]
+fastmcp = ["fastmcp>=2.0.0"]
 mcp = ["mcp>=1.2.0"]
+yaml = ["PyYAML>=6.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]

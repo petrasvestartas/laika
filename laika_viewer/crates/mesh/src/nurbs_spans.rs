@@ -8,7 +8,12 @@ use crate::octahedral::{NO_FACING, oct32_encode};
 use laika_rs::{NurbsCurve, NurbsSurface};
 use laika_viewer_model::Result;
 
-pub(crate) type SpanStep = (usize, [f64; 2], usize);
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpanInterval {
+    pub knot_span: usize,
+    pub domain: [f64; 2],
+    pub steps: usize,
+}
 
 pub(crate) fn push_norm_knots(out: &mut Vec<f32>, knots: &[f64], d0: f64, d1: f64) -> u32 {
     let base = out.len() as u32;
@@ -21,7 +26,7 @@ pub(crate) fn push_norm_knots(out: &mut Vec<f32>, knots: &[f64], d0: f64, d1: f6
     base
 }
 
-pub(crate) fn curve_span_steps(curve: &NurbsCurve, limits: ExtractLimits) -> Vec<SpanStep> {
+pub(crate) fn curve_span_steps(curve: &NurbsCurve, limits: ExtractLimits) -> Vec<SpanInterval> {
     let (ord, n_cv) = (curve.order(), curve.cv_count());
     let knots = curve.nurbsknot_array();
     if ord < 2 || n_cv < ord || knots.len() < ord + n_cv - 2 {
@@ -51,11 +56,15 @@ pub(crate) fn curve_span_steps(curve: &NurbsCurve, limits: ExtractLimits) -> Vec
     };
     non_zero
         .into_iter()
-        .map(|(sp, dom)| (sp, dom, per_span))
+        .map(|(knot_span, domain)| SpanInterval {
+            knot_span,
+            domain,
+            steps: per_span,
+        })
         .collect()
 }
 
-pub(crate) fn surface_span_steps(srf: &NurbsSurface, dir: usize) -> Vec<SpanStep> {
+pub(crate) fn surface_span_steps(srf: &NurbsSurface, dir: usize) -> Vec<SpanInterval> {
     let (ord, n_cv) = (srf.order(dir), srf.cv_count(dir));
     let knots = &srf.m_nurbsknot[dir];
     if ord < 2 || n_cv < ord || knots.len() < ord + n_cv - 2 {
@@ -94,7 +103,11 @@ pub(crate) fn surface_span_steps(srf: &NurbsSurface, dir: usize) -> Vec<SpanStep
     };
     non_zero
         .into_iter()
-        .map(|(sp, dom)| (sp, dom, per_span))
+        .map(|(knot_span, domain)| SpanInterval {
+            knot_span,
+            domain,
+            steps: per_span,
+        })
         .collect()
 }
 

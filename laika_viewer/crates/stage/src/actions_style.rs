@@ -166,9 +166,10 @@ impl Stage {
             return;
         };
         let symbol = target
-            .strip_prefix("balance{")
-            .and_then(|s| s.strip_suffix('}'))
+            .split_once('{')
+            .and_then(|(_, s)| s.strip_suffix('}'))
             .map(tex::normalize_key);
+        let is_part = symbol.is_some();
         let mut targets = vec![(i, subset)];
         if let Some(symbol) = symbol {
             for (oi, o) in self.objs.iter().enumerate() {
@@ -180,7 +181,7 @@ impl Stage {
                 }
             }
         }
-        let own_key = if target.starts_with("balance{") {
+        let own_key = if is_part {
             None
         } else if let Some((base, _)) = target.split_once('[') {
             Some(format!("{base}/name"))
@@ -193,7 +194,7 @@ impl Stage {
             targets.push((i, Some(group.clone())));
         }
         let reset = color == "reset" || color == "default";
-        let color = if target.starts_with("balance{") && color == "yellow" {
+        let color = if is_part && color == "yellow" {
             "accent"
         } else {
             color
@@ -218,10 +219,10 @@ impl Stage {
             let o = &mut self.objs[i];
             let set: Vec<usize> = subset.unwrap_or_else(|| (0..o.expr.prims.len()).collect());
             if o.geo() || o.drawing() {
-                let cur = o.colors.get(&usize::MAX).map_or(o.color, |t| t.at(now));
+                let cur = o.object_tint.as_ref().map_or(o.color, |t| t.at(now));
                 let mut tw = Tween::fixed(cur);
                 tw.retarget(if reset { o.color } else { c }, now, dur, animate);
-                o.colors.insert(usize::MAX, tw);
+                o.object_tint = Some(tw);
                 continue;
             }
             if o.label() && set.len() == o.expr.prims.len() && !reset {

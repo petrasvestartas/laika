@@ -9,9 +9,9 @@ struct SsaoUniform {
     cam_fwd: vec4<f32>,   // xyz = fwd,   w = z_near_mm           | z_far_mm
     cplane_o: vec4<f32>,  // xy = [ao_width_px, ao_height_px], w = dist_mm | ortho_span_mm
     cplane_n: vec4<f32>,  // xyz = cplane_normal, w = ao_radius_mm
-    params: vec4<f32>,    // [full_width_px, full_height_px, ground_radius_mm, strength]
-    light_dir: vec4<f32>, // xy = footprint_center_rel, z = footprint_reach_mm, w = ground_enabled
-    ambient: vec4<f32>,   // [outline_px, sample_reach_cap_px, ground_height_rel_mm, 0]
+    params: vec4<f32>,        // [full_width_px, full_height_px, ground_radius_mm, strength]
+    ground_bounds: vec4<f32>, // xy = footprint_center_rel, z = footprint_reach_mm, w = ground_enabled
+    ambient: vec4<f32>,       // [outline_px, sample_reach_cap_px, ground_height_rel_mm, 0]
 };
 
 @group(0) @binding(0) var depth_tex: texture_depth_2d;
@@ -107,7 +107,7 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
 
     if (z <= 0.0) {
         let r_gnd = ubo.params.z;
-        if (ubo.light_dir.w < 0.5 || r_gnd <= 0.0) {
+        if (ubo.ground_bounds.w < 0.5 || r_gnd <= 0.0) {
             return 0.0;
         }
         let ndc = vec2<f32>((px.x / ubo.params.x) * 2.0 - 1.0, 1.0 - (px.y / ubo.params.y) * 2.0);
@@ -120,7 +120,7 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) f32 {
             return 0.0;
         }
         let p_flr = r_orig + r_dir * ((ubo.ambient.z - r_orig.z) / r_dir.z);
-        if (ubo.light_dir.z > 0.0 && length(p_flr.xy - ubo.light_dir.xy) > ubo.light_dir.z) {
+        if (ubo.ground_bounds.z > 0.0 && length(p_flr.xy - ubo.ground_bounds.xy) > ubo.ground_bounds.z) {
             return 0.0;
         }
         let along_f = dot(p_flr - ubo.eye_rel.xyz, ubo.cam_fwd.xyz);
@@ -240,8 +240,8 @@ fn fs_composite_y(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let zc = load_z(cf);
     let ink = silhouette(cf, zc);
     let is_solid = zc > 0.0;
-    let ao_enabled = ubo.cplane_n.w > 0.0 || (ubo.light_dir.w >= 0.5 && ubo.params.z > 0.0);
-    let sky_no_ground = !is_solid && (ubo.light_dir.w < 0.5 || ubo.params.z <= 0.0);
+    let ao_enabled = ubo.cplane_n.w > 0.0 || (ubo.ground_bounds.w >= 0.5 && ubo.params.z > 0.0);
+    let sky_no_ground = !is_solid && (ubo.ground_bounds.w < 0.5 || ubo.params.z <= 0.0);
     if (!ao_enabled || sky_no_ground) {
         if (ink <= 0.002) { discard; }
         return vec4<f32>(0.0, 0.0, 0.0, ink);

@@ -1,30 +1,20 @@
 # New Visual Class
 
-Use this for classes WITH visual properties (width, color, xform).
+Use this for displayable geometry classes (`Point`, `Line`, `Plane`, `Polyline`, `NurbsCurve`, `NurbsSurface`, `Mesh`, `BRep`).
 
-Examples: Point, Line, Plane, Polyline, NurbsCurve
-
-## Additional Fields
+## Visual Fields & Transform Contract
 
 | Field | Type | Default |
 |-------|------|---------|
-| width | double | 1.0 |
-| color | Color | Color::red() |
-| xform | Xform | identity |
+| `width` | `double` / `f64` / `float` | `1.0` |
+| `pointcolor` / `linecolor` / `objectcolor` | `Color` | `Color::black()` / `Color::white()` |
+| `is_visible` | `bool` | `true` |
+| `is_locked` | `bool` | `false` |
 
-## Additional Methods
+Note: Local placement `Xform`s live centrally on `Session` (`Session.xforms`), NOT as a field on individual geometry structs. Geometry classes implement:
+- `transform(xform)` — transform coordinates in place by `xform`
+- `transformed(xform)` — return a transformed duplicate with a fresh GUID
 
-| Method | Description |
-|--------|-------------|
-| transform() | Apply xform in-place, reset to identity |
-| transformed() | Return copy with xform applied |
+## Templates
 
-## Files to Create
-
-Same as basic class plus transform methods.
-
-## See Templates
-
-- `cpp.md` - Complete C++ template
-- `py.md` - Complete Python template
-- `rust.md` - Complete Rust template
+- `cpp.md`, `py.md`, `rust.md`

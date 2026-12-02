@@ -24,40 +24,37 @@ pub fn cmd_gumball_align(doc: &mut Document, args: &Value) -> Result<CommandOutp
         other => return Err(Error::invalid(format!("unknown gumball mode `{other}`"))),
     };
     doc.gizmo.align = align;
-    doc.bump_revision();
+    doc.bump_instance_revision();
     let label = format!("{align:?}");
-    Ok(CommandOutput {
-        command_id: "gumball.align".to_owned(),
-        message: format!("Gumball aligned to {label}"),
-        created: Vec::new(),
-        data: json!({ "align": label }),
-    })
+    Ok(CommandOutput::ok(
+        "gumball.align",
+        format!("Gumball aligned to {label}"),
+        json!({ "align": label }),
+    ))
 }
 
 pub fn cmd_gumball_pivot(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let pt = req_vec3(args, "point")?;
     doc.gizmo.custom_pivot_mm = Some(pt);
-    doc.bump_revision();
-    Ok(CommandOutput {
-        command_id: "gumball.pivot".to_owned(),
-        message: format!(
+    doc.bump_instance_revision();
+    Ok(CommandOutput::ok(
+        "gumball.pivot",
+        format!(
             "Gumball pivot set to [{:.1}, {:.1}, {:.1}] mm",
             pt[0], pt[1], pt[2]
         ),
-        created: Vec::new(),
-        data: json!({ "pivot_mm": pt }),
-    })
+        json!({ "pivot_mm": pt }),
+    ))
 }
 
 pub fn cmd_gumball_reset(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
     doc.gizmo = GizmoSettings::default();
-    doc.bump_revision();
-    Ok(CommandOutput {
-        command_id: "gumball.reset".to_owned(),
-        message: "Gumball reset to World centroid".to_owned(),
-        created: Vec::new(),
-        data: json!({ "align": "World", "pivot_mm": Value::Null }),
-    })
+    doc.bump_instance_revision();
+    Ok(CommandOutput::ok(
+        "gumball.reset",
+        "Gumball reset to World centroid",
+        json!({ "align": "World", "pivot_mm": Value::Null }),
+    ))
 }
 
 pub(crate) fn run_gumball_shorthand(doc: &mut Document, raw_tail: &str) -> Result<CommandOutput> {

@@ -138,13 +138,10 @@ fn str_or<'a>(v: &'a Value, key: &str, fallback: &'a str) -> &'a str {
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod wasm {
     use super::*;
-    use laika_viewer_io::{MAX_FILE_BYTES, potree2_sibling_paths};
+    use laika_viewer_io::{MAX_FILE_BYTES, accepted_extensions, companion_urls};
     use std::cell::RefCell;
     use wasm_bindgen::{JsCast, closure::Closure};
     use wasm_bindgen_futures::JsFuture;
-
-    const ACCEPT_OPEN: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply,.bin,.yaml,.yml";
-    const ACCEPT_IMPORT: &str = ".laika,.pb,.gz,.json,.obj,.xyz,.ply,.bin";
 
     enum Pending {
         Batch(Vec<(String, Vec<u8>)>, bool),
@@ -214,7 +211,7 @@ pub(crate) mod wasm {
         };
         inp.set_type("file");
         inp.set_multiple(true);
-        inp.set_accept(if is_open { ACCEPT_OPEN } else { ACCEPT_IMPORT });
+        inp.set_accept(&accepted_extensions(is_open));
         let inp2 = inp.clone();
         let cb = Closure::<dyn FnMut()>::new(move || {
             let Some(fl) = inp2.files() else { return };
@@ -222,7 +219,11 @@ pub(crate) mod wasm {
             for i in 0..fl.length() {
                 if let Some(f) = fl.get(i) {
                     if f.size() > MAX_FILE_BYTES as f64 {
-                        push_q(Pending::Status(format!("`{}` > 128 MiB", f.name())), &ctx2);
+                        let mib = MAX_FILE_BYTES / (1024 * 1024);
+                        push_q(
+                            Pending::Status(format!("`{}` > {mib} MiB", f.name())),
+                            &ctx2,
+                        );
                         return;
                     }
                     list.push(f);
@@ -250,9 +251,8 @@ pub(crate) mod wasm {
         wasm_bindgen_futures::spawn_local(async move {
             if let Some(b) = fetch_one(&u).await {
                 let mut batch = vec![(u.clone(), b)];
-                if let Some((hu, ou)) = potree2_sibling_paths(&u) {
-                    batch.extend(fetch_one(&hu).await.map(|hb| (hu, hb)));
-                    batch.extend(fetch_one(&ou).await.map(|ob| (ou, ob)));
+                for sib in companion_urls(&u) {
+                    batch.extend(fetch_one(&sib).await.map(|sb| (sib, sb)));
                 }
                 push_q(Pending::Batch(batch, true), &ctx);
             }

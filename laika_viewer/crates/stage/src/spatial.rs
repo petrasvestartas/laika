@@ -9,7 +9,7 @@ use crate::spatial_geom::{dist3, lerp3, over, push_dashed_segment, trim_polyline
 use crate::tex::Rgba;
 use crate::view::Lens;
 use egui::Rect;
-use laika_rs::{Color, Line, Point, Polyline, Session};
+use laika_rs::{Color, Line, Point, Polyline};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{MM_PER_METRE, Rgba8};
 
@@ -134,8 +134,7 @@ impl Scene3 {
         self.last_zoom_bucket = zoom_bucket;
         self.last_scale_bits = scale_px.to_bits();
 
-        self.doc.session = Session::new("stage_3d");
-        self.doc.records.clear();
+        self.doc.clear_transient();
         let px_m = 1.0 / zoom_slide;
         let (dash_m, gap_m) = (7.0 * px_m, 5.0 * px_m);
 
@@ -242,17 +241,18 @@ impl Scene3 {
                             );
                         }
                     } else {
-                        let pts: Vec<Point> = trimmed
-                            .iter()
-                            .map(|p| {
-                                Point::new(
-                                    p[0] * MM_PER_METRE,
-                                    p[1] * MM_PER_METRE,
-                                    p[2] * MM_PER_METRE,
-                                )
-                            })
-                            .collect();
-                        let mut poly = Polyline::new(pts);
+                        let mut poly = Polyline::from_coords(
+                            trimmed
+                                .iter()
+                                .flat_map(|p| {
+                                    [
+                                        p[0] * MM_PER_METRE,
+                                        p[1] * MM_PER_METRE,
+                                        p[2] * MM_PER_METRE,
+                                    ]
+                                })
+                                .collect(),
+                        );
                         poly.width = width_px;
                         poly.linecolor = col;
                         let _ = self.doc.add_polyline(poly, &sp.id);

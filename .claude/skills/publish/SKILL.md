@@ -6,12 +6,12 @@ disable-model-invocation: true
 ---
 
 Publish viewer geometry to the Cloudflare R2 bucket `laika-viewer`.
+(For Stage mathematical YAML decks under `laika_viewer/examples/stage/`, use `/laika_viewer_math_publish` instead.)
 
-Usage: /publish <what> — e.g. "the new lion cloud", "out/scan.pb as the live scene", "scenes/view_pointclouds.yaml"
+Usage: `/publish <what>` — e.g. `"the new lion cloud"`, `"out/scan.pb as the live scene"`, `"scenes/view_pointclouds.yaml"`
 
-R2 is the viewer's ONLY storage. The `laika_viewer_data` git branch that used to hold this data
-was **deleted on 2026-09-03** — do not look for it, do not recreate it, and do not add geometry to
-git. Public base: `https://pub-61c744ead6ac43928c9a1b0edf594a0f.r2.dev`
+R2 is the viewer's ONLY remote asset storage. Do not commit generated `.pb` scenes into git.
+Public base: `https://pub-61c744ead6ac43928c9a1b0edf594a0f.r2.dev`
 
 ## Naming: everything starts with `view_`
 
@@ -28,8 +28,8 @@ A `.pb` says its TYPE before its subject, so a listing sorts into lanes and a na
 which renderer it exercises. `view_live.pb` is the one exception - a slot, not a type. When you
 add a file, pick its type prefix; do not invent a fifth one without asking.
 
-A key without the prefix did not come from these scripts. `view_put.sh` adds it when the basename
-lacks one, so never hand-write an unprefixed key.
+`view_put.sh` adds the `view_` prefix when the basename lacks one, so never hand-write an
+unprefixed key.
 
 ## The two scripts — do not hand-roll `aws` commands
 
@@ -55,21 +55,20 @@ Shared settings (bucket, endpoint, profile, relay) live in `bash/lib/view.sh` �
 3. Run it and report what it printed — the `verified:` line is the proof the bytes are being
    SERVED, not merely accepted by `aws`.
 4. To check the result, load the DEPLOYED page and read the console for `live: loaded '<name>'`.
-   A bare `http://localhost:8770/` will NOT show it: a dev server shows the local scene and does
-   not watch the bucket at all. Locally, check with `?live=<the manifest url>`.
+   A bare `http://127.0.0.1:8770/` will NOT show it: a local `trunk serve` shows
+   `laika_viewer/assets/view_local.yaml` by default. Locally, check with `?live=<the manifest url>`.
 
 ## The local scene is not yours to publish
 
-`laika_viewer/assets/view_local.yaml` and its `pb/view_local_*.pb` are a working copy that
-lives only in the repo. A bare `http://localhost:8770/` shows them; nothing uploads them. If asked
-to "publish the local scene", upload the .pb under a NAMED key and write a `scenes/view_<name>.yaml`
-for it — never overwrite `view_local.*` in the bucket, and never add it there.
+`laika_viewer/assets/view_local.yaml` and its local `.pb` assets live only in the repo. If asked
+to "publish the local scene", upload the `.pb` under a NAMED key and write a
+`scenes/view_<name>.yaml` for it — never overwrite `view_local.*` in the bucket.
 
 ## Renaming or removing a key
 
 Both manifests and keys have to move together, and a manifest naming a missing key leaves the
-page silently showing the previous scene. After any rename, sweep every manifest in the bucket
-and confirm each `file =` entry answers 200 before calling it done.
+page showing the previous scene. After any rename, sweep every manifest in the bucket and confirm
+each `file:` entry answers HTTP 200 before calling it done.
 
 ## What to tell the user before overwriting
 
@@ -79,11 +78,10 @@ gone. If they may want the old ones back, say so and offer to save a copy first:
 
 ## Do not
 
-- Do not use a hook for this. Hooks fire on harness events (a tool ran, the session ended);
-  publishing is deliberate, and an auto-upload would push half-written `.pb` files to a public URL.
-- Do not add cache-busting query strings. The r2.dev URL is uncached, and the viewer already
+- Do not use a hook for this; publishing is always explicit.
+- Do not add cache-busting query strings. The `r2.dev` URL is uncached, and the viewer already
   sends `cache: no-store` with conditional `If-None-Match` reads.
 - Do not narrow the bucket CORS policy. Large clouds are read by HTTP range and need
-  `Content-Range` in the expose list, or streaming breaks with no visible error.
-- Do not use `awk 'BEGIN{IGNORECASE=1}'` when parsing curl headers — Ubuntu's `awk` is mawk,
-  which ignores it, and the check then silently matches nothing. Use `tolower($1)=="header:"`.
+  `Content-Range` in `ExposeHeaders`.
+- Do not use `awk 'BEGIN{IGNORECASE=1}'` when parsing `curl` headers — Ubuntu's `mawk` ignores it.
+  Use `tolower($1)=="header:"`.

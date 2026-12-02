@@ -30,6 +30,7 @@ pub struct Obj {
     pub(crate) dynamic: Option<String>,
     pub(crate) hidden: HashSet<usize>,
     pub(crate) colors: HashMap<usize, Tween<Rgba>>,
+    pub(crate) object_tint: Option<Tween<Rgba>>,
     pub(crate) align: Align,
     pub(crate) at: Option<[f32; 2]>,
     pub(crate) gap: f32,
@@ -200,6 +201,7 @@ impl Stage {
             dynamic,
             hidden,
             colors: HashMap::new(),
+            object_tint: None,
             align: match spec.align.as_deref() {
                 Some("=") | Some("eq") | Some("equals") => Align::Equals,
                 Some("left") => Align::Left,

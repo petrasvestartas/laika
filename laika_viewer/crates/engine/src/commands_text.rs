@@ -42,12 +42,12 @@ pub fn cmd_text_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     }
     doc.selection.select_single(id, None);
     doc.bump_revision();
-    Ok(CommandOutput {
-        command_id: "text.add".to_owned(),
-        message: format!("Placed Text #{}: {raw}", id.0),
-        created: vec![id],
-        data: json!({ "origin_mm": o, "size_pt": size, "text": raw }),
-    })
+    Ok(CommandOutput::with_created(
+        "text.add",
+        format!("Placed Text #{}: {raw}", id.0),
+        vec![id],
+        json!({ "origin_mm": o, "size_pt": size, "text": raw }),
+    ))
 }
 
 pub fn cmd_view_names(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -56,17 +56,16 @@ pub fn cmd_view_names(doc: &mut Document, args: &Value) -> Result<CommandOutput>
         .and_then(Value::as_bool)
         .unwrap_or(!doc.display.view_names);
     doc.display.view_names = next;
-    doc.bump_revision();
+    doc.bump_instance_revision();
     let _ = P_OPT_BOOL;
     let msg = if next {
         "View Names On"
     } else {
         "View Names Off"
     };
-    Ok(CommandOutput {
-        command_id: "view.names".to_owned(),
-        message: msg.to_owned(),
-        created: Vec::new(),
-        data: json!({ "view_names": next }),
-    })
+    Ok(CommandOutput::ok(
+        "view.names",
+        msg,
+        json!({ "view_names": next }),
+    ))
 }

@@ -1,24 +1,24 @@
-//! `SceneGpu`: paged `wgpu` geometry buffers, shader NURBS (`NurbsGpuPass`), Reverse-Z CAD passes, and Gumball overlay.
+//! `SceneGpu`: capacity-reusing `wgpu` geometry buffers, shader NURBS (`NurbsGpuPass`),
+//! cached bind groups, and Reverse-Z studio pipelines.
 
-use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice, RenderOptions};
+use crate::device::{FrameUniform, RenderDevice};
 use crate::nurbs_pass::NurbsGpuPass;
 use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
-use crate::pass_util::tex_bgl_entry;
+use crate::pass_util::{sync_vbo_chunks, tex_bgl_entry, write_or_grow_buf};
 pub use crate::pipelines::DEPTH_FORMAT;
 use crate::pipelines::{
-    bgl_entry, build_pipeline, empty_buf, make_bind_group, marker_vbo_layout, mesh_vbo_layout,
-    stroke_vbo_layout, upload_or_dummy,
+    PipelineSpec, bgl_entry, build_spec_pipeline, empty_buf, make_bind_group, marker_vbo_layout,
+    mesh_vbo_layout, stroke_vbo_layout, upload_or_dummy,
 };
 use crate::shaders::{GRID_WGSL, MESH_WGSL, POINT_WGSL, RIBBON_WGSL};
 use bytemuck::Zeroable;
-use laika_viewer_geometry::{CPlane, OrbitCamera};
 use laika_viewer_mesh::{AnchorRebase, InstanceRow};
 
-/// GPU-resident buffers and cached pipelines for a `wgpu::TextureFormat`.
+/// GPU-resident buffers, cached bind groups, and studio pipelines for a `wgpu::TextureFormat`.
 pub struct SceneGpu {
-    target_format: wgpu::TextureFormat,
-    frame_buf: wgpu::Buffer,
+    pub(crate) target_format: wgpu::TextureFormat,
+    pub(crate) frame_buf: wgpu::Buffer,
     pub(crate) instance_buf: wgpu::Buffer,
     translation_buf: wgpu::Buffer,
     pub(crate) vertex_buf: wgpu::Buffer,
@@ -26,20 +26,25 @@ pub struct SceneGpu {
     pub(crate) stroke_chunks: Vec<(wgpu::Buffer, u32)>,
     pub(crate) marker_chunks: Vec<(wgpu::Buffer, u32)>,
     pub(crate) nurbs: NurbsGpuPass,
-    bind_layout: wgpu::BindGroupLayout,
+    pub(crate) bind_layout: wgpu::BindGroupLayout,
     pub(crate) depth_bgl: wgpu::BindGroupLayout,
     pub(crate) bind_group: wgpu::BindGroup,
-    grid_pipe: wgpu::RenderPipeline,
-    mesh_pipe: wgpu::RenderPipeline,
-    translucent_pipe: wgpu::RenderPipeline,
-    xray_pipe: wgpu::RenderPipeline,
+    pub(crate) depth_bg: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    pub(crate) grid_pipe: wgpu::RenderPipeline,
+    pub(crate) mesh_pipe: wgpu::RenderPipeline,
+    pub(crate) translucent_pipe: wgpu::RenderPipeline,
+    pub(crate) xray_pipe: wgpu::RenderPipeline,
     pub(crate) ribbon_pipe: wgpu::RenderPipeline,
     pub(crate) point_pipe: wgpu::RenderPipeline,
     pub(crate) gizmo: GizmoOverlayGpu,
-    caps: [usize; 2],
-    pub(crate) counts: [u32; 4], // [index_count, opaque_index_count, stroke_count, marker_count]
-    revs: [u64; 3],              // [revision, geom_revision, doc_id]
-    pixels_per_point: f32,
+    pub(crate) index_count: u32,
+    pub(crate) opaque_index_count: u32,
+    pub(crate) stroke_count: u32,
+    pub(crate) marker_count: u32,
+    doc_id: u64,
+    revision: u64,
+    geom_revision: u64,
+    pub(crate) pixels_per_point: f32,
     pub(crate) has_cloud: bool,
     world_translations_mm: Vec<[f64; 3]>,
     pub solid_min_z_mm: Option<f64>,
@@ -86,19 +91,37 @@ impl SceneGpu {
             &instance_buf,
             &translation_buf,
         );
-        let gizmo = GizmoOverlayGpu::new(dev, &bind_layout, fmt);
-        let nurbs = NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt);
         let (vbo, mv, sv, pv) = (
             wgpu::BufferUsages::VERTEX,
             [mesh_vbo_layout()],
             [stroke_vbo_layout()],
             [marker_vbo_layout()],
         );
-        let bp = |l, w, b: &[wgpu::VertexBufferLayout<'_>], dw, ab| {
-            build_pipeline(dev, &pl, l, w, b, fmt, dw, ab)
+        let (tri, strip) = (
+            wgpu::PrimitiveTopology::TriangleList,
+            wgpu::PrimitiveTopology::TriangleStrip,
+        );
+        let mk = |label, wgsl, buffers, depth_write, alpha_blend, topology| {
+            let spec = PipelineSpec {
+                label,
+                wgsl,
+                buffers,
+                format: fmt,
+                depth_write,
+                alpha_blend,
+                topology,
+            };
+            build_spec_pipeline(dev, &pl, spec)
         };
-        let ribbon_pipe =
-            build_pipeline(dev, &rib_pl, "ribbon", RIBBON_WGSL, &sv, fmt, false, true);
+        let rib_spec = PipelineSpec {
+            label: "ribbon",
+            wgsl: RIBBON_WGSL,
+            buffers: &sv,
+            format: fmt,
+            depth_write: None,
+            alpha_blend: true,
+            topology: tri,
+        };
         Self {
             target_format: fmt,
             frame_buf,
@@ -108,20 +131,25 @@ impl SceneGpu {
             index_buf: empty_buf(dev, "mesh-ibo", wgpu::BufferUsages::INDEX, 16),
             stroke_chunks: vec![(empty_buf(dev, "stroke-vbo", vbo, 48), 0)],
             marker_chunks: vec![(empty_buf(dev, "marker-vbo", vbo, 32), 0)],
-            nurbs,
+            nurbs: NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt),
+            gizmo: GizmoOverlayGpu::new(dev, &bind_layout, fmt),
             bind_layout,
             depth_bgl,
             bind_group,
-            grid_pipe: bp("grid", GRID_WGSL, &[], false, true),
-            mesh_pipe: bp("mesh", MESH_WGSL, &mv, true, false),
-            translucent_pipe: bp("trans", MESH_WGSL, &mv, false, true),
-            xray_pipe: bp("xray", MESH_WGSL, &mv, false, true),
-            ribbon_pipe,
-            point_pipe: bp("point", POINT_WGSL, &pv, true, false),
-            gizmo,
-            caps: [1, 1],
-            counts: [0; 4],
-            revs: [0; 3],
+            depth_bg: None,
+            grid_pipe: mk("grid", GRID_WGSL, &[], Some(false), true, tri),
+            mesh_pipe: mk("mesh", MESH_WGSL, &mv, Some(true), false, tri),
+            translucent_pipe: mk("trans", MESH_WGSL, &mv, Some(false), true, tri),
+            xray_pipe: mk("xray", MESH_WGSL, &mv, Some(false), true, tri),
+            ribbon_pipe: build_spec_pipeline(dev, &rib_pl, rib_spec),
+            point_pipe: mk("point", POINT_WGSL, &pv, Some(true), false, strip),
+            index_count: 0,
+            opaque_index_count: 0,
+            stroke_count: 0,
+            marker_count: 0,
+            doc_id: 0,
+            revision: 0,
+            geom_revision: 0,
             pixels_per_point: 1.0,
             has_cloud: false,
             world_translations_mm: Vec::new(),
@@ -130,45 +158,64 @@ impl SceneGpu {
         }
     }
 
-    pub fn target_format(&self) -> wgpu::TextureFormat {
-        self.target_format
-    }
-    pub fn bind_group_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.bind_layout
-    }
-    pub fn frame_bind_group(&self) -> &wgpu::BindGroup {
-        &self.bind_group
-    }
-    pub fn set_pixels_per_point(&mut self, ppp: f32) {
-        self.pixels_per_point = ppp.clamp(0.5, 8.0);
-    }
-
     pub fn upload(&mut self, rd: &RenderDevice, pkt: &ScenePacket, camera_target_mm: [f64; 3]) {
-        let dev = &rd.device;
-        let same_doc = pkt.doc_id == self.revs[2];
-        let inst_changed = !same_doc || pkt.revision != self.revs[0] || pkt.revision == 0;
+        let same_doc = pkt.doc_id == self.doc_id;
+        let inst_changed = !same_doc || pkt.revision != self.revision || pkt.revision == 0;
         let geom_changed = !same_doc
-            || pkt.geom_revision != self.revs[1]
-            || (pkt.geom_revision == 0 && inst_changed)
-            || pkt.instances.len() > self.caps[0];
+            || pkt.geom_revision != self.geom_revision
+            || (pkt.geom_revision == 0 && inst_changed);
         let anchor_changed = self.rebase.update(camera_target_mm);
+        let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let (vbo, ibo) = (wgpu::BufferUsages::VERTEX, wgpu::BufferUsages::INDEX);
         let mut rebind = false;
+
         if geom_changed {
-            let up = pkt.upload_buffers(dev);
-            (self.instance_buf, self.vertex_buf, self.index_buf) =
-                (up.instance_buf, up.vertex_buf, up.index_buf);
-            (self.stroke_chunks, self.marker_chunks, self.caps[0]) =
-                (up.stroke_chunks, up.marker_chunks, up.instance_cap);
-            self.nurbs.upload(dev, &pkt.nurbs);
-            self.counts = up.counts;
+            let dummy = [InstanceRow::default()];
+            let rows = if pkt.instances.is_empty() {
+                dummy.as_slice()
+            } else {
+                pkt.instances.as_slice()
+            };
+            rebind |= write_or_grow_buf(
+                rd,
+                &mut self.instance_buf,
+                "instances-ssbo",
+                rows,
+                ssbo,
+                112,
+            );
+            write_or_grow_buf(rd, &mut self.vertex_buf, "mesh-vbo", &pkt.vertices, vbo, 24);
+            write_or_grow_buf(rd, &mut self.index_buf, "mesh-ibo", &pkt.indices, ibo, 16);
+            sync_vbo_chunks(rd, &mut self.stroke_chunks, "stroke-vbo", &pkt.strokes, 48);
+            sync_vbo_chunks(rd, &mut self.marker_chunks, "marker-vbo", &pkt.markers, 32);
+            self.nurbs.upload(rd, &pkt.nurbs);
+
+            let total_idx = pkt.indices.len() as u32;
+            self.index_count = total_idx;
+            self.opaque_index_count = if pkt.has_translucent || pkt.opaque_index_count > 0 {
+                pkt.opaque_index_count.min(total_idx)
+            } else {
+                total_idx
+            };
+            self.stroke_count = pkt.strokes.len() as u32;
+            self.marker_count = pkt.markers.len() as u32;
             self.has_cloud =
                 pkt.has_point_cloud || pkt.markers.first().is_some_and(|m| m.radius_px < 0.0);
-            (self.revs[1], self.revs[2], rebind) = (pkt.geom_revision, pkt.doc_id, true);
-        } else if inst_changed {
-            self.write_instances(rd, &pkt.instances);
+            (self.geom_revision, self.doc_id) = (pkt.geom_revision, pkt.doc_id);
+        } else if inst_changed && !pkt.instances.is_empty() {
+            let rows = pkt.instances.as_slice();
+            rebind |= write_or_grow_buf(
+                rd,
+                &mut self.instance_buf,
+                "instances-ssbo",
+                rows,
+                ssbo,
+                112,
+            );
         }
+
         if geom_changed || inst_changed {
-            (self.revs[0], self.solid_min_z_mm) = (pkt.revision, pkt.solid_min_z_mm);
+            (self.revision, self.solid_min_z_mm) = (pkt.revision, pkt.solid_min_z_mm);
             self.world_translations_mm
                 .clone_from(&pkt.world_translations_mm);
         }
@@ -178,99 +225,23 @@ impl SceneGpu {
             } else {
                 self.rebase.rebase_translations(&self.world_translations_mm)
             };
-            if reb.len() == self.caps[1] && !rebind {
-                rd.queue
-                    .write_buffer(&self.translation_buf, 0, bytemuck::cast_slice(&reb));
-            } else {
-                let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-                self.translation_buf = upload_or_dummy(dev, "translations-ssbo", &reb, ssbo, 16);
-                (self.caps[1], rebind) = (reb.len(), true);
-            }
-            if rebind {
-                self.bind_group = make_bind_group(
-                    dev,
-                    &self.bind_layout,
-                    &self.frame_buf,
-                    &self.instance_buf,
-                    &self.translation_buf,
-                );
-            }
+            rebind |= write_or_grow_buf(
+                rd,
+                &mut self.translation_buf,
+                "translations-ssbo",
+                &reb,
+                ssbo,
+                16,
+            );
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn prepare_frame(
-        &mut self,
-        rd: &RenderDevice,
-        cam: &OrbitCamera,
-        cp: &CPlane,
-        vw: u32,
-        vh: u32,
-        style: DisplayStyle,
-        opacity: f32,
-        sec: Option<[f64; 4]>,
-        gizmo: Option<&GizmoDrawState>,
-    ) {
-        let opts = RenderOptions::from_legacy(style, opacity, sec, true, false);
-        self.prepare_frame_opts(rd, cam, cp, [vw, vh], &opts, gizmo);
-    }
-
-    pub fn prepare_frame_opts(
-        &mut self,
-        rd: &RenderDevice,
-        cam: &OrbitCamera,
-        cp: &CPlane,
-        sz: [u32; 2],
-        opts: &RenderOptions,
-        gs: Option<&GizmoDrawState>,
-    ) {
-        self.rebase.update(cam.target_mm());
-        let (anc, ppp) = (self.rebase.anchor_mm, self.pixels_per_point);
-        let ubo = FrameUniform::from_options_ppp(cam, cp, anc, sz, opts, ppp);
-        rd.queue
-            .write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&ubo));
-        self.gizmo.prepare(rd, gs, cam, anc, sz, ppp);
-    }
-
-    pub fn draw_base_pass<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        style: DisplayStyle,
-        opacity: f32,
-        show_grid: bool,
-    ) {
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        if show_grid {
-            pass.set_pipeline(&self.grid_pipe);
-            pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
+        if rebind {
+            self.bind_group = make_bind_group(
+                &rd.device,
+                &self.bind_layout,
+                &self.frame_buf,
+                &self.instance_buf,
+                &self.translation_buf,
+            );
         }
-        if !style.draws_solids() {
-            return;
-        }
-        let xray = style == DisplayStyle::XRay;
-        let tp = if xray {
-            &self.xray_pipe
-        } else {
-            &self.translucent_pipe
-        };
-        let [total, opaque, _, _] = self.counts;
-        if total > 0 {
-            pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
-            pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-            if opaque > 0 {
-                pass.set_pipeline(if xray || opacity < 0.999 {
-                    tp
-                } else {
-                    &self.mesh_pipe
-                });
-                pass.draw_indexed(0..opaque, 0, 0..1);
-            }
-            if total > opaque {
-                pass.set_pipeline(tp);
-                pass.draw_indexed(opaque..total, 0, 0..1);
-            }
-        }
-        self.nurbs
-            .draw_surfaces(pass, &self.bind_group, xray, opacity);
     }
 }

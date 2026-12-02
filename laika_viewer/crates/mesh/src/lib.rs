@@ -40,6 +40,7 @@ pub use nurbs_gpu::{
     GpuCurveSpan, GpuSurfaceSpan, MAX_GPU_NURBS_ORDER, NurbsGpuTable, cox_de_boor_f32,
 };
 pub use octahedral::{
-    NO_FACING, NO_NORMAL, oct16_encode, oct32_decode, oct32_encode, pack_facing_oct16,
+    NO_FACING, NO_NORMAL, OCT_NORMAL_UNLIT, oct16_encode, oct32_decode, oct32_encode,
+    pack_facing_oct16,
 };
 pub use rebase::{AnchorRebase, split_world_xform};

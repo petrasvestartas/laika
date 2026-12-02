@@ -1,9 +1,20 @@
-//! Additive `Document` geometry-replacement, cloning, locking, grafting, and world-AABB helpers.
+//! Additive `Document` geometry-replacement, `O(tree_depth)` `world_xform`, transient
+//! reset (`clear_transient`), locking, grafting, and world-AABB helpers.
 
 use crate::bounds::{fast_local_bounds, geometry_kind_label};
 use crate::document::{Document, EntityRecord};
 use laika_rs::{AABB, Geometry, NurbsCurve, Session, Xform};
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
+
+#[inline]
+pub(crate) fn xform_pt(xf: &Xform, [x, y, z]: [f64; 3]) -> [f64; 3] {
+    let m = &xf.m;
+    [
+        m[0] * x + m[4] * y + m[8] * z + m[12],
+        m[1] * x + m[5] * y + m[9] * z + m[13],
+        m[2] * x + m[6] * y + m[10] * z + m[14],
+    ]
+}
 
 impl Document {
     /// Execute a mutating closure atomically: commits one undo step on `Ok`, or rolls back on `Err`.
@@ -28,13 +39,44 @@ impl Document {
             .is_some_and(|r| r.locked || self.is_layer_locked(r.layer))
     }
 
-    /// World transform of `guid` (`world_xforms` including parent groups, or local `xform`).
+    /// `O(tree_depth)` world transform of `guid` walking `session.get_node(guid)` ancestors (`0` `HashMap` allocs).
     pub fn world_xform(&self, guid: &str) -> Xform {
-        self.session
-            .world_xforms()
+        if self.session.xforms.is_empty() {
+            return Xform::identity();
+        }
+        let Some(node) = self.session.get_node(guid) else {
+            return self.session.xform(guid);
+        };
+        let mut acc = self
+            .session
+            .xforms
             .get(guid)
             .cloned()
-            .unwrap_or_else(|| self.session.xform(guid))
+            .unwrap_or_else(Xform::identity);
+        let mut parent = node.borrow().parent();
+        for _ in 0..64 {
+            let Some(p) = parent else {
+                break;
+            };
+            let b = p.borrow();
+            if let Some(px) = self.session.xforms.get(&b.name) {
+                acc = px * &acc;
+            }
+            parent = b.parent();
+        }
+        acc
+    }
+
+    /// Clear transient 3D stage geometry & caches without allocating undo snapshots or touching layers/camera.
+    pub fn clear_transient(&mut self) {
+        self.session = Session::new("stage_3d");
+        self.records.clear();
+        self.id_index.clear();
+        self.guid_index.clear();
+        self.selection.clear();
+        self.batch_cache.borrow_mut().clear();
+        self.next_entity = 1;
+        self.bump_revision();
     }
 
     /// World-space `AABB` of a single entity (`None` when missing or degenerate).
@@ -93,59 +135,26 @@ impl Document {
 
     /// Insert any `laika_rs::Geometry` with a fresh GUID onto `layer`.
     pub fn add_geometry(&mut self, geo: Geometry, name: &str, layer: LayerId) -> Result<EntityId> {
+        macro_rules! fresh {
+            ($rc:expr) => {{
+                let mut c = (**$rc).clone();
+                c.refresh_guid();
+                c
+            }};
+        }
         let prev_layer = self.active_layer;
         self.active_layer = layer;
-        let res = match geo {
-            Geometry::Point(p) => {
-                let mut c = (*p).clone();
-                c.refresh_guid();
-                Ok(self.add_point(c, name))
-            }
-            Geometry::Line(l) => {
-                let mut c = (*l).clone();
-                c.refresh_guid();
-                Ok(self.add_line(c, name))
-            }
-            Geometry::Polyline(p) => {
-                let mut c = (*p).clone();
-                c.refresh_guid();
-                self.add_polyline(c, name)
-            }
-            Geometry::NurbsCurve(nc) => {
-                let mut c = (*nc).clone();
-                c.refresh_guid();
-                self.add_nurbs_curve(c, name)
-            }
-            Geometry::NurbsSurface(ns) => {
-                let mut c = (*ns).clone();
-                c.refresh_guid();
-                self.add_nurbs_surface(c, name)
-            }
-            Geometry::Mesh(m) => {
-                let mut c = (*m).clone();
-                c.refresh_guid();
-                self.add_mesh(c, name)
-            }
-            Geometry::BRep(b) => {
-                let mut c = (*b).clone();
-                c.refresh_guid();
-                self.add_brep(c, name)
-            }
-            Geometry::Element(e) => {
-                let mut c = (*e).clone();
-                c.refresh_guid();
-                Ok(self.add_element(c, name))
-            }
-            Geometry::PointCloud(pc) => {
-                let mut c = (*pc).clone();
-                c.refresh_guid();
-                self.add_point_cloud(c, name)
-            }
-            Geometry::Plane(pl) => {
-                let mut c = (*pl).clone();
-                c.refresh_guid();
-                Ok(self.add_plane(c, name))
-            }
+        let res = match &geo {
+            Geometry::Point(p) => Ok(self.add_point(fresh!(p), name)),
+            Geometry::Line(l) => Ok(self.add_line(fresh!(l), name)),
+            Geometry::Polyline(p) => self.add_polyline(fresh!(p), name),
+            Geometry::NurbsCurve(nc) => self.add_nurbs_curve(fresh!(nc), name),
+            Geometry::NurbsSurface(ns) => self.add_nurbs_surface(fresh!(ns), name),
+            Geometry::Mesh(m) => self.add_mesh(fresh!(m), name),
+            Geometry::BRep(b) => self.add_brep(fresh!(b), name),
+            Geometry::Element(e) => Ok(self.add_element(fresh!(e), name)),
+            Geometry::PointCloud(pc) => self.add_point_cloud(fresh!(pc), name),
+            Geometry::Plane(pl) => Ok(self.add_plane(fresh!(pl), name)),
             Geometry::OBB(_) => Err(Error::invalid("OBB cannot be added directly")),
         };
         self.active_layer = prev_layer;

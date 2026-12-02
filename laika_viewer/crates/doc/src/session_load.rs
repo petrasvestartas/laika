@@ -4,7 +4,10 @@
 use crate::bounds::geometry_kind_label;
 use crate::document::{Document, EntityRecord};
 use laika_rs::{Geometry, Session, Xform};
-use laika_viewer_mesh::{FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED, split_world_xform};
+use laika_viewer_mesh::{
+    FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED,
+    split_world_xform,
+};
 use laika_viewer_model::{EntityId, LayerId, Rgba8};
 use std::collections::{HashMap, HashSet};
 
@@ -130,19 +133,51 @@ impl Document {
             };
             let (model, wt) = split_world_xform(&xf);
             (pkt.instances[row].model, pkt.world_translations_mm[row]) = (model, wt);
-            let mut flags =
-                pkt.instances[row].flags & !(FLAG_SELECTED | FLAG_HOVERED | FLAG_HIDDEN);
+            let prev_flags = pkt.instances[row].flags;
+            let was_hidden = (prev_flags & FLAG_HIDDEN) != 0;
             let vis = self
                 .session
                 .get_object(&rec.guid)
                 .is_some_and(Geometry::is_visible);
-            if !vis_layers.get(&rec.layer).copied().unwrap_or(true) || !vis || !rec.visible {
+            let now_hidden =
+                !vis_layers.get(&rec.layer).copied().unwrap_or(true) || !vis || !rec.visible;
+            let is_trans_row = rec.alpha.is_some_and(|a| {
+                let c = a.clamp(0.0, 1.0);
+                c > 0.001 && c < 0.999
+            });
+            if pkt.has_translucent && is_trans_row && was_hidden != now_hidden {
+                return false;
+            }
+            let mut flags = prev_flags
+                & !(FLAG_SELECTED
+                    | FLAG_HOVERED
+                    | FLAG_HIDDEN
+                    | FLAG_FACE_OVERRIDE
+                    | FLAG_EDGE_OVERRIDE);
+            if now_hidden {
                 flags |= FLAG_HIDDEN;
             }
             if sel_set.contains(&rec.id) {
                 flags |= FLAG_SELECTED;
             } else if self.selection.hovered == Some(rec.id) {
                 flags |= FLAG_HOVERED;
+            }
+            if let Some([r, g, b, a]) = rec.face_color {
+                flags |= FLAG_FACE_OVERRIDE;
+                pkt.instances[row].tint_rgba = [r, g, b, a].map(|v| f32::from(v) / 255.0);
+            } else {
+                pkt.instances[row].tint_rgba = [1.0; 4];
+            }
+            if let Some([r, g, b, _]) = rec.edge_color {
+                flags |= FLAG_EDGE_OVERRIDE;
+                let [rf, gf, bf] = [r, g, b].map(|v| f32::from(v) / 255.0);
+                pkt.instances[row].reserved[1] = rf;
+                pkt.instances[row].reserved[2] = gf;
+                pkt.instances[row].reserved[3] = bf;
+            } else {
+                pkt.instances[row].reserved[1] = 0.0;
+                pkt.instances[row].reserved[2] = 0.0;
+                pkt.instances[row].reserved[3] = 0.0;
             }
             pkt.instances[row].flags = flags;
             if (flags & FLAG_HIDDEN) == 0

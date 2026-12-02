@@ -8,6 +8,11 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["potree", "ply"]
+potree = []
+ply = []
+
 [dependencies]
 flate2.workspace = true
 laika-viewer-model.workspace = true

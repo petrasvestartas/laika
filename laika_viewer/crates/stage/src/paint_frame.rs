@@ -1,8 +1,47 @@
-//! Slide-to-screen letterbox and portrait-stacking coordinate mapper (`Frame`).
+//! Slide-to-screen letterbox and portrait-stacking coordinate mapper (`Frame`) and
+//! decoded RGBA8 `Picture` loader.
 
 use crate::run_types::{H, W};
 use crate::tex::Rgba;
 use egui::{Color32, Pos2, Rect};
+
+/// Decoded RGBA8 picture (`size = [width_px, height_px]`).
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub size: [usize; 2],
+    pub rgba: Vec<u8>,
+}
+
+/// Decode a PNG byte slice into straight RGBA8 pixels.
+pub fn picture(bytes: &[u8]) -> Result<Picture, String> {
+    let mut decoder = png::Decoder::new(bytes);
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut data = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
+    data.truncate(info.buffer_size());
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => data,
+        png::ColorType::Rgb => data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[g, a]| [g, g, g, a])
+            .collect(),
+        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::Indexed => return Err("indexed PNG did not expand".into()),
+    };
+    Ok(Picture {
+        size: [info.width as usize, info.height as usize],
+        rgba,
+    })
+}
 
 /// Convert normalized `[r, g, b, a]` into unmultiplied `egui::Color32`.
 pub fn c32(c: Rgba) -> Color32 {

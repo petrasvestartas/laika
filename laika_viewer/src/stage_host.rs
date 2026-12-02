@@ -1,18 +1,21 @@
 //! `StageHost`: implements `StageIntegration` for `LaikaWorkbench`, uniting the LEFT
 //! WebGPU 3D viewport (`Scene3` + `ViewportTarget::draw_passive_rect`) with the RIGHT
-//! 2D OpenType `MATH` TeX slide column (`Presentation::paint_mode`) and CAD TeX labels.
+//! 2D OpenType `MATH` TeX slide column (`Presentation::paint_prepared`) and CAD TeX labels.
 
 #[cfg(target_arch = "wasm32")]
 use crate::stage_fetch::{AsyncSlot, spawn_deck_fetch, spawn_font_warmup};
 use crate::stage_fetch::{resolve_deck_slug, set_dom_stage_flag};
+use crate::stage_input::{STAGE_EXTRA_VERBS, handle_stage_input, try_stage_command};
 use crate::text_overlay::{CadTextPainter, paint_selection_pill};
-use egui::{Align2, Color32, FontId, Key, Sense};
+use egui::{Align2, Color32, FontId, Key};
 use laika_viewer_doc::Document;
 use laika_viewer_render::ScenePacket;
 use laika_viewer_stage::deck::Theme;
 use laika_viewer_stage::paint::c32;
 use laika_viewer_stage::{Fonts, Frame, Presentation, Scene3};
-use laika_viewer_ui_egui::{StageIntegration, UiState, ViewportTarget, paint_fallback_cad_text};
+use laika_viewer_ui_egui::{
+    ExtraVerb, StageIntegration, UiState, ViewportTarget, paint_fallback_cad_text,
+};
 #[cfg(target_arch = "wasm32")]
 use std::{
     cell::{Cell, RefCell},
@@ -35,6 +38,12 @@ pub struct StageHost {
     loading_slug: Option<String>,
     #[cfg(target_arch = "wasm32")]
     slot: AsyncSlot,
+}
+
+impl Default for StageHost {
+    fn default() -> Self {
+        Self::new(crate::scene::DATA_BASE)
+    }
 }
 
 impl StageHost {
@@ -168,70 +177,24 @@ impl StageIntegration for StageHost {
             return self.error.is_none();
         };
 
-        let keys: Vec<Key> = ui.input(|i| {
-            i.events
-                .iter()
-                .filter_map(|e| match e {
-                    egui::Event::Key {
-                        key,
-                        pressed: true,
-                        modifiers,
-                        ..
-                    } if !modifiers.command && !modifiers.ctrl && !modifiers.alt => Some(*key),
-                    _ => None,
-                })
-                .collect()
-        });
-        for k in keys {
-            let _ = pres.on_key(k, now_ms);
-        }
-
         let ppp = ui.ctx().pixels_per_point().clamp(1.0, 5.0);
         let whole = Frame::new(screen, ppp).stacked(screen, pres.stage.split);
         let rect_3d = whole.rect_3d(screen, pres.stage.split);
         let rect_2d = whole.rect_2d(screen, pres.stage.split);
         ui.painter()
             .rect_filled(screen, 0.0, c32(pres.stage.palette("bg")));
-
-        let r3 = ui.interact(
-            rect_3d,
-            egui::Id::new("stage-3d-pane"),
-            Sense::click_and_drag(),
-        );
-        if r3.double_clicked() {
-            pres.stage.user = [0.0, 0.0, 1.0];
-            pres.stage.cam_serial += 1;
-        } else if r3.dragged() {
-            let d = r3.drag_delta();
-            pres.stage.user[0] -= f64::from(d.x) * 0.35;
-            pres.stage.user[1] = (pres.stage.user[1] + f64::from(d.y) * 0.35).clamp(-85.0, 85.0);
-            pres.stage.cam_serial += 1;
-        }
-        if r3.hovered() {
-            let wy: f32 = ui.input(|i| i.smooth_scroll_delta.y);
-            if wy.abs() > 0.1 {
-                pres.stage.user[2] =
-                    (pres.stage.user[2] * 1.0018_f64.powf(f64::from(wy))).clamp(0.2, 8.0);
-                pres.stage.cam_serial += 1;
-            }
-        }
-        if ui
-            .interact(rect_2d, egui::Id::new("stage-2d-pane"), Sense::click())
-            .clicked()
-        {
-            pres.stage.next(now_ms);
-        }
+        handle_stage_input(ui, pres, rect_3d, rect_2d, now_ms);
 
         let lens = self.scene3.sync_camera(&pres.stage, &whole, screen, now_ms);
         pres.stage.lens = Some(lens);
-        let _ = pres.stage.frame(now_ms);
+        let draws = pres.stage.frame(now_ms);
         self.scene3.sync_objects(&pres.stage, &whole);
 
         if let Some(rs) = frame.wgpu_render_state() {
             let vp = self.stage_vp.get_or_insert_with(|| ViewportTarget::new(rs));
             vp.draw_passive_rect(ui, rs, rect_3d, &self.scene3.doc);
         }
-        let more = pres.paint_mode(ui.painter(), screen, ppp, true);
+        let more = pres.paint_prepared(ui.painter(), screen, ppp, true, &draws);
         state.frames_rendered = state.frames_rendered.saturating_add(1);
         set_dom_stage_flag("1");
         more
@@ -266,5 +229,13 @@ impl StageIntegration for StageHost {
                 self.fonts_in_flight.clone(),
             );
         }
+    }
+
+    fn try_command(&mut self, trimmed: &str, state: &mut UiState) -> Option<String> {
+        try_stage_command(trimmed, state)
+    }
+
+    fn extra_verbs(&self) -> &'static [ExtraVerb] {
+        STAGE_EXTRA_VERBS
     }
 }

@@ -3,7 +3,7 @@
 
 use crate::extract::{DisplayBatch, ExtractLimits, grow_bounds_xyz};
 use crate::layout::{MarkerDot, pack_rgba8};
-use crate::octahedral::{NO_NORMAL, oct32_encode};
+use crate::octahedral::{NO_NORMAL, OCT_NORMAL_UNLIT, oct32_encode};
 use laika_rs::{AABB, PointCloud};
 use laika_viewer_model::{Error, Result};
 
@@ -54,9 +54,13 @@ pub(crate) fn push_point_cloud(
                 normals[3 * i + 1] as f32,
                 normals[3 * i + 2] as f32,
             ]);
-            enc ^ u32::from(enc == NO_NORMAL)
+            if enc == NO_NORMAL {
+                OCT_NORMAL_UNLIT
+            } else {
+                enc
+            }
         } else {
-            0x8000_8001_u32
+            OCT_NORMAL_UNLIT
         };
         out.markers.push(MarkerDot {
             position: [p[0] as f32, p[1] as f32, p[2] as f32],

@@ -1,79 +1,75 @@
 # New Visual Class - Python Template
 
-Extends basic class with visual properties.
-
-## Class Additions (src/laika_py/name.py)
+## Class Structure (`laika_py/src/laika_py/name.py`)
 
 ```python
-from laika_py.color import Color
-from laika_py.xform import Xform
+from __future__ import annotations
+
+import uuid
+
+from .color import Color
+from .xform import Xform
 
 
 class Name:
-    def __init__(self, x: float = 0.0, y: float = 0.0, z: float = 0.0):
-        # ... basic fields ...
+    def __init__(self, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> None:
+        self._guid: str = ""
+        self.name = "my_name"
+        self._x = float(x)
+        self._y = float(y)
+        self._z = float(z)
         self.width = 1.0
-        self.color = Color.red()
-        self.xform = Xform()
+        self.pointcolor = Color.black()
+        self.is_visible = True
+        self.is_locked = False
 
-    def duplicate(self) -> "Name":
+    @property
+    def guid(self) -> str:
+        if not self._guid:
+            self._guid = str(uuid.uuid4())
+        return self._guid
+
+    @guid.setter
+    def guid(self, value: str) -> None:
+        self._guid = value
+
+    def duplicate(self) -> Name:
         copy = Name(self._x, self._y, self._z)
         copy.name = self.name
         copy.width = self.width
-        copy.color = self.color.duplicate()
-        copy.xform = self.xform.duplicate()
+        copy.pointcolor = self.pointcolor.duplicate()
+        copy.is_visible = self.is_visible
+        copy.is_locked = self.is_locked
         return copy
 
-    def transform(self):
-        """Apply xform in-place, reset to identity."""
-        m = self.xform
-        nx = m[0]*self._x + m[1]*self._y + m[2]*self._z + m[3]
-        ny = m[4]*self._x + m[5]*self._y + m[6]*self._z + m[7]
-        nz = m[8]*self._x + m[9]*self._y + m[10]*self._z + m[11]
-
+    def transform(self, xform: Xform) -> None:
+        nx = xform[0] * self._x + xform[4] * self._y + xform[8] * self._z + xform[12]
+        ny = xform[1] * self._x + xform[5] * self._y + xform[9] * self._z + xform[13]
+        nz = xform[2] * self._x + xform[6] * self._y + xform[10] * self._z + xform[14]
         self._x = nx
         self._y = ny
         self._z = nz
-        self.xform = Xform()
 
-    def transformed(self) -> "Name":
-        """Return transformed copy."""
+    def transformed(self, xform: Xform) -> Name:
         result = self.duplicate()
-        result.transform()
+        result.transform(xform)
         return result
 ```
 
-## JSON Additions
+## Transformation Test (`laika_py/src/laika_py/name_test.py`)
 
 ```python
-def __jsondump__(self) -> dict:
-    return {
-        "color": self.color.__jsondump__(),
-        "guid": self.guid,
-        "name": self.name,
-        "type": "Name",
-        "width": self.width,
-        "x": self._x,
-        "xform": self.xform.__jsondump__(),
-        "y": self._y,
-        "z": self._z,
-    }
-```
-
-## Test Additions
-
-```python
-@MINI_TEST("Name", "transformation")
+@MINI_TEST("Name", "Transformation")
 def test_name_transformation():
-    from laika_py import Name, Xform
+    from laika_py import Name
+    from laika_py import Xform
 
     obj = Name(1.0, 2.0, 3.0)
-    obj.xform = Xform.translation(10.0, 0.0, 0.0)
+    xf = Xform.translation(10.0, 0.0, 0.0)
 
-    copy = obj.transformed()
-    MINI_CHECK(copy[0] == 11.0)
-    MINI_CHECK(obj[0] == 1.0)  # Original unchanged
+    moved = obj.transformed(xf)
+    obj.transform(xf)
 
-    obj.transform()
+    MINI_CHECK(moved[0] == 11.0)
     MINI_CHECK(obj[0] == 11.0)
 ```

@@ -1,5 +1,5 @@
-//! Expression evaluator over named 3D points (`mid`, `lerp`, `len`, `dist`, `unit`,
-//! `norm`, `sqrt`, `abs`, `x`/`y`/`z`) and dynamic `{=expr:.k}` TeX interpolation.
+//! Zero-allocation expression evaluator over named 3D points (`mid`, `lerp`, `len`,
+//! `dist`, `unit`, `norm`, `sqrt`, `abs`, `x`/`y`/`z`) and `{=expr:.k}` TeX interpolation.
 
 use crate::deck_types::{Pos, Scalar};
 
@@ -14,7 +14,7 @@ pub trait Points {
 }
 
 struct Parser<'a, T: Points> {
-    chars: Vec<char>,
+    src: &'a str,
     at: usize,
     pts: &'a T,
 }
@@ -37,16 +37,24 @@ fn mul(a: Val, b: Val, div: bool) -> Result<Val, String> {
     }
 }
 
-impl<T: Points> Parser<'_, T> {
+impl<'a, T: Points> Parser<'a, T> {
+    fn peek_char(&self) -> Option<char> {
+        self.src.get(self.at..)?.chars().next()
+    }
+
     fn skip_space(&mut self) {
-        while self.at < self.chars.len() && self.chars[self.at].is_whitespace() {
-            self.at += 1;
+        while let Some(c) = self.peek_char() {
+            if c.is_whitespace() {
+                self.at += c.len_utf8();
+            } else {
+                break;
+            }
         }
     }
 
-    fn eat(&mut self, c: char) -> bool {
+    fn eat(&mut self, want: u8) -> bool {
         self.skip_space();
-        if self.chars.get(self.at) == Some(&c) {
+        if self.src.as_bytes().get(self.at) == Some(&want) {
             self.at += 1;
             true
         } else {
@@ -57,9 +65,9 @@ impl<T: Points> Parser<'_, T> {
     fn expr(&mut self) -> Result<Val, String> {
         let mut v = self.term()?;
         loop {
-            if self.eat('+') {
+            if self.eat(b'+') {
                 v = add(v, self.term()?, 1.0)?;
-            } else if self.eat('-') {
+            } else if self.eat(b'-') {
                 v = add(v, self.term()?, -1.0)?;
             } else {
                 return Ok(v);
@@ -70,9 +78,9 @@ impl<T: Points> Parser<'_, T> {
     fn term(&mut self) -> Result<Val, String> {
         let mut v = self.factor()?;
         loop {
-            if self.eat('*') {
+            if self.eat(b'*') {
                 v = mul(v, self.factor()?, false)?;
-            } else if self.eat('/') {
+            } else if self.eat(b'/') {
                 v = mul(v, self.factor()?, true)?;
             } else {
                 return Ok(v);
@@ -88,61 +96,70 @@ impl<T: Points> Parser<'_, T> {
     }
 
     fn factor(&mut self) -> Result<Val, String> {
-        if self.eat('-') {
+        if self.eat(b'-') {
             return mul(Val::S(-1.0), self.factor()?, false);
         }
-        if self.eat('(') {
+        if self.eat(b'(') {
             let v = self.expr()?;
-            self.eat(')');
+            self.eat(b')');
             return Ok(v);
         }
-        if self.eat('[') {
+        if self.eat(b'[') {
             let x = self.scalar()?;
-            self.eat(',');
+            self.eat(b',');
             let y = self.scalar()?;
-            self.eat(',');
+            self.eat(b',');
             let z = self.scalar()?;
-            self.eat(']');
+            self.eat(b']');
             return Ok(Val::V([x, y, z]));
         }
         let start = self.at;
-        let c = *self.chars.get(self.at).ok_or("unexpected end")?;
+        let c = self.peek_char().ok_or("unexpected end")?;
+        let bytes = self.src.as_bytes();
         if c.is_ascii_digit() || c == '.' {
-            while self.at < self.chars.len()
-                && (self.chars[self.at].is_ascii_digit()
-                    || matches!(self.chars[self.at], '.' | 'e'))
-            {
-                self.at += 1;
+            while let Some(&b) = bytes.get(self.at) {
+                if b.is_ascii_digit() || matches!(b, b'.' | b'e') {
+                    self.at += 1;
+                } else {
+                    break;
+                }
             }
-            let t: String = self.chars[start..self.at].iter().collect();
+            let t = &self.src[start..self.at];
             return t.parse().map(Val::S).map_err(|_| format!("bad number {t}"));
         }
-        while self.at < self.chars.len()
-            && (self.chars[self.at].is_alphanumeric() || self.chars[self.at] == '_')
-        {
-            self.at += 1;
+        while let Some(ch) = self.peek_char() {
+            if ch.is_alphanumeric() || ch == '_' {
+                self.at += ch.len_utf8();
+            } else {
+                break;
+            }
         }
-        let name: String = self.chars[start..self.at].iter().collect();
+        let name = &self.src[start..self.at];
         if name.is_empty() {
             return Err(format!("unexpected `{c}`"));
         }
-        if self.eat('(') {
-            let mut args = Vec::new();
-            if !self.eat(')') {
+        if self.eat(b'(') {
+            let mut args = [Val::S(0.0); 4];
+            let mut argc = 0_usize;
+            if !self.eat(b')') {
                 loop {
-                    args.push(self.expr()?);
-                    if self.eat(')') {
+                    let arg = self.expr()?;
+                    if let Some(slot) = args.get_mut(argc) {
+                        *slot = arg;
+                    }
+                    argc += 1;
+                    if self.eat(b')') {
                         break;
                     }
-                    if !self.eat(',') {
+                    if !self.eat(b',') {
                         return Err(format!("{name}(...) is not closed"));
                     }
                 }
             }
-            return eval_call(&name, &args);
+            return eval_call(name, &args[..argc.min(args.len())]);
         }
         self.pts
-            .point(&name)
+            .point(name)
             .map(Val::V)
             .ok_or_else(|| format!("unknown point {name}"))
     }
@@ -187,14 +204,10 @@ fn eval_call(name: &str, args: &[Val]) -> Result<Val, String> {
 }
 
 pub fn eval<T: Points>(src: &str, pts: &T) -> Result<Val, String> {
-    let mut parser = Parser {
-        chars: src.chars().collect(),
-        at: 0,
-        pts,
-    };
+    let mut parser = Parser { src, at: 0, pts };
     let v = parser.expr()?;
     parser.skip_space();
-    if let Some(&rest) = parser.chars.get(parser.at) {
+    if let Some(rest) = parser.peek_char() {
         return Err(format!("unexpected `{rest}` in `{src}`"));
     }
     Ok(v)

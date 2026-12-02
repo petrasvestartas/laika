@@ -65,11 +65,11 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
             "04-render",
             TechnicalSheet {
                 kicker: "TUTORIAL 04 · L1 LAIKA-VIEWER-RENDER (PASSES)".to_owned(),
-                heading: "Flat-Color Default, Potree Splat + EDL, and Half-Res Arctic GTAO".to_owned(),
+                heading: "Flat-Color Default, Potree Splat + EDL, and DPR-Scaled Arctic GTAO".to_owned(),
                 subtitle: "Unlit CAD color default, pixel-snapped Potree splats + EDL, and 12 px SDF arrowheads.".to_owned(),
                 cards: [
                     card("GRID", "Rhino3D CPlane Grid", "123 instanced AA hairlines", ["Flat unlit CAD color by default", "100mm minor, 1m major + border", "Near-plane clip + RGB axes"], DiagramVisual::CPlaneGrid),
-                    card("ARCTIC", "Half-Res GTAO & Splat EDL", "Depth32F -> R8Unorm bilateral", ["3-slice GTAO + 12x4 floor rays", "7-tap X + 2x5 bilateral upsample", "Sky-safe Reverse-Z Potree EDL"], DiagramVisual::StudioShadingLobes),
+                    card("ARCTIC", "DPR-Scaled GTAO & Splat EDL", "Depth32F -> R8Unorm bilateral", ["3-slice GTAO + 12x4 floor rays", "7-tap X + 2x5 bilateral upsample", "Sky-safe Reverse-Z Potree EDL"], DiagramVisual::StudioShadingLobes),
                     card("RIBBON", "Creases & 12 px SDF Arrows", "dot(n0,V)>0 || dot(n1,V)>0", ["Culls back-facing solid edges", "12 px 0.60-aspect SDF arrowheads", "304 B 16-byte FrameUniform"], DiagramVisual::ReverseZFrustum),
                 ],
             },
@@ -95,7 +95,7 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
                 subtitle: "Authoritative scene state mapping monotonic EntityIds to laika_rs::Session GUIDs.".to_owned(),
                 cards: [
                     card("DOC", "Session + EntityIndex", "EntityId(1..N) <-> Session GUID", ["Hierarchical Layer color/visibility", "Object / Edge / Face SelectionState", "Incremental revision counter"], DiagramVisual::LayeredStack),
-                    card("UNDO", "64-Step Protobuf Ring", "pb_dumps() <-> pb_loads()", ["Captures exact geometry + xforms", "Restores layers & entity records", "Prunes stale selection IDs safely"], DiagramVisual::UndoSnapshotRing),
+                    card("UNDO", "64-Step Transaction Ring", "History::Transaction delta log", ["Captures exact geometry + xforms", "Restores layers & entity records", "Prunes stale selection IDs safely"], DiagramVisual::UndoSnapshotRing),
                     card("SYNC", "ScenePacket Extraction", "(ScenePacket, AABB, Vec<Snap>)", ["Splits 3x3 model vs f64 translation", "Inherits layer colors cleanly", "Collects endpoint OSnap candidates"], DiagramVisual::AnchorRebasePrecision),
                 ],
             },
@@ -105,9 +105,9 @@ pub fn tutorial_sheets() -> Vec<(&'static str, TechnicalSheet)> {
             TechnicalSheet {
                 kicker: "TUTORIAL 07 · L4 LAIKA-VIEWER-IO".to_owned(),
                 heading: "Hostile-Input Gates, Potree 2.0 Octrees, .ply/.xyz/.obj, and .laika".to_owned(),
-                subtitle: "128 MiB ceiling, Potree 22-byte hierarchy.bin + octree.bin, .ply/RGB .xyz, and .laika.".to_owned(),
+                subtitle: "512 MiB ceiling, Potree 22-byte hierarchy.bin + octree.bin, .ply/RGB .xyz, and .laika.".to_owned(),
                 cards: [
-                    card("GATE", "Hostile-Input Firewall", "bytes <= 128 MiB, objs <= 500k", ["Rejects NaN/Inf world transforms", "Bounds-checks zero/OOB OBJ faces", "Caps line & hierarchy loops"], DiagramVisual::WireEnvelopeGuard),
+                    card("GATE", "Hostile-Input Firewall", "bytes <= 512 MiB, objs <= 500k", ["Rejects NaN/Inf world transforms", "Bounds-checks zero/OOB OBJ faces", "Caps line & hierarchy loops"], DiagramVisual::WireEnvelopeGuard),
                     card("POTREE", "Potree 2.0 & .ply/.xyz", "p_mm = (q_i32 * scale + off)*1e3", ["22-byte hierarchy.bin + proxy BFS", "octree.bin LAS uint16 RGB + LOD", "ASCII/LE .ply & RGB+normal .xyz"], DiagramVisual::PotreeOctreeEdl),
                     card("ARCHIVE", "Versioned .laika Envelope", "camera + layers + session_pb_hex", ["Round-trips view, CPlane & styles", "Preserves custom layer assignments", "Parses YAML scene & stage manifests"], DiagramVisual::UndoSnapshotRing),
                 ],

@@ -8,6 +8,13 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["modeling", "surfacing", "measure", "clip"]
+modeling = []
+surfacing = []
+measure = []
+clip = []
+
 [dependencies]
 laika-viewer-model.workspace = true
 laika-viewer-geometry.workspace = true

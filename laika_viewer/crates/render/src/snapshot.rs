@@ -5,13 +5,10 @@ pub(crate) use crate::pass_util::create_tex_2d;
 use crate::pipelines::DEPTH_FORMAT;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::{
-    clip::SectionPass,
+    composer::FrameComposer,
     device::{DisplayStyle, RenderDevice, RenderOptions},
     packet::{GizmoDrawState, ScenePacket},
     pick::map_buffer_sync,
-    pipelines::begin_cad_pass,
-    scene_gpu::SceneGpu,
-    ssao::SsaoPass,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use laika_viewer_geometry::{CPlane, OrbitCamera};
@@ -80,11 +77,7 @@ pub fn render_scene_with_options(
         height.clamp(1, 4_096),
         wgpu::TextureFormat::Rgba8Unorm,
     );
-    let mut gpu = SceneGpu::new(rd, fmt);
-    gpu.upload(rd, pkt, cam.target_mm());
-    gpu.prepare_frame_opts(rd, cam, cp, [w, h], opts, gizmo);
-    let mut section = SectionPass::new(rd, fmt, gpu.bind_group_layout());
-
+    let mut composer = FrameComposer::new(rd, fmt);
     let c_use = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
     let color_tex = create_tex_2d(&rd.device, "offscreen-rgba8", w, h, fmt, c_use);
     let depth_tex = create_depth_texture(&rd.device, w, h);
@@ -98,48 +91,21 @@ pub fn render_scene_with_options(
         mapped_at_creation: false,
     });
 
-    let bg_f = if opts.style == DisplayStyle::Arctic {
-        [0.949, 0.949, 0.941, 1.0]
-    } else {
-        bg.to_f32_array()
-    };
-    let clear = wgpu::Color {
-        r: f64::from(bg_f[0]),
-        g: f64::from(bg_f[1]),
-        b: f64::from(bg_f[2]),
-        a: 1.0,
-    };
-    let mut ssao = opts.uses_post_pass().then(|| SsaoPass::new(rd, fmt));
     let mut enc = rd.device.create_command_encoder(&Default::default());
-    {
-        let mut pass = begin_cad_pass(&mut enc, &color_v, &depth_v, Some(clear));
-        gpu.draw_base_pass(&mut pass, opts.style, opts.opacity, opts.show_grid);
-    }
-    section.encode_caps(rd, &mut enc, &gpu, &color_v, &depth_v, cam, [w, h], opts);
-    if let Some(ao) = &mut ssao {
-        let (amb, foot) = if opts.uses_ao() {
-            pkt.ambient_and_footprint()
-        } else {
-            ([0.0; 3], [0.0; 3])
-        };
-        (ao.ambient, ao.footprint) = (amb, foot);
-        ao.ground = opts.uses_ao() && opts.ground_shadow;
-        ao.outline_px = if opts.outlines { opts.outline_px } else { 0.0 };
-        let anc = gpu.rebase.anchor_mm;
-        ao.encode(rd, &mut enc, &depth_v, &color_v, cam, cp, anc, [w, h]);
-    }
-    section.encode_points_edl(
+    composer.encode_cad_frame(
         rd,
         &mut enc,
-        &gpu,
+        pkt,
         &color_v,
         &depth_v,
         cam,
+        cp,
         [w, h],
-        opts.edl_strength,
+        1.0,
+        bg,
+        opts,
+        gizmo,
     );
-    gpu.encode_overlay_pass(&rd.device, &mut enc, &color_v, &depth_v);
-    gpu.draw_gizmo_pass(&mut enc, &color_v);
     enc.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: &color_tex,
@@ -164,6 +130,9 @@ pub fn render_scene_with_options(
     rd.queue.submit(Some(enc.finish()));
 
     let raw = map_buffer_sync(&rd.device, &readback)?;
+    if padded_bpr == w * 4 {
+        return Ok(raw);
+    }
     let mut pixels = Vec::with_capacity((w * h * 4) as usize);
     for row in 0..h as usize {
         let start = row * padded_bpr as usize;
@@ -205,6 +174,7 @@ pub(crate) fn create_depth_texture(dev: &wgpu::Device, w: u32, h: u32) -> wgpu::
 mod tests {
     use super::*;
     use crate::pick::pick_id_at;
+    use crate::scene_gpu::SceneGpu;
     use laika_viewer_geometry::laika_rs::{BRep, Geometry};
     use laika_viewer_mesh::{ExtractLimits, InstanceRow, extract_geometry};
     use laika_viewer_model::{EntityId, ThemeTokens};

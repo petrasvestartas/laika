@@ -48,12 +48,7 @@ const PALETTE: [Rgba8; 6] = [
 ];
 
 fn out(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOutput> {
-    Ok(CommandOutput {
-        command_id: id.to_owned(),
-        message: msg.into(),
-        created: Vec::new(),
-        data,
-    })
+    Ok(CommandOutput::ok(id, msg, data))
 }
 
 fn to_lid(n: u64) -> Result<LayerId> {
@@ -168,7 +163,7 @@ pub fn cmd_layer_rename(doc: &mut Document, args: &Value) -> Result<CommandOutpu
         return Err(Error::invalid("layer `name` cannot be empty"));
     }
     doc.layer_mut(id).ok_or_else(|| missing(id))?.name = name.to_owned();
-    doc.bump_revision();
+    doc.bump_instance_revision();
     out(
         "layer.rename",
         format!("Renamed to `{name}`"),
@@ -201,7 +196,8 @@ pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<Command
     let l = doc.layer_mut(id).ok_or_else(|| missing(id))?;
     l.visible = next;
     let msg = format!("{} {}", l.name, if next { "shown" } else { "hidden" });
-    doc.bump_revision();
+    doc.sync_clipping_planes();
+    doc.bump_instance_revision();
     out(
         "layer.set_visible",
         msg,
@@ -228,7 +224,7 @@ pub fn cmd_layer_set_locked(doc: &mut Document, args: &Value) -> Result<CommandO
             .collect();
         doc.selection.selected.retain(|s| !ids.contains(s));
     }
-    doc.bump_revision();
+    doc.bump_instance_revision();
     out("layer.set_locked", msg, json!({ "layer_id": id.0 }))
 }
 
@@ -254,7 +250,8 @@ pub fn cmd_layer_set_current(doc: &mut Document, args: &Value) -> Result<Command
     l.visible = true;
     let msg = format!("Current layer: {}", l.name);
     doc.active_layer = id;
-    doc.bump_revision();
+    doc.sync_clipping_planes();
+    doc.bump_instance_revision();
     out("layer.set_current", msg, json!({ "layer_id": id.0 }))
 }
 

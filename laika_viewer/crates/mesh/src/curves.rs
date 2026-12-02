@@ -112,21 +112,22 @@ pub(crate) fn push_coord_segments(
             out.snap_endpoints.push(c);
         }
     }
-    let (packed, seg_total) = (pack_rgba8(rgba), n_pts - 1);
+    let meta = StrokeMeta {
+        object_row,
+        color_rgba: pack_rgba8(rgba),
+        facing_oct,
+        sub_id,
+        width_px,
+        arrowhead,
+    };
+    let seg_total = n_pts - 1;
     out.strokes.reserve(seg_total);
     for i in 0..seg_total {
         let a = [coords[3 * i], coords[3 * i + 1], coords[3 * i + 2]];
         let b = [coords[3 * i + 3], coords[3 * i + 4], coords[3 * i + 5]];
         grow_bounds_xyz(&mut out.local_bounds, a);
         grow_bounds_xyz(&mut out.local_bounds, b);
-        emit_stroke_pair(
-            out,
-            [a, b],
-            [object_row, packed, facing_oct, sub_id],
-            width_px,
-            arrowhead,
-            [i, seg_total],
-        );
+        emit_stroke_pair(out, [a, b], meta, i, seg_total);
     }
     Ok(())
 }
@@ -149,39 +150,49 @@ pub(crate) fn push_raw_segments(
     )
 }
 
+#[derive(Clone, Copy, Debug)]
+struct StrokeMeta {
+    object_row: u32,
+    color_rgba: u32,
+    facing_oct: u32,
+    sub_id: u32,
+    width_px: f32,
+    arrowhead: Arrowhead,
+}
+
 fn emit_stroke_pair(
     out: &mut DisplayBatch,
     [a, b]: [[f64; 3]; 2],
-    [object_row, packed, facing_oct, sub_id]: [u32; 4],
-    width_px: f32,
-    arrowhead: Arrowhead,
-    [i, seg_total]: [usize; 2],
+    meta: StrokeMeta,
+    seg_idx: usize,
+    seg_total: usize,
 ) {
     let (p0, p1) = (a.map(|v| v as f32), b.map(|v| v as f32));
     if dist_sq(p0, p1) <= 1.0e-10 {
         return;
     }
-    let end_head = i + 1 == seg_total && matches!(arrowhead, Arrowhead::END | Arrowhead::BOTH);
+    let end_head =
+        seg_idx + 1 == seg_total && matches!(meta.arrowhead, Arrowhead::END | Arrowhead::BOTH);
     out.strokes.push(StrokeSegment {
         p0,
-        width_px,
+        width_px: meta.width_px,
         p1,
-        object_row,
-        color_rgba: packed,
+        object_row: meta.object_row,
+        color_rgba: meta.color_rgba,
         head_kind: u32::from(end_head),
-        sub_id: sub_id.wrapping_add(i as u32),
-        facing_oct,
+        sub_id: meta.sub_id.wrapping_add(seg_idx as u32),
+        facing_oct: meta.facing_oct,
     });
-    if i == 0 && matches!(arrowhead, Arrowhead::START | Arrowhead::BOTH) {
+    if seg_idx == 0 && matches!(meta.arrowhead, Arrowhead::START | Arrowhead::BOTH) {
         out.strokes.push(StrokeSegment {
             p0: p1,
-            width_px,
+            width_px: meta.width_px,
             p1: p0,
-            object_row,
-            color_rgba: packed,
+            object_row: meta.object_row,
+            color_rgba: meta.color_rgba,
             head_kind: 1,
-            sub_id,
-            facing_oct,
+            sub_id: meta.sub_id,
+            facing_oct: meta.facing_oct,
         });
     }
 }

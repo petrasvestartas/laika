@@ -26,12 +26,7 @@ pub(crate) fn out(
     created: Vec<EntityId>,
     data: Value,
 ) -> Result<CommandOutput> {
-    Ok(CommandOutput {
-        command_id: id.to_owned(),
-        message: msg.into(),
-        created,
-        data,
-    })
+    Ok(CommandOutput::with_created(id, msg, created, data))
 }
 
 pub fn cmd_clip_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {

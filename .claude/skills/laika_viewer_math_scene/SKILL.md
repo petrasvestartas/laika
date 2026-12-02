@@ -1,6 +1,6 @@
 ---
 name: laika_viewer_math_scene
-description: The 3D side of a laika viewer stage deck - chapter header, net (named nodes or grid), points, camera, floor grid, and hand-placed points, lines, arrows, labels and pictures. Use when setting up or changing what a chapter draws on the left.
+description: The 3D side of a Laika Viewer Stage deck - chapter header, net (named nodes or grid), points, camera, floor grid, and hand-placed points, lines, arrows, labels and pictures. Use when setting up or changing what a chapter draws on the left.
 argument-hint: <chapter or scene>
 ---
 
@@ -64,11 +64,12 @@ What to remember:
 - A force diagram stands beside the structure, at named points of its own (`Q0`, `Q1`, ...), with
   no dots at its corners: the arrows meet tip to tail. Force parts are drawn there, with the walk
   order chosen so the parts lie outside the polygon (`axes: [y, x]` for one force, `[x, y]` for
-  the next); see `equilibrium/01-equilibrium.yaml`.
+  the next); see `laika_viewer/examples/stage/equilibrium/01-equilibrium.yaml`.
 - An angle mark is a `polyline` of about nine points on an arc, from the projection to the cable
   or force, in the colour of that axis, plus a `label:` + `tex:` just outside its
   middle. Keep its radius under the shorter side of the triangle; see
-  `equilibrium/01-equilibrium.yaml` (2D) and `force-density/03-projections.yaml` (3D).
+  `laika_viewer/examples/stage/equilibrium/01-equilibrium.yaml` (2D) and
+  `laika_viewer/examples/stage/force-density/03-projections.yaml` (3D).
 - Add points last in a step so they draw over the lines that meet there.
 - Pictures go in the column: `image: img/name.png`, files in the deck's `img/` folder.
 - The camera frames every named point, including where the net comes to rest. Add a named point

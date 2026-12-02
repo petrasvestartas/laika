@@ -4,7 +4,7 @@
 use crate::cloud_ext::push_point_cloud;
 use crate::curves::push_point;
 use crate::extract::{DisplayBatch, ExtractLimits, extract_geometry};
-use crate::octahedral::{NO_NORMAL, oct32_decode};
+use crate::octahedral::{NO_NORMAL, OCT_NORMAL_UNLIT, oct32_decode};
 use laika_rs::{BRep, Geometry, Line, Mesh, Point, PointCloud, Primitives, Vector};
 use std::rc::Rc;
 
@@ -119,7 +119,7 @@ fn point_cloud_encodes_negative_spacing_and_lod_point_ids_while_cad_point_is_pos
     push_point_cloud(&mut b0, &cloud, 0, [0.8; 4], ExtractLimits::default()).unwrap();
     assert_eq!(
         (b0.markers.len(), b0.markers[0].normal_oct),
-        (100, 0x8000_8001)
+        (100, OCT_NORMAL_UNLIT)
     );
     assert!((b0.markers[0].radius_px + 10.0).abs() < 1.0e-4);
 

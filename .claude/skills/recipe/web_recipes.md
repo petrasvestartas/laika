@@ -1,6 +1,6 @@
 # Web App Recipes
 
-Composable geometry recipes using session API. Each recipe shows all 3 languages with correct, tested API calls.
+Composable geometry recipes using the Laika geometry kernel API (`laika_cpp`, `laika_py`, `laika_rs`). Each recipe shows all 3 languages with tested API calls.
 
 ## Circle + Subdivide into N Points
 
@@ -232,11 +232,12 @@ let p = cyl.point_at(0.0, 0.5);
 **C++:**
 ```cpp
 #include "mesh.h"
+#include "point.h"
 Mesh mesh;
-mesh.add_vertex(Vertex(0,0,0));
-mesh.add_vertex(Vertex(1,0,0));
-mesh.add_vertex(Vertex(2,0,0));
-mesh.add_vertex(Vertex(0,1,0));
+mesh.add_vertex(Point(0, 0, 0));
+mesh.add_vertex(Point(1, 0, 0));
+mesh.add_vertex(Point(2, 0, 0));
+mesh.add_vertex(Point(0, 1, 0));
 mesh.add_face({0, 1, 3});
 mesh.add_face({1, 2, 3});
 ```
@@ -244,27 +245,27 @@ mesh.add_face({1, 2, 3});
 **Python:**
 ```python
 from laika_py import Mesh
-from laika_py import Vertex
+from laika_py import Point
 mesh = Mesh()
-mesh.add_vertex(Vertex(0,0,0))
-mesh.add_vertex(Vertex(1,0,0))
-mesh.add_vertex(Vertex(2,0,0))
-mesh.add_vertex(Vertex(0,1,0))
+mesh.add_vertex(Point(0, 0, 0))
+mesh.add_vertex(Point(1, 0, 0))
+mesh.add_vertex(Point(2, 0, 0))
+mesh.add_vertex(Point(0, 1, 0))
 mesh.add_face([0, 1, 3])
 mesh.add_face([1, 2, 3])
 ```
 
 **Rust:**
 ```rust
-use crate::mesh::Mesh;
-use crate::vertex::Vertex;
+use crate::Mesh;
+use crate::Point;
 let mut mesh = Mesh::new();
-mesh.add_vertex(Vertex::new(0.0, 0.0, 0.0));
-mesh.add_vertex(Vertex::new(1.0, 0.0, 0.0));
-mesh.add_vertex(Vertex::new(2.0, 0.0, 0.0));
-mesh.add_vertex(Vertex::new(0.0, 1.0, 0.0));
-mesh.add_face(&[0, 1, 3]);
-mesh.add_face(&[1, 2, 3]);
+mesh.add_vertex(Point::new(0.0, 0.0, 0.0), None);
+mesh.add_vertex(Point::new(1.0, 0.0, 0.0), None);
+mesh.add_vertex(Point::new(2.0, 0.0, 0.0), None);
+mesh.add_vertex(Point::new(0.0, 1.0, 0.0), None);
+mesh.add_face(vec![0, 1, 3], None);
+mesh.add_face(vec![1, 2, 3], None);
 ```
 
 ## API Quick Reference

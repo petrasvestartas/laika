@@ -1,11 +1,13 @@
-//! Headless `laika-viewer-cli`: executes dotted engine commands, serves pure-Rust MCP
-//! over stdio, renders offscreen WGPU PNG snapshots + Wood-style tutorial figures, and
-//! compiles all tutorial stages one-by-one (`verify-stages`).
+//! Headless `laika-viewer-cli`: executes dotted commands & JSON ops (`exec`), serves
+//! pure-Rust MCP over stdio (`mcp` / `serve`), inspects & converts scenes (`inspect`,
+//! `convert`), renders WGPU stills + tutorial galleries, and runs `verify-stages`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 #[cfg(not(target_arch = "wasm32"))]
 mod audit;
+#[cfg(not(target_arch = "wasm32"))]
+mod cli_ops;
 #[cfg(not(target_arch = "wasm32"))]
 mod gallery;
 #[cfg(not(target_arch = "wasm32"))]
@@ -31,14 +33,9 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod cli {
-    use laika_viewer_doc::Document;
-    use laika_viewer_engine::{COMMANDS, run_by_id, run_command_line};
-    use laika_viewer_geometry::GizmoHandle;
-    use laika_viewer_io::{export_document_obj, open_document_path, save_laika_archive};
+    use crate::cli_ops::{load_cli_input, run_convert, run_exec, run_inspect};
+    use laika_viewer_engine::COMMANDS;
     use laika_viewer_mcp::McpServer;
-    use laika_viewer_render::{
-        GizmoDrawState, RenderDevice, encode_rgba_png, render_scene_with_options,
-    };
     use serde_json::json;
     use std::io::{self, BufRead, Write};
     use std::path::Path;
@@ -47,7 +44,9 @@ mod cli {
         let args: Vec<String> = std::env::args().skip(1).collect();
         match args.first().map(String::as_str) {
             Some("exec") => run_exec(&args[1..]),
-            Some("mcp") => run_mcp(),
+            Some("mcp" | "serve") => run_mcp(&args[1..]),
+            Some("inspect") => run_inspect(&args[1..]),
+            Some("convert") => run_convert(&args[1..]),
             Some("schema") => run_schema(),
             Some("render-tutorials") => {
                 let out = args
@@ -63,9 +62,12 @@ mod cli {
             Some("-h" | "--help" | "help") | None => {
                 println!(
                     "Usage:\n  \
-                     laika-viewer-cli exec [--open <file>] [--cmd <line>]... [--save <out.laika>] [--export-obj <out.obj>] [--render <out.png>]\n  \
+                     laika-viewer-cli exec [<file>...] [--open <file>] [--cmd <line>]... [--op <json>]... [--save <out.laika>] [--export-obj <out.obj>] [--render <out.png|out.ppm>]\n  \
+                     laika-viewer-cli inspect <file>\n  \
+                     laika-viewer-cli convert <in> <out.laika|out.session|out.obj>\n  \
                      laika-viewer-cli render-pb <out.png|out.ppm> <in.pb>\n  \
-                     laika-viewer-cli mcp\n  \
+                     laika-viewer-cli mcp [--open <file>]\n  \
+                     laika-viewer-cli serve [--stdio] [--open <file>]\n  \
                      laika-viewer-cli schema\n  \
                      laika-viewer-cli render-tutorials [out_dir]\n  \
                      laika-viewer-cli verify-stages"
@@ -76,137 +78,22 @@ mod cli {
         }
     }
 
-    fn run_exec(args: &[String]) -> Result<(), String> {
-        let mut doc = Document::new();
-        let mut cmds: Vec<String> = Vec::new();
-        let (mut save_path, mut obj_path, mut png_path) = (None, None, None);
-        let (mut width, mut height) = (1_280_u32, 720_u32);
-        let (mut show_gizmo, mut gizmo_handle) = (false, None);
-
+    fn run_mcp(args: &[String]) -> Result<(), String> {
+        let mut srv = McpServer::default();
         let mut i = 0;
         while i < args.len() {
             match args[i].as_str() {
+                "--stdio" => {}
                 "--open" => {
                     i += 1;
                     let p = args.get(i).ok_or("missing path after --open")?;
-                    load_cli_input(&mut doc, p)?;
+                    load_cli_input(&mut srv.doc, p, true)?;
                 }
-                "--cmd" => {
-                    i += 1;
-                    cmds.push(args.get(i).ok_or("missing line after --cmd")?.clone());
-                }
-                "--save" => {
-                    i += 1;
-                    save_path = Some(args.get(i).ok_or("missing path after --save")?.clone());
-                }
-                "--export-obj" => {
-                    i += 1;
-                    obj_path = Some(
-                        args.get(i)
-                            .ok_or("missing path after --export-obj")?
-                            .clone(),
-                    );
-                }
-                "--render" => {
-                    i += 1;
-                    png_path = Some(args.get(i).ok_or("missing path after --render")?.clone());
-                }
-                "--width" => {
-                    i += 1;
-                    width = args
-                        .get(i)
-                        .ok_or("missing width")?
-                        .parse()
-                        .map_err(|_| "bad --width")?;
-                }
-                "--height" => {
-                    i += 1;
-                    height = args
-                        .get(i)
-                        .ok_or("missing height")?
-                        .parse()
-                        .map_err(|_| "bad --height")?;
-                }
-                "--gizmo" => show_gizmo = true,
-                "--gizmo-handle" => {
-                    i += 1;
-                    let id: u32 = args
-                        .get(i)
-                        .ok_or("missing id after --gizmo-handle")?
-                        .parse()
-                        .map_err(|_| "bad --gizmo-handle id")?;
-                    gizmo_handle = GizmoHandle::from_shader_id(id);
-                    show_gizmo = true;
-                }
-                other => return Err(format!("unknown exec flag `{other}`")),
+                s if !s.starts_with('-') => load_cli_input(&mut srv.doc, s, true)?,
+                other => return Err(format!("unknown mcp/serve flag `{other}`")),
             }
             i += 1;
         }
-
-        for line in &cmds {
-            let out = run_command_line(&mut doc, line).map_err(|e| e.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&out).map_err(|e| e.to_string())?
-            );
-        }
-
-        if let Some(p) = save_path {
-            let bytes = save_laika_archive(&mut doc).map_err(|e| e.to_string())?;
-            write_with_dirs(&p, &bytes)?;
-        }
-        if let Some(p) = obj_path {
-            write_with_dirs(&p, export_document_obj(&doc).as_bytes())?;
-        }
-        if let Some(p) = png_path {
-            if doc.records.is_empty() {
-                let _ = run_by_id(&mut doc, "doc.demo_scene", &json!({}));
-            }
-            let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
-            let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
-            let gs = show_gizmo
-                .then(|| doc.active_gizmo())
-                .flatten()
-                .map(|gizmo| GizmoDrawState {
-                    gizmo,
-                    active_handle: gizmo_handle,
-                });
-            let opts = doc.display.to_render_options();
-            let rgba = render_scene_with_options(
-                &rd,
-                &pkt,
-                &doc.camera,
-                &doc.cplane,
-                width,
-                height,
-                doc.theme.viewport_bg,
-                &opts,
-                gs.as_ref(),
-            )
-            .map_err(|e| e.to_string())?;
-            let png = encode_rgba_png(width, height, &rgba).map_err(|e| e.to_string())?;
-            write_with_dirs(&p, &png)?;
-        }
-        Ok(())
-    }
-
-    fn write_with_dirs(path: &str, bytes: &[u8]) -> Result<(), String> {
-        if let Some(parent) = Path::new(path).parent()
-            && !parent.as_os_str().is_empty()
-        {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(path, bytes).map_err(|e| e.to_string())
-    }
-
-    fn load_cli_input(doc: &mut Document, path: &str) -> Result<(), String> {
-        open_document_path(doc, Path::new(path))
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-    }
-
-    fn run_mcp() -> Result<(), String> {
-        let mut srv = McpServer::default();
         let stdin = io::stdin();
         let mut stdout = io::stdout().lock();
         for line in stdin.lock().lines() {

@@ -1,13 +1,14 @@
-//! 3D spatial descriptor (`Spatial`, `SpatialKind`), `laika_rs` kernel morphing (`Point::lerp`,
-//! `Line::lerp`, `Polyline::morph`), and Liang–Barsky segment-box intersection length.
+//! 3D spatial descriptor (`Spatial`, `SpatialKind`), register-based `[f64; 3]` point/line
+//! morphing (`Polyline::morph` for differing vertex counts), and Liang–Barsky clipping.
 
 use crate::deck::{Content, Pos};
 use crate::eval;
 use crate::object::Obj;
 use crate::run_types::Stage;
+use crate::spatial_geom::lerp3;
 use crate::tex::Rgba;
 use crate::tween::{smooth, with_alpha};
-use laika_rs::{Line, Point, Polyline};
+use laika_rs::Polyline;
 
 /// One 3D scene primitive emitted by `Stage::frame` for synchronization into the 3D viewport.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,21 +114,20 @@ impl Stage {
             return live;
         };
         let t = smooth(((now - t0) / dur).clamp(0.0, 1.0));
-        let pt = |p: &[f64; 3]| Point::new(p[0], p[1], p[2]);
-        let xyz = |p: Point| [p[0], p[1], p[2]];
         match (from.as_slice(), live.as_slice()) {
-            ([a], [b]) => vec![xyz(Point::lerp(&pt(a), &pt(b), t))],
-            ([a0, a1], [b0, b1]) => {
-                let from = Line::from_points(&pt(a0), &pt(a1));
-                let to = Line::from_points(&pt(b0), &pt(b1));
-                let line = Line::lerp(&from, &to, t);
-                vec![xyz(line.start()), xyz(line.end())]
+            ([a], [b]) => vec![lerp3(*a, *b, t)],
+            ([a0, a1], [b0, b1]) => vec![lerp3(*a0, *b0, t), lerp3(*a1, *b1, t)],
+            (a, b) if a.len() >= 2 && a.len() == b.len() => {
+                a.iter().zip(b).map(|(&p, &q)| lerp3(p, q, t)).collect()
             }
             (a, b) if a.len() >= 2 && b.len() >= 2 => {
-                let from = Polyline::new(a.iter().map(pt).collect());
-                let to = Polyline::new(b.iter().map(pt).collect());
-                let morph = Polyline::morph(&from, &to, t);
-                morph.get_points().into_iter().map(xyz).collect()
+                let pa = Polyline::from_coords(a.iter().copied().flatten().collect());
+                let pb = Polyline::from_coords(b.iter().copied().flatten().collect());
+                Polyline::morph(&pa, &pb, t)
+                    .coords
+                    .as_chunks::<3>()
+                    .0
+                    .to_vec()
             }
             _ => live,
         }
@@ -135,7 +135,7 @@ impl Stage {
 
     pub(crate) fn geo_spatial(&self, o: &Obj, now: f64, grow: f32, alpha: f32) -> Vec<Spatial> {
         let pts = self.geo_points(o, now);
-        let base = o.colors.get(&usize::MAX).map_or(o.color, |c| c.at(now));
+        let base = o.object_tint.as_ref().map_or(o.color, |c| c.at(now));
         let color = with_alpha(base, alpha * o.opacity * (1.0 - 0.7 * o.dim.at(now)));
         let pt_scale = if matches!(o.content, Content::Point(_)) && o.size < 4.0 {
             o.size.clamp(0.4, 2.0)
