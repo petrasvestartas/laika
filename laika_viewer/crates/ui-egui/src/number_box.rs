@@ -195,7 +195,7 @@ pub fn show_number_box(
             let f = Frame::new()
                 .fill(Color32::WHITE)
                 .stroke(Stroke::new(1.0_f32, Color32::from_gray(205)))
-                .corner_radius(4.0)
+                .corner_radius(0.0)
                 .inner_margin(6.0);
             f.show(ui, |ui| {
                 ui.horizontal(|ui| {

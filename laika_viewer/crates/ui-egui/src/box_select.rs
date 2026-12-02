@@ -88,7 +88,7 @@ impl BoxSelectState {
         Some(format!("{hits} {verb} · {total} selected"))
     }
 
-    /// Paint Window (solid border + wash) or Crossing (dashed border + wash) overlay.
+    /// Paint Window (solid hairline border) or Crossing (dashed hairline border) marquee.
     pub fn paint(&self, painter: &egui::Painter) {
         let (Some(down), Some(mode)) = (self.down, self.mode()) else {
             return;
@@ -102,23 +102,13 @@ impl BoxSelectState {
             r.left_top(),
         ];
         if mode == BoxMode::Window {
-            painter.rect_filled(
-                r,
-                0.0,
-                egui::Color32::from_rgba_unmultiplied(70, 130, 190, 44),
-            );
             painter.line(
                 pts.to_vec(),
-                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(42, 96, 156)),
+                egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(22, 24, 26)),
             );
         } else {
-            painter.rect_filled(
-                r,
-                0.0,
-                egui::Color32::from_rgba_unmultiplied(120, 130, 135, 36),
-            );
-            let pen = egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(76, 82, 88));
-            painter.extend(egui::Shape::dashed_line(&pts, pen, 8.0, 5.0));
+            let pen = egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(93, 95, 88));
+            painter.extend(egui::Shape::dashed_line(&pts, pen, 7.0, 5.0));
         }
     }
 }

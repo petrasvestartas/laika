@@ -10,7 +10,7 @@ Build `laika-viewer-mesh` (`octahedral`, `layout`, `rebase`, `curves`, `brep_ext
 
 `laika-viewer-mesh` converts `laika_rs` CAD geometry and point clouds into GPU-ready `DisplayBatch` buffers on the CPU without `wgpu`:
 
-1. **`octahedral.rs`:** `oct32` (`Snorm16x2`) encodes surface normals within `< 0.014°` in `4 B`, while `oct16×2` (`Snorm8x4`) packs two adjacent face normals `(n0, n1)` into `StrokeSegment.facing_oct`.
+1. **`octahedral.rs`:** `oct32` (`Snorm16x2` / `unpack2x16snorm`) encodes surface normals within `< 0.014°` in `4 B`, while `pack_facing_oct16` packs two `Snorm8x2` adjacent face normals `(n0, n1)` into `StrokeSegment.facing_oct` (`unpack4x8snorm`).
 2. **`layout.rs`, `rebase.rs`:** `GpuVertex` (`24 B`), `InstanceRow` (`112 B`), `StrokeSegment` (`48 B`), and `MarkerDot` (`32 B`) enforce `#[repr(C)]` `Pod` strides while `AnchorRebase` subtracts a `50 m`-hysteresis `f64` anchor (`1 ULP ≤ 3.91 µm`).
 3. **`brep_ext.rs`, `nurbs_ext.rs`, `mesh_ext.rs`:** Per-face `BRep` trimming evaluates 2D `pcurve` normals (`dot3 > cos 25°`), `NurbsSurface` pairs `border ^ 1` seams, and `Mesh` walks polygon rings without diagonals, emitting naked borders and `≥ 25°` creases.
 4. **`curves.rs`, `extract.rs`:** Curves default to a `1.5 px` pen, `Element` joinery outlines orient via Newell normals, and `PointCloud` encodes negative 2D manifold spacing `radius_px = -√((e0 · e1) / drawn)`.

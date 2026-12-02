@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-stage` (`61` files) combining an OpenType `MATH` TeX typesetter, 3-pass `LCS` formula morphing, rounded sign matrices, Schek Force Density and Block Thrust Network Analysis solvers, and a 3D-Left / 2D-Right `Scene3` bridge across `14` decks.
+Build `laika-viewer-stage` (`61` files) combining an OpenType `MATH` TeX typesetter, 3-pass `LCS` formula morphing, sign-colored matrices, Schek Force Density and Block Thrust Network Analysis solvers, and a 3D-Left / 2D-Right `Scene3` bridge across `14` decks.
 
 ![Interactive Thrust Network Analysis & Force Density Stage presentation: 3D form and force diagrams on the left, OpenType MATH TeX equations and matrices on the right](../screenshots/tutorials/t13.png)
 
@@ -12,7 +12,7 @@ Build `laika-viewer-stage` (`61` files) combining an OpenType `MATH` TeX typeset
 
 - **OpenType `MATH` layout (`font_types.rs`, `font.rs`, `tex_symbols.rs`, `tex_box.rs`, `tex_stretch.rs`, `tex_frac_delim.rs`):** `Fonts` parses four `NewCM` `8.1.1` faces (`MATH`, `TEXT`, `BOLD`, `MONO`), normalizing `41` `MATHConstants` fields into `em` ratios so `Ctx` typesets `1/18 em` (`mu`) atom lists, fractions, radicals, scripts, and extensible delimiters.
 - **Glyph/halo atlas and 4-layer pullback (`paint_atlas.rs`, `paint_prims.rs`, `paint_logos.rs`, `paint_slide.rs`, `flat.rs`, `spatial.rs`):** `Atlas` packs unhinted `swash` masks and `dilate_alpha` Euclidean halos into a `2048 × 2048` texture while `paint_slide.rs` layers shafts, label halos, `24.0 × 14.4 px` arrowheads, open-ring nodes, and glyph ink.
-- **3-pass `LCS` morphs and sign matrices (`morph.rs`, `matrix.rs`, `run_overlays.rs`):** `match_prims` pairs `map:` selectors, `{{part}}` spans, and `Shape::ident()` `lcs` matches along quintic `smooth(t)` trajectories, while `Stage::matrix` builds `28`-vertex `#ff5c9a` / `#4c9bff` cells with BT.601 luminance contrast.
+- **3-pass `LCS` morphs and sign matrices (`morph.rs`, `matrix.rs`, `run_overlays.rs`):** `match_prims` pairs `map:` selectors, `{{part}}` spans, and `Shape::ident()` `lcs` matches along quintic `smooth(t)` trajectories, while `Stage::matrix` builds square `#ff5c9a` / `#4c9bff` cells with BT.601 luminance contrast.
 - **Force Density and Thrust Network Analysis (`net.rs`, `net_matrices.rs`, `eval.rs`, `deck_macros.rs`):** `Net` solves Schek's linear system `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F` and exposes `15` named matrices, while `project` and `walk` build Block's reciprocal form and force diagrams `Γ` and `Γ*`.
 - **Compass labels and `Scene3` `Lens` (`labels.rs`, `geometry.rs`, `view.rs`, `spatial.rs`):** `Scene3::sync_camera` locks orthographic WebGPU projection on the `split = 0.46` left pane (`p_slide = A * p_world + b`), and `Stage::place_labels` scores `32` compass slots (`9 px` and `22 px` rings) with `-15` slot hysteresis.
 
@@ -455,7 +455,7 @@ Places 3D TeX labels in `Stage::place_labels` across `16` compass directions × 
 
 ### Step 37 · `crates/stage/src/matrix.rs`
 
-Lays out rounded sign-coloured matrices (`#ff5c9a` positive, `#4c9bff` negative, `pattern` above `14 × 14`) with BT.601 luminance ink contrast.
+Lays out square sign-coloured matrices (`#ff5c9a` positive, `#4c9bff` negative, `pattern` above `14 × 14`) with BT.601 luminance ink contrast.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/matrix.rs"
@@ -511,7 +511,7 @@ Builds 2D `Content::Drawing` shapes (`Stage::flat_draws`) with `32`-vertex open-
 
 ### Step 44 · `crates/stage/src/draw.rs`
 
-Materializes pixel-space primitives in `prims_of`, builds `28`-vertex `rounded` rectangles, captures vanish `snapshot`s, and traces `box_draws`.
+Materializes pixel-space primitives in `prims_of`, builds `28`-vertex rectangle perimeters (`rounded`), captures vanish `snapshot`s, and traces `box_draws`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/draw.rs"
@@ -583,7 +583,7 @@ Maps `1600 × 900` slide coordinates onto landscape letterboxed rects or portrai
 
 ### Step 53 · `crates/stage/src/paint_prims.rs`
 
-Batches quantized glyph and `4.5 px` `LABEL_HALO` quads into `egui::Mesh` draws (`Out`), flushing before rounded cells, images, or strokes.
+Batches quantized glyph and `4.5 px` `LABEL_HALO` quads into `egui::Mesh` draws (`Out`), flushing before matrix cells, images, or strokes.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/paint_prims.rs"
@@ -681,10 +681,8 @@ cargo xtest -p laika-viewer-stage -- a_grid_has_the_cables_of_its_rows_and_colum
 
 **Why does `Stage` pair OpenType `MATH` primitives via 3-pass `match_prims` instead of cross-fading rasterized equation bitmaps?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Compare cross-fading `(C_N^T Q C_N) x_N + (C_N^T Q C_F) x_F = p_N` into `D_N x_N = p_N - D_F x_F` as two images against moving matched glyph primitives across `=`.
-
-    **The answer:** `tex_box.rs` emits each glyph and rule as a vector-positioned `Prim` with `(font, gid)` identity and `{{part}}` tags, so `match_prims` interpolates `(x, y, size, color)` cleanly while keeping unhinted `swash` glyphs sharp.
+??? tip "Answer"
+    `tex_box.rs` emits each glyph and rule as a vector-positioned `Prim` with `(font, gid)` identity and `{{part}}` tags, so `match_prims` interpolates `(x, y, size, color)` across `=` while keeping unhinted `swash` glyphs sharp.
 
 ## Validation
 

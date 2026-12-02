@@ -1,4 +1,4 @@
-//! Rounded-cell matrix layout: vivid pink/blue sign fills, luminance-contrasted numeric
+//! Square-cell matrix layout: vivid pink/blue sign fills, luminance-contrasted numeric
 //! entries, sparsity patterns (`> 14 × 14`), row/column labels, and cell group indices.
 
 use crate::deck::MatrixSpec;
@@ -90,7 +90,7 @@ impl Stage {
                     shape: Shape::Rect {
                         w: mw,
                         h: mh,
-                        radius: 0.12,
+                        radius: 0.0,
                         fill: 1.0,
                         stroke: 0.0,
                     },
@@ -140,7 +140,7 @@ impl Stage {
                         shape: Shape::Rect {
                             w: cw,
                             h: ch,
-                            radius: if spec.pattern { 0.0 } else { 0.16 * ch.min(cw) },
+                            radius: 0.0,
                             fill: 1.0,
                             stroke: 0.0,
                         },

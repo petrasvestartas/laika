@@ -4,7 +4,7 @@
 
 Complete all `16` modules of `laika-viewer-render` with a hardware-scissored `19×19` `Rg32Uint` GPU picker, non-blocking native and `wasm32` `AsyncPicker` readback, 6-pass headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), and CPU vector technical sheets.
 
-![Arctic GTAO viewport highlighting a GPU-picked perforated BRep block in selection yellow alongside an axial cone core, encircling torus ring, and finite CPlane grid](../screenshots/tutorials/t05.png)
+![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
 ## How it works
 
@@ -45,8 +45,8 @@ Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four
 
 - **Flat integer varyings & asymmetric culling (`44u` vs `4u`):** Every integer field on `PickOut` carries `@interpolate(flat)`; `vs_mesh` culls `(inst.flags & 44u) != 0u` (`4 | 8 | 32`) so hidden, wireframe-only, and clipping-plane interiors never block clicks, whereas `vs_stroke` and `vs_point` cull only `(inst.flags & 4u) != 0u` so wireframe cages and `ClippingPlane` borders remain clickable.
 - **Section-plane discard parity (`is_clipped`):** Evaluates `CLIP_SLACK = 7.62939453125e-6` (`2^-17`) across all `≤ 6` `frame.clip_planes` while exempting `(flags & 32u) != 0u`, discarding sliced-away walls in `fs_pick` so clicks pass into exposed interiors.
-- **Inflated stroke quad & Reverse-Z `z_biased` (`vs_stroke`):** `vs_mesh` emits `(inst.entity_slot, v.vert_id / 3u)` (`triangle_id`), while `vs_stroke` inflates strokes to `pick_half_w = max(s.width_px, 4.0) * dpr`, tags `out.sub_id = s.sub_id | 0x80000000u` (`EDGE_SUB_TAG`), and biases depth forward via `min(clip.z * 1.0008, clip.w)` in perspective (`0.08%` closer) or `min(clip.z + 6.0e-5, 1.0)` in orthographic so front creases beat parent faces without back-edges punching through solids.
-- **Dual `PickOut.rr` point coverage (`vs_point`, `fs_pick`):** Potree splats (`d.radius_px < 0.0`) reuse `point.wgsl`'s `proj_y` integer bounds `[px_i - ir, px_i + ir + 1]`, `corner_rr`, and unbiased `ndc.z` (`out.rr ≥ 0.0`, testing `dd.x² + dd.y² ≤ in.rr` and preserving `original_point_id`), while CAD `Point`s (`d.radius_px ≥ 0.0`) emit `max(..., 4.5) * dpr` quads with `z_biased` and `out.rr = -1.0` (`length(in.uv) ≤ 1.0`).
+- **Inflated stroke quad & Reverse-Z `z_biased` (`vs_stroke`):** `vs_mesh` emits `(inst.entity_slot, v.vert_id / 3u)` (the triangle index), while `vs_stroke` inflates strokes to `pick_half_w = max(s.width_px, 4.0) * dpr`, tags `out.sub_id = s.sub_id | 0x80000000u` (`EDGE_SUB_TAG`), and biases depth forward via `min(clip.z * 1.0008, clip.w)` in perspective (`0.08%` closer) or `min(clip.z + 6.0e-5, 1.0)` in orthographic so front creases beat parent faces without back-edges punching through solids.
+- **Dual `PickOut.rr` point coverage (`vs_point`, `fs_pick`):** Potree splats (`d.radius_px < 0.0`) reuse `point.wgsl`'s `proj_y` integer bounds `[px_i - ir, px_i + ir + 1]`, `corner_rr`, and unbiased `ndc.z` (`out.rr ≥ 0.0`, testing `dd.x² + dd.y² ≤ in.rr` and preserving `d.sub_id`), while CAD `Point`s (`d.radius_px ≥ 0.0`) emit `max(..., 4.5) * dpr` quads with `z_biased` and `out.rr = -1.0` (`length(in.uv) ≤ 1.0`).
 
 ### Border-clamped `PickWindow`, filter occlusion & Euclidean tie-break (`crates/render/src/pick.rs:39:56`, `92:186`)
 
@@ -191,10 +191,8 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 **Why does `encode_pick_pass` in `pick.rs` still draw `pipes.mesh` when `filter == PickFilter::Edges`?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Consider clicking near the silhouette of an opaque `BRep` cube in `PickFilter::Edges` mode while a hidden rear crease projects behind the cursor.
-
-    **The answer:** `vs_stroke` in `pick.wgsl` does not cull back-facing edges so open shells, clipped interiors, and wireframes remain pickable; drawing `pipes.mesh` first populates `Depth32Float` so rear edges fail `GreaterEqual`, while `decode_pick_window` discards `(slot, face_id)` texels lacking `EDGE_SUB_TAG`.
+??? tip "Answer"
+    `vs_stroke` in `pick.wgsl` does not cull back-facing edges so open shells, clipped interiors, and wireframes remain pickable; drawing `pipes.mesh` first populates `Depth32Float` so rear edges fail `GreaterEqual`, while `decode_pick_window` discards `(slot, face_id)` texels lacking `EDGE_SUB_TAG`.
 
 ## Validation
 

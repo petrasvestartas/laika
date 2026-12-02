@@ -220,10 +220,8 @@ cargo xtest -p laika_viewer -- --nocapture
 
 **How does one Rust workspace produce a desktop GUI, a headless CLI/MCP server, and a zero-JS WebAssembly app without duplicating state logic?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Trace which layers depend on `wgpu` vs `egui`/`eframe` vs OS windowing across `L0`–`L5`, `mcp`, `ui-egui`, and `stage`.
-
-    **The answer:** `L0`–`L5` and `mcp` avoid UI and windowing crates so `laika-viewer-cli` runs headlessly, while `L6` (`ui-egui` and `stage`) targets `eframe` abstractly across both `eframe::run_native` and `eframe::WebRunner`.
+??? tip "Answer"
+    `L0`–`L5` and `mcp` avoid UI and windowing crates so `laika-viewer-cli` runs headlessly, while `L6` (`ui-egui` and `stage`) targets `eframe` abstractly across both `eframe::run_native` and `eframe::WebRunner`.
 
 ## Validation
 

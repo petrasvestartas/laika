@@ -1,4 +1,4 @@
-//! Slide primitive materialization (`prims_of`), rounded rectangle contours (`rounded`),
+//! Slide primitive materialization (`prims_of`), rectangle perimeter contours (`rounded`),
 //! vanish snapshots, and animated `box:` outlines.
 
 use crate::deck::Content;
@@ -26,9 +26,21 @@ pub(crate) fn fade(mut d: Draw, a: f32) -> Draw {
     d
 }
 
-/// 28-vertex rounded rectangle outline (`7` points per quarter-circle arc).
+/// 28-vertex rectangle perimeter (`r == 0.0` subdivides straight sides; `r > 0.0` arcs corners).
 pub fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<[f32; 2]> {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    if r <= 1.0e-5 {
+        let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        let mut pts = Vec::with_capacity(28);
+        for side in 0..4 {
+            let (a, b) = (corners[side], corners[(side + 1) % 4]);
+            for i in 0..7 {
+                let t = i as f32 / 7.0;
+                pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        return pts;
+    }
     let mut pts = Vec::with_capacity(28);
     let corners = [
         (x + w - r, y + r, -90.0_f32),
@@ -160,7 +172,7 @@ impl Stage {
             b[1] - pad,
             b[2] - b[0] + 2.0 * pad,
             b[3] - b[1] + 2.0 * pad,
-            5.0,
+            0.0,
         );
         if let Some(&first) = pts.first() {
             pts.push(first);

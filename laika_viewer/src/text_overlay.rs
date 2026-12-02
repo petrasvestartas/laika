@@ -122,7 +122,7 @@ impl CadTextPainter {
     }
 }
 
-/// Paint the dark single-selection nameplate pill using `Noto Sans` (zero `NewCM` dependency).
+/// Paint the square single-selection nameplate badge using `Noto Sans` (zero `NewCM` dependency).
 pub fn paint_selection_pill(painter: &egui::Painter, rect: egui::Rect, doc: &Document) {
     if doc.display.view_names || doc.selection.selected.len() != 1 {
         return;
@@ -144,12 +144,17 @@ fn paint_nameplate_pill(painter: &egui::Painter, at: egui::Pos2, name: &str) {
     if label.is_empty() {
         return;
     }
+    let ink = egui::Color32::from_rgb(22, 24, 26);
     let font = egui::FontId::proportional(13.0);
-    let galley = painter.layout_no_wrap(label.to_owned(), font, egui::Color32::WHITE);
-    let sz = galley.size();
-    let pad = egui::vec2(10.0, 4.0);
-    let rect = egui::Rect::from_center_size(at, sz + pad * 2.0);
-    let bg = egui::Color32::from_rgba_unmultiplied(12, 12, 12, 232);
-    painter.rect_filled(rect, 11.0, bg);
-    painter.galley(rect.min + pad, galley, egui::Color32::WHITE);
+    let galley = painter.layout_no_wrap(label.to_owned(), font, ink);
+    let pad = egui::vec2(8.0, 3.0);
+    let rect = egui::Rect::from_center_size(at, galley.size() + pad * 2.0);
+    painter.rect(
+        rect,
+        0.0,
+        egui::Color32::WHITE,
+        egui::Stroke::new(1.0_f32, ink),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min + pad, galley, ink);
 }

@@ -214,10 +214,8 @@ cargo xtest -p laika-viewer-io -- imports_ascii_and_binary_le_ply_with_rgb_norma
 
 **Why does `unpack_gzip_if_needed` wrap `GzDecoder` in `.take((MAX_FILE_BYTES as u64).saturating_add(1))` instead of checking `bytes.len() <= MAX_FILE_BYTES` and calling `read_to_end`?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** A `10 MiB` `.pb.gz` stream passes `bytes.len() <= 128 MiB` yet can inflate into `10 GiB` of zeros; compare capping `take` at `MAX_FILE_BYTES` vs `MAX_FILE_BYTES + 1`.
-
-    **The answer:** `take(MAX_FILE_BYTES + 1)` stops inflation after at most `128 MiB + 1` bytes so a valid `128 MiB` stream succeeds (`out.len() == MAX_FILE_BYTES`), whereas any larger stream yields `MAX_FILE_BYTES + 1` bytes and fails `validate_bytes_len` instead of exhausting memory or silently truncating protobuf data.
+??? tip "Answer"
+    `take(MAX_FILE_BYTES + 1)` stops inflation after at most `128 MiB + 1` bytes so a valid `128 MiB` stream succeeds (`out.len() == MAX_FILE_BYTES`), whereas any larger stream yields `MAX_FILE_BYTES + 1` bytes and fails `validate_bytes_len` instead of exhausting memory or silently truncating protobuf data.
 
 ## Validation
 

@@ -1,6 +1,6 @@
 //! L6 `laika-viewer-stage`: OpenType `MATH` TeX typesetter (`NewCM` + `swash`),
 //! `compas_fd` Force Density & `compas_tna` Thrust Network Analysis presentation engine,
-//! LCS formula morphing, rounded-cell matrices, and 3D-Left / 2D-Right `Scene3` bridge.
+//! LCS formula morphing, sign-colored matrices, and 3D-Left / 2D-Right `Scene3` bridge.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 

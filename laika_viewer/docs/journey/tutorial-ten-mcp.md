@@ -114,10 +114,8 @@ printf '%s\n%s\n%s\n' \
 
 **How does building `tools/list` from `laika_viewer_engine::COMMANDS` prevent schema drift?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Consider what happens when a separate JSON manifest defines tool arguments and an engine command renames `dz` to `height`.
-
-    **The answer:** `COMMANDS` is the single compile-time source of truth in `L5`, updating `Command:` completion, CLI `schema`, and MCP `tools/list` and `tools/call` together.
+??? tip "Answer"
+    `COMMANDS` is the single compile-time source of truth in `L5`, updating `Command:` completion, CLI `schema`, and MCP `tools/list` and `tools/call` together whenever parameter names or types change.
 
 ## Validation
 

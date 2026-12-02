@@ -143,7 +143,7 @@ impl Ctx<'_> {
                     shape: Shape::Rect {
                         w: b.w,
                         h: b.h + b.d,
-                        radius: 0.15 * s,
+                        radius: 0.0,
                         fill: 0.0,
                         stroke: 0.04 * s,
                     },

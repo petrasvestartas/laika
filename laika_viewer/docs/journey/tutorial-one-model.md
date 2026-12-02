@@ -4,7 +4,7 @@
 
 Build `laika-viewer-model` (`error`, `units`, `id`, `theme`) and the WebAssembly-first Cargo workspace with panic-free lints, `+Z`-up SI `Metres` and CAD `Millimetres` guards, 1-based `EntityId` pick slots, `<area>.<thing>` `CommandId` validation, and `ThemeTokens`.
 
-![BRep box, block with hole, and NURBS sphere on the Z-up grid](../screenshots/tutorials/t01.png)
+![BRep box, block with hole, and NURBS sphere in the Z-up studio viewport](../screenshots/tutorials/t01.png)
 
 ## How it works
 
@@ -183,7 +183,7 @@ Defines 1-based `EntityId` pick-slot conversions, 0-based `LayerId`, and the val
 
 ### Step 7 · `crates/model/src/theme.rs`
 
-Defines `Rgba8` sRGB normalization and `ThemeTokens::wood_light()` with `22` semantic colour slots and `5` UI spacing constants.
+Defines `Rgba8` sRGB normalization and `ThemeTokens::wood_light()` (`corner_radius_px = 0.0`) with `22` semantic colour slots and `5` UI spacing constants.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/theme.rs"

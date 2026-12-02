@@ -378,10 +378,8 @@ cargo xtest -p laika-viewer-render -- gizmo_mesh_is_finite_bounded_and_covers_al
 
 **Why does `SectionPass` pre-allocate `MAX_CLIP_PLANES + 1` (`7`) `CapUniform` buffers instead of calling `queue.write_buffer` on one `80 B` buffer inside `for p in 0..n`?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Trace when `rd.queue.write_buffer` executes relative to `enc.begin_render_pass(...)` when encoding multiple clip planes plus `encode_points_edl` before `rd.queue.submit(...)`.
-
-    **The answer:** All `queue.write_buffer` calls queued before `queue.submit` resolve before the GPU executes any pass in `enc`. Reusing one `80 B` buffer would overwrite earlier planes with the final write (`plane = 0, edl = 0.25`); indexing `ubo_bufs[0..6]` per plane and `ubo_bufs[6]` for `fs_edl` preserves each pass's uniform state.
+??? tip "Answer"
+    All `queue.write_buffer` calls queued before `queue.submit` resolve before the GPU executes any pass in `enc`. Reusing one `80 B` buffer would overwrite earlier planes with the final write (`plane = 0, edl = 0.25`); indexing `ubo_bufs[0..6]` per plane and `ubo_bufs[6]` for `fs_edl` preserves each pass's uniform state.
 
 ## Validation
 

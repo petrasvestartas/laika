@@ -228,10 +228,8 @@ cargo xtest -p laika-viewer-doc -- undo_and_redo_restore_exact_document_records_
 
 **Why does `move_control_point` multiply `w_mm` by `world_xform.inverse()` before calling `NurbsSurface::set_cv` or `Polyline::set_point`?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Trace how `build_scene_packet` and `control_net` map a local control vertex `p_local` when an entity carries world transform `M`.
-
-    **The answer:** `Session` stores local coordinates and applies `M = world_xform` at display and picking time (`p_world = M · p_local`). Writing `w_mm` directly into local CVs would apply `M` twice (`M · w_mm`); multiplying by `M⁻¹` (`lp = M⁻¹ · w_mm`) satisfies `M · lp = w_mm`.
+??? tip "Answer"
+    `Session` stores local coordinates and applies `M = world_xform` at display and picking time (`p_world = M · p_local`). Writing `w_mm` directly into local CVs would apply `M` twice (`M · w_mm`); multiplying by `M⁻¹` (`lp = M⁻¹ · w_mm`) satisfies `M · lp = w_mm`.
 
 ## Validation
 

@@ -165,10 +165,8 @@ cargo xtest -p laika-viewer-cli -- --nocapture
 
 **Why does `verify-stages` share `CARGO_TARGET_DIR` across all 13 materialized directories while deleting each `stage_dir` after checking?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Compare `13` separate `wgpu`, `naga`, `egui`, and `laika_rs` `target/` caches (`> 32 GiB`) against a single shared artifact directory.
-
-    **The answer:** Sharing `CARGO_TARGET_DIR` compiles external dependencies once while recompiling each stage's workspace crates cleanly with `CARGO_INCREMENTAL=0` and minimal disk usage.
+??? tip "Answer"
+    Sharing `CARGO_TARGET_DIR` compiles external dependencies (`wgpu`, `naga`, `egui`, `laika_rs`) once instead of `13` times while recompiling each stage's workspace crates cleanly with `CARGO_INCREMENTAL=0` and minimal disk usage.
 
 ## Validation
 

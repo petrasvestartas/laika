@@ -400,10 +400,8 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 **Why does `cmd_surface_four_points` reorder perimeter corners `[a, b, c, d]` into `[a, d, b, c]` before calling `NurbsSurface::create(false, false, 1, 1, 2, 2, &pts)`?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Compare counter-clockwise loop order `a = (0, 0), b = (1, 0), c = (1, 1), d = (0, 1)` against row-major `2×2` grid order `[P(0,0), P(0,1), P(1,0), P(1,1)]`.
-
-    **The answer:** Passing `[a, b, c, d]` sets `P_10 = c` and `P_11 = d`, crossing the `u = 1` edge with the diagonal into a self-intersecting bowtie; `[a, d, b, c]` aligns `a -> b` along `u` and `a -> d` along `v`.
+??? tip "Answer"
+    Passing counter-clockwise perimeter corners `[a, b, c, d]` into row-major `[P(0,0), P(0,1), P(1,0), P(1,1)]` sets `P_10 = c` and `P_11 = d`, crossing the `u = 1` edge into a self-intersecting bowtie; `[a, d, b, c]` aligns `a -> b` along `u` and `a -> d` along `v`.
 
 ## Validation
 

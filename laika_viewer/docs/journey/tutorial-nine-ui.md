@@ -106,7 +106,7 @@ pub use laika_viewer_ui_egui as ui;
 
 ## Core code walkthrough
 
-### CPU ray picking, `slide_plane`, and 7-tier `OSnap` (`crates/ui-egui/src/picking.rs:45:162`, `crates/ui-egui/src/picking.rs:177:244`, `crates/ui-egui/src/hover.rs:166:185`, `crates/ui-egui/src/object_drag.rs:223:262`)
+### CPU ray picking, `slide_plane`, and 7-tier `OSnap` (`crates/ui-egui/src/picking.rs:45:162`, `crates/ui-egui/src/picking.rs:177:244`, `crates/ui-egui/src/hover.rs:166:185`, `crates/ui-egui/src/object_drag.rs:222:262`)
 
 ![3D Kay-Kajiya AABB slab culling, Möller-Trumbore ray-triangle hit, and horizon-safe slide_plane switch](../screenshots/tutorials/explain-09-ui.png)
 
@@ -129,17 +129,17 @@ pub use laika_viewer_ui_egui as ui;
 ```
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:223:262"
+--8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:222:262"
 ```
 
 `slide_plane` keeps drags on `doc.cplane` when `|fwd · z| >= 0.18` (above `10.4°`) and switches to `WorldXZ` or `WorldYZ` near the horizon. `resolve_target` merges unselected `collect_packet_snaps` (`exclude_sel = true`) with `collect_ray_nearest`, evaluates all 7 `SnapKind` tiers inside `12 px`, and projects the winning snap badge via `project_anchored_pixels`.
 
-### Window vs Liang–Barsky Crossing marquee and Jordan `Lasso` (`crates/ui-egui/src/box_select.rs:127:165`, `crates/ui-egui/src/lasso.rs:30:48`, `crates/ui-egui/src/lasso.rs:160:176`)
+### Window vs Liang–Barsky Crossing marquee and Jordan `Lasso` (`crates/ui-egui/src/box_select.rs:117:155`, `crates/ui-egui/src/lasso.rs:30:48`, `crates/ui-egui/src/lasso.rs:160:176`)
 
 ![Window vs Liang-Barsky Crossing marquee selection and dyadic-decimated Jordan even-odd Lasso](../screenshots/tutorials/explain-09-marquee-lasso.png)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:127:165"
+--8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:117:155"
 ```
 
 ```rust
@@ -154,12 +154,12 @@ pub use laika_viewer_ui_egui as ui;
 - **Right-to-left `Crossing` (`cursor.x < down.x`):** Selects `r` if any sample lies in `[min, max]`, any edge clips via Liang–Barsky `segment_intersects_rect`, or a large triangle contains the marquee centre `in_tri(ctr, a, b, c)`.
 - **Dyadic-decimated `Lasso` (`LassoState`):** `follow` samples at `MIN_SPACING_PT = 2.0`, compacts `MAX_LASSO_POINTS = 4_096` to `2,048` odd vertices while doubling `spacing`, and classifies points with `-X` Jordan ray crossings in `point_in_polygon_even_odd`.
 
-### Mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/touch.rs:108:154`)
+### Mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/touch.rs:107:154`)
 
 ![8 px mouse vs 18 px mobile fingertip 3D Gumball hit cylinders, GizmoNumberBox, and 2-finger pinch cancellation](../screenshots/tutorials/explain-09-touch-gumball.png)
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/touch.rs:108:154"
+--8<-- "laika_viewer/crates/ui-egui/src/touch.rs:107:154"
 ```
 
 - **Dual hit apertures:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit.
@@ -451,10 +451,8 @@ cargo xtest -p laika-viewer-ui-egui -- dropped_potree2_trio_decodes_octree_and_f
 
 **Why does `ViewportTarget` render into dedicated `(Rgba8Unorm, Depth32Float)` offscreen textures instead of drawing inside `egui`'s swapchain pass?**
 
-??? tip "Think first — click to reveal how to work it out and the answer"
-    **How to work it out:** Compare `egui`'s 2D swapchain pass (platform-varying surface format, no persistent `Depth32Float`) against our 6-pass Reverse-Z pipeline where EDL, GTAO, and `ribbon.wgsl` sample `depth_view` as a texture.
-
-    **The answer:** Dedicated `(Rgba8Unorm, Depth32Float)` textures decouple Reverse-Z depth clearing, depth-sampled post passes, and `frame_signature` caching (`0` passes when idle) from OS and browser swapchain formats.
+??? tip "Answer"
+    Dedicated `(Rgba8Unorm, Depth32Float)` textures decouple Reverse-Z depth clearing, depth-sampled post passes (EDL, GTAO, and `ribbon.wgsl`), and `frame_signature` caching (`0` passes when idle) from OS and browser swapchain formats.
 
 ## Validation
 

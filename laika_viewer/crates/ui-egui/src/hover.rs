@@ -184,7 +184,7 @@ pub(crate) fn slide_plane(doc: &Document, origin_mm: [f64; 3]) -> CPlane {
     }
 }
 
-/// Paint a crisp CAD `OSnap` square marker and dark pill badge (`End`, `Mid`, `Cen`, `Vtx`, `Near`, `Grid`).
+/// Paint a crisp CAD `OSnap` square marker and square white badge (`End`, `Mid`, `Cen`, `Vtx`, `Near`, `Grid`).
 pub fn paint_osnap_badge(painter: &egui::Painter, at: egui::Pos2, kind: SnapKind) {
     let sq = egui::Rect::from_center_size(at, egui::vec2(9.0, 9.0));
     let (amber, mid) = (
@@ -200,21 +200,20 @@ pub fn paint_osnap_badge(painter: &egui::Painter, at: egui::Pos2, kind: SnapKind
     painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.6_f32, amber), mid);
     painter.circle_filled(at, 1.8, amber);
 
+    let ink = egui::Color32::from_rgb(22, 24, 26);
     let font = egui::FontId::proportional(12.5);
-    let galley = painter.layout_no_wrap(kind.badge_label().into(), font, egui::Color32::WHITE);
-    let (w, h) = (galley.size().x + 12.0, galley.size().y + 6.0);
-    let pill =
+    let galley = painter.layout_no_wrap(kind.badge_label().into(), font, ink);
+    let (w, h) = (galley.size().x + 10.0, galley.size().y + 5.0);
+    let tag =
         egui::Rect::from_center_size(at + egui::vec2(10.0 + w * 0.5, -14.0), egui::vec2(w, h));
-    painter.rect_filled(
-        pill,
-        h * 0.5,
-        egui::Color32::from_rgba_unmultiplied(18, 22, 26, 232),
-    );
-    painter.galley(
-        pill.center() - galley.size() * 0.5,
-        galley,
+    painter.rect(
+        tag,
+        0.0,
         egui::Color32::WHITE,
+        egui::Stroke::new(1.0_f32, ink),
+        egui::StrokeKind::Inside,
     );
+    painter.galley(tag.center() - galley.size() * 0.5, galley, ink);
 }
 
 #[cfg(test)]

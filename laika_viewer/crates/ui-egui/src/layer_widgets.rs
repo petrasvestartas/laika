@@ -61,7 +61,7 @@ pub fn draw_expand_arrow(
         let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
         if resp.hovered() {
             ui.painter()
-                .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
+                .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
         }
         let pts = if open {
             vec![at(-4.0, -2.0), at(4.0, -2.0), at(0.0, 3.0)]
@@ -89,7 +89,7 @@ pub fn draw_vis_icon(
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
+            .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
     let scale = row_h / 18.0;
     let c = rect.center();
@@ -110,10 +110,7 @@ pub fn draw_vis_icon(
     let stroke = Stroke::new(1.4_f32, stroke_col);
     let fill = match (own_on, effective_on) {
         (true, true) => to_color32(tokens.lamp_lit),
-        (true, false) => {
-            let l = tokens.lamp_lit;
-            Color32::from_rgba_unmultiplied(l.r, l.g, l.b, 95)
-        }
+        (true, false) => Color32::from_rgb(232, 220, 176),
         (false, _) => Color32::TRANSPARENT,
     };
     ui.painter()
@@ -143,7 +140,7 @@ pub fn draw_lock_icon(
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
+            .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
     let scale = row_h / 18.0;
     let c = rect.center();
@@ -157,7 +154,7 @@ pub fn draw_lock_icon(
     };
     ui.painter().rect(
         Rect::from_center_size(at(0.0, 2.5), Vec2::new(10.0, 8.0) * scale),
-        1.0,
+        0.0,
         fill,
         stroke,
         egui::StrokeKind::Inside,
@@ -198,11 +195,11 @@ pub fn draw_color_swatch_popup(
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect.shrink(1.0), 3.0, to_color32(tokens.selection_bg));
+            .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
     ui.painter().rect_filled(
         Rect::from_center_size(rect.center(), Vec2::splat(row_h * 0.5)),
-        1.0,
+        0.0,
         Color32::from_rgb(shown[0], shown[1], shown[2]),
     );
     let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;

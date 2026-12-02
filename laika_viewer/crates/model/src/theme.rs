@@ -127,7 +127,7 @@ impl ThemeTokens {
             lock_closed: default_lock_closed(),
             row_selected: default_row_selected(),
             swatch_fallback: default_swatch_fallback(),
-            corner_radius_px: 2.0,
+            corner_radius_px: 0.0,
             panel_padding_px: 6.0,
             item_spacing_px: 4.0,
             row_height_px: 22.0,

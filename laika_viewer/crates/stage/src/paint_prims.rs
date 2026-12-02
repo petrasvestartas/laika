@@ -1,4 +1,4 @@
-//! Batched `egui::Mesh` glyph, Euclidean halo, rounded rectangle, picture, and path emitter.
+//! Batched `egui::Mesh` glyph, Euclidean halo, rectangle, picture, and path emitter.
 
 use crate::draw::rounded;
 use crate::paint_atlas::Atlas;
