@@ -56,22 +56,24 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 Append `laika-viewer-engine` to root `Cargo.toml` and `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/engine",
 
 # Append to [workspace.dependencies]:
 laika-viewer-engine = { path = "crates/engine" }
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-engine.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_engine as engine;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### 18-domain Command Reference Table (`114` commands in `COMMANDS`)
 

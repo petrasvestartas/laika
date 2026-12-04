@@ -27,22 +27,24 @@ Requires [Tutorial 8](tutorial-eight-commands.md). Owns **3 files** in `crates/m
 Append `"crates/mcp"` and `laika-viewer-mcp` to root `Cargo.toml`, and append `pub use laika_viewer_mcp as mcp;` to `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/mcp",
 
 # Append to [workspace.dependencies]:
 laika-viewer-mcp = { path = "crates/mcp" }
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-mcp.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_mcp as mcp;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### Two-tier JSON-RPC framing, `<area>.<thing>` / `<area>_<thing>` routing, and live resources (`crates/mcp/src/server.rs:45:228`)
 

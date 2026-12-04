@@ -35,6 +35,8 @@ Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four
 
 ## Core code walkthrough
 
+Read-only excerpts; you type each full file in **Build**.
+
 ### Sub-frustum `crop_clip`, culling masks & GPU NURBS picking (`crates/render/src/shaders/pick.wgsl:32:110`, `122:202`, `crates/render/src/shaders/nurbs_pick.wgsl:87:128`, `141:188`)
 
 Click and hover picking only inspect pixels within `R = 9 px` of the pointer. Applying an exact homogeneous shear-scale (`crop_clip`) after `frame.view_proj` maps the cursor's `[x0, x0 + w] × [y0, y0 + h]` viewport window onto `[-c.w, +c.w]²`, so hardware clipping and Reverse-Z depth occlusion run at full subpixel precision inside a fixed `19×19` attachment.

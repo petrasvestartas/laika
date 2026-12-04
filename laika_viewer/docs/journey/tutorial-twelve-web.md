@@ -44,6 +44,8 @@ Steps 1 and 2 complete the cumulative root `Cargo.toml` and `src/lib.rs` with mo
 
 ## Core code walkthrough
 
+Read-only excerpts; you type each full file in **Build**.
+
 ### End-user Rust `Viewer` API (`src/prelude.rs`, `src/viewer.rs`, `src/viewer_ops.rs`), modular Cargo `[features]`, and Web `wasm_bindgen` embedding API (`src/web_api.rs`)
 
 ```toml

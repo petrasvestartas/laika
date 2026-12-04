@@ -42,23 +42,25 @@ Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tut
 Append `"crates/mesh"`, `bytemuck` (`derive`), and `laika-viewer-mesh` to root `Cargo.toml`, and re-export `mesh` in `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/mesh",
 
 # Append to [workspace.dependencies]:
 laika-viewer-mesh = { path = "crates/mesh" }
 bytemuck = { version = "1.20", features = ["derive"] }
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-mesh.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_mesh as mesh;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### Cigolle `oct32` and `oct16×2` octahedral normal codecs (`crates/mesh/src/octahedral.rs:7:89`)
 

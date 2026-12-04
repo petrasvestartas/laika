@@ -33,11 +33,13 @@ Requires [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 10](tutorial-ten-mcp.md
 Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "apps/laika-viewer-cli",
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### CLI subcommand dispatch and `--cmd` / `--op` / `inspect` / `convert` operations (`apps/laika-viewer-cli/src/main.rs:43:79`, `apps/laika-viewer-cli/src/cli_ops.rs:114:203`)
 

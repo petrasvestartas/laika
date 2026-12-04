@@ -61,7 +61,7 @@ Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-
 Append `"crates/ui-egui"`, `"apps/laika-viewer"`, `egui`/`eframe` `=0.34.3`, and the `wasm32` DOM bindings to root `Cargo.toml`, and append `pub use laika_viewer_ui_egui as ui;` to `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/ui-egui",
     "apps/laika-viewer",
 
@@ -100,16 +100,18 @@ web-sys = { version = "0.3", features = [
     "console",
 ] }
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-ui-egui.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_ui_egui as ui;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:36:127`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:14:106`)
 

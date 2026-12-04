@@ -40,22 +40,24 @@ Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mes
 Append `laika-viewer-doc` to root `Cargo.toml` and `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/doc",
 
 # Append to [workspace.dependencies]:
 laika-viewer-doc = { path = "crates/doc" }
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-doc.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_doc as doc;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### `64 MiB` `Rc`-pinned `BatchCache`, `O(tree_depth)` `world_xform` & two-revision sync (`crates/doc/src/cache.rs:15:96`, `crates/doc/src/ext.rs:20:68`, `crates/doc/src/session_load.rs:110:192`, `crates/doc/src/bounds.rs:116:153`)
 

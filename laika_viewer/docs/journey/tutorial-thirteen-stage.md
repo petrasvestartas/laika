@@ -89,7 +89,7 @@ Requires [Tutorial 1](tutorial-one-model.md), [Tutorial 2](tutorial-two-geometry
 Append `"crates/stage"`, `laika-viewer-stage`, `ttf-parser`, and `swash` to root `Cargo.toml`, and append `pub use laika_viewer_stage as stage;` to `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/stage",
 
 # Append to [workspace.dependencies]:
@@ -97,16 +97,18 @@ laika-viewer-stage = { path = "crates/stage" }
 ttf-parser = { version = "0.25", default-features = false, features = ["opentype-layout"] }
 swash = "=0.2.10"
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-stage.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_stage as stage;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### Declarative Stage YAML decks, `/laika_viewer_math*` skills, and `FastMCP` deck verification (`examples/stage/force-density-materialization/03-net.yaml:6:29`)
 

@@ -57,7 +57,7 @@ Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo
 Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 14-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `21` modules), and re-export `render` from `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/render",
 # Append to [workspace.dependencies]:
 laika-viewer-render = { path = "crates/render" }
@@ -65,7 +65,7 @@ wgpu = "29.0"
 pollster = "0.4"
 png = "0.17"
 ab_glyph = "0.2"
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-render.workspace = true
 ```
 
@@ -89,11 +89,13 @@ pub mod widget_mesh;
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_render as render;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:112:216`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:48:74`, `crates/render/src/composer.rs:13:118`)
 

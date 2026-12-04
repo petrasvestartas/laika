@@ -35,23 +35,25 @@ Requires [Tutorial 1](tutorial-one-model.md) and sibling `../laika_rs`. Owns **1
 Append `"crates/geometry"`, `laika_rs` (`viewer-display`), and `laika-viewer-geometry` to root `Cargo.toml`, and re-export `geometry` in `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/geometry",
 
 # Append to [workspace.dependencies]:
 laika_rs = { path = "../laika_rs", default-features = false, features = ["viewer-display"] }
 laika-viewer-geometry = { path = "crates/geometry" }
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-geometry.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_geometry as geometry;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### Spherical Z-up turntable, cursor-pinned zoom, and bounding-sphere framing (`crates/geometry/src/camera.rs:119:176`)
 

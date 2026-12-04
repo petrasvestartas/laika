@@ -37,7 +37,7 @@ Requires [Tutorial 6](tutorial-six-document.md). Owns **12 files** in `crates/io
 Append `flate2`, `serde_json`, `serde_yaml_ng`, and `laika-viewer-io` to root `Cargo.toml` and `src/lib.rs`:
 
 ```toml
-# Append to [workspace].members in Cargo.toml:
+# Append to [workspace].members in root Cargo.toml:
     "crates/io",
 
 # Append to [workspace.dependencies]:
@@ -46,16 +46,18 @@ flate2 = "1"
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
 
-# Append to [dependencies]:
+# Append to [dependencies] in root Cargo.toml:
 laika-viewer-io.workspace = true
 ```
 
 ```rust
-// Append to src/lib.rs:
+// Append to root src/lib.rs (not crates/*/src/lib.rs):
 pub use laika_viewer_io as io;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### Declarative `FormatDriver` table & the 3-stage untrusted-input pipeline (`crates/io/src/driver.rs:6:120`, `crates/io/src/limits.rs:7:43`, `crates/io/src/laika_pb.rs:16:40`, `102:169`)
 

@@ -71,6 +71,8 @@ cp -r _r/laika_viewer/assets _r/laika_viewer/examples laika_viewer/ && rm -rf _r
 - **`crate-type = ["cdylib", "rlib"]`:** Builds for both WebAssembly ([Tutorial 13](tutorial-twelve-web.md)) and native.
 - **`[profile.*]`:** Optimizes dependencies in debug builds; release builds are small with thin LTO.
 
+**File: `Cargo.toml`** (workspace root):
+
 ```toml
 # One workspace = several crates sharing one build cache and lockfile.
 [workspace]
@@ -136,12 +138,16 @@ lto = "thin"                # Link-time optimization across crates.
 codegen-units = 1           # Slower compile, smaller/faster output.
 ```
 
+**File: `src/lib.rs`** (root, not `crates/model/src/lib.rs`):
+
 ```rust
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub use laika_viewer_model as model;
 ```
 
 ## Core code walkthrough
+
+Read-only excerpts; you type each full file in **Build**.
 
 ### Survey bounds and IEEE-754 `f64` vs `f32` precision (`crates/model/src/units.rs:12:52`)
 
