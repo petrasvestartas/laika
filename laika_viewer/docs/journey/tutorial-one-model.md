@@ -29,19 +29,47 @@ Starts from an empty directory and owns **7 workspace files**:
 
 ### Bootstrapping the cumulative workspace
 
-Clone sibling `laika_rs` (linked starting in [Tutorial 2](tutorial-two-geometry.md)) and copy `assets/` and `examples/` into a fresh `laika_viewer/` directory:
+Set up the folder once; Tutorials 2–13 keep adding to it. At the end of Tutorial 1 it looks like this:
 
-```sh
-mkdir -p laika-course/laika_viewer/src && cd laika-course
-git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
-git clone --depth 1 --filter=blob:none --sparse https://github.com/petrasvestartas/laika.git _r && git -C _r sparse-checkout set laika_viewer/assets laika_viewer/examples && cp -r _r/laika_viewer/assets _r/laika_viewer/examples laika_viewer/ && rm -rf _r && cd laika_viewer
+```text
+laika-course/
+├── laika_rs/                  ← geometry kernel, cloned (used from Tutorial 2)
+└── laika_viewer/
+    ├── .cargo/config.toml     ← Step 1
+    ├── Cargo.toml             ← workspace root (below)
+    ├── src/lib.rs             ← root library (below)
+    ├── assets/                ← copied
+    ├── examples/              ← copied
+    └── crates/model/
+        ├── Cargo.toml
+        └── src/
+            ├── lib.rs         ← model library (not the root one)
+            ├── units.rs
+            ├── id.rs
+            ├── error.rs
+            └── theme.rs
 ```
 
-Create the root `Cargo.toml` and `src/lib.rs` below; Tutorials 2–13 only append members, dependencies, and `pub use` lines to these two files:
+1. Make the folders and clone the kernel next to `laika_viewer/`:
 
-- **`[workspace.lints]`:** Denies `unsafe_code` and panicking macros in library and binary targets; `#![cfg_attr(test, allow(...))]` scopes `unwrap`/`expect`/`panic` to unit tests.
-- **`crate-type = ["cdylib", "rlib"]`:** Builds both the Trunk WebAssembly bundle in [Tutorial 13](tutorial-twelve-web.md) (with `getrandom` `"js"`) and native targets.
-- **`[profile.dev.package."*"] opt-level = 2`:** Compiles external crates (`laika_rs`, `wgpu`, `egui`) with optimizations in debug builds while `[profile.release]` enables `opt-level = "z"` and thin LTO.
+```sh
+mkdir -p laika-course/laika_viewer/src laika-course/laika_viewer/crates/model/src && cd laika-course
+git clone --depth 1 https://github.com/petrasvestartas/laika_rs.git
+```
+
+2. Copy `assets/` and `examples/` from the laika repo (if you already have it cloned, a plain `cp -r` works too):
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/petrasvestartas/laika.git _r
+git -C _r sparse-checkout set laika_viewer/assets laika_viewer/examples
+cp -r _r/laika_viewer/assets _r/laika_viewer/examples laika_viewer/ && rm -rf _r && cd laika_viewer
+```
+
+3. Create the root `Cargo.toml` and `src/lib.rs` below. Later tutorials only append members, dependencies and `pub use` lines to them.
+
+- **`[workspace.lints]`:** Forbids `unsafe` and panicking calls outside tests.
+- **`crate-type = ["cdylib", "rlib"]`:** Builds for both WebAssembly ([Tutorial 13](tutorial-twelve-web.md)) and native.
+- **`[profile.*]`:** Optimizes dependencies in debug builds; release builds are small with thin LTO.
 
 ```toml
 [workspace]
