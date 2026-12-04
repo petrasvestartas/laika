@@ -1,0 +1,32 @@
+# cd /home/pv/brg/code_cpp/wood_research/laika/laika_viewer && aws s3 sync examples/stage s3://laika-viewer/stage/ --delete --exclude '*' --include '*.yaml' --content-type application/yaml --cache-control no-cache --profile r2 --endpoint-url https://0520459c6817bd96c1e25fcb49461c4e.r2.cloudflarestorage.com
+# Open local: http://127.0.0.1:8770/?stage=decks/force-density/index.yaml&data=off&chapter=1&step=1
+# Open live: https://petrasvestartas.github.io/laika/?stage=force-density&chapter=1&step=1
+
+# Chapter 1: what the method gives. A net that finds its shape, and the result for one free node in plain algebra.
+
+title: FORCE DENSITY METHOD
+grid: {center: [4.5, 4.5], size: 12, step: 1}
+camera: {yaw: -52, pitch: 30}
+palette: {free: ink}
+net:
+  grid: [10, 10]
+  fixed: boundary
+  q: 1
+  load: [0, 0, 0.35]
+slides:
+  - title: FORCE DENSITY METHOD
+    steps:
+      - say: 'It was created by Klaus Linkwitz and Hans-Jörg Schek, in Stuttgart, 1971.'
+        show: [cables, fixed]
+        row:
+          - {id: linkwitz, image: {src: img/linkwitz.png, height: 6.5}}
+          - '\quad'
+          - {id: schek, image: {src: img/schek.png, height: 6.5}}
+        text: '**Klaus Linkwitz** $\qquad\qquad\qquad$ **Hans-Jörg Schek**'
+      - say: 'Goal: form-find a cable-net.'
+        show: loads
+      - say: 'The methods must have fixed points, loads and a fixed number per cable to find equilibrium.'
+        solve: true
+      - say: 'Its best-known use is the Multihalle Mannheim, 1975.'
+        image: {src: img/multihalle.png, height: 8}
+        text: '**Multihalle Mannheim**, Herzogenriedpark, 1975'

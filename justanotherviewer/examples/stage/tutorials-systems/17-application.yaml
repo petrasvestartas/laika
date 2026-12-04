@@ -1,0 +1,24 @@
+title: '17 · Real-Scene 3D Stage and Complete 388-File Viewer'
+split: 0.52
+palette: {accent: '#3057b1', free: ink}
+grid: {center: [3.0, 3.0], size: 8, step: 1, z: 0}
+camera: {yaw: -52, pitch: 28}
+net:
+  grid: [7, 7]
+  fixed: corners
+  lift: {n0_0: 2.4, n6_6: 2.4}
+  q: 1
+  rim: 4
+  load: [0, 0, 0.18]
+slides:
+  - title: 'STAGEAPP AND SCENE3 IN THE PRODUCTION VIEWER'
+    steps:
+      - say: 'StageApp drives kernel Point, Line, and Polyline rows directly inside the production 3D Scene.'
+        show: [cables, fixed]
+        eq: '\mathbf{D}_N\,\mathbf{x}_N = \mathbf{p} - \mathbf{D}_F\,\mathbf{x}_F'
+      - say: 'Solving equilibrium moves the 3D scene rows and colours member forces while the orthographic lens projects TeX.'
+        solve: true
+        show: forces
+        code: |
+          197 laika_viewer/src + 182 viewer-core/src + 9 support = 388/388 files
+          active-audit: passed: true   |   teaching: 388/388   |   cargo xtest: 626 ok

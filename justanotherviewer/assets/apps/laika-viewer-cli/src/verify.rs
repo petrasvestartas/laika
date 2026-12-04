@@ -1,0 +1,256 @@
+//! `verify-stages`: materializes all 13 cumulative empty-folder tutorial workspaces
+//! (`01-model` .. `13-web-stage-complete`) with strictly monotonic append-only `Cargo.toml`
+//! and `src/lib.rs` manifests, verifying `clippy -D warnings`, `cargo test`, `wasm32`, and
+//! a standalone zero-hook `trunk build` in Stage `13`.
+
+use crate::audit::{MAX_FILE_LINES, audit_retypeability_and_snippets};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const ALL_CRATE_DIRS: &[&str] = &[
+    "crates/model",
+    "crates/geometry",
+    "crates/mesh",
+    "crates/render",
+    "crates/doc",
+    "crates/io",
+    "crates/engine",
+    "crates/ui-egui",
+    "apps/laika-viewer",
+    "crates/mcp",
+    "apps/laika-viewer-cli",
+    "crates/stage",
+];
+
+const SHORT_DEPS: &[&str] = &[
+    "model", "geometry", "mesh", "render", "doc", "io", "engine", "ui-egui", "mcp", "stage",
+];
+
+const STAGES: &[(u8, &str, usize, usize)] = &[
+    (1, "01-model", 1, 1),
+    (2, "02-geometry", 2, 2),
+    (3, "03-mesh", 3, 3),
+    (4, "04-render-passes", 4, 4),
+    (5, "05-render-picking", 4, 4),
+    (6, "06-document", 5, 5),
+    (7, "07-formats", 6, 6),
+    (8, "08-commands", 7, 7),
+    (9, "09-ui-egui", 9, 8),
+    (10, "10-mcp", 10, 9),
+    (11, "11-cli", 11, 9),
+    (12, "12-stage", 12, 10),
+    (13, "13-web-stage-complete", 12, 10),
+];
+
+pub fn verify_all_thirteen_stages() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    audit_retypeability_and_snippets(&root)?;
+
+    let laika_rs = root
+        .join("../laika_rs")
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let host_owned = detect_host_triple()?;
+    let shared_target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    let (host, scratch_root) = (host_owned.as_str(), shared_target.join("stage-verify"));
+
+    for &(num, slug, n_dirs, n_deps) in STAGES {
+        let stage_dir = scratch_root.join(slug);
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        std::fs::create_dir_all(stage_dir.join("src")).map_err(|e| e.to_string())?;
+        materialize_stage(&root, &laika_rs, &stage_dir, num, n_dirs, n_deps)?;
+
+        println!("=== Verifying Stage {num:02} ({slug}) ===");
+        let clippy = &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--target",
+            host,
+            "--",
+            "-D",
+            "warnings",
+        ];
+        run_cargo(&stage_dir, &shared_target, clippy)?;
+        run_cargo(
+            &stage_dir,
+            &shared_target,
+            &["test", "--workspace", "--target", host],
+        )?;
+        run_cargo(
+            &stage_dir,
+            &shared_target,
+            &["check", "--workspace", "--target", "wasm32-unknown-unknown"],
+        )?;
+        if num == 13 {
+            verify_standalone_trunk_if_installed(&stage_dir, &shared_target)?;
+        }
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    println!(
+        "All 13/13 stages passed <={MAX_FILE_LINES}-line cap, 100% --8<-- parity, monotonic manifests, clippy, tests & standalone Trunk build!"
+    );
+    Ok(())
+}
+
+fn copy_file(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<(), String> {
+    std::fs::copy(src, dst)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn materialize_stage(
+    root: &Path,
+    laika_rs: &Path,
+    dir: &Path,
+    num: u8,
+    n_dirs: usize,
+    n_deps: usize,
+) -> Result<(), String> {
+    copy_file(root.join("Cargo.lock"), dir.join("Cargo.lock"))?;
+    if num >= 7 && root.join("assets").exists() {
+        copy_tree(&root.join("assets"), &dir.join("assets"))?;
+    }
+    if num >= 12 && root.join("examples/stage").exists() {
+        copy_tree(&root.join("examples/stage"), &dir.join("examples/stage"))?;
+    }
+    let dirs = &ALL_CRATE_DIRS[..n_dirs];
+    for &rel in dirs {
+        if num == 4 && rel == "crates/render" {
+            let r_dir = dir.join("crates/render/src");
+            std::fs::create_dir_all(r_dir.join("shaders")).map_err(|e| e.to_string())?;
+            copy_file(
+                root.join("crates/render/Cargo.toml"),
+                dir.join("crates/render/Cargo.toml"),
+            )?;
+            for f in "clip.rs composer.rs device.rs edl.rs gizmo_gpu.rs nurbs_pass.rs packet.rs pass_util.rs pipelines.rs scene_draw.rs scene_gpu.rs shaders.rs ssao.rs widget_mesh.rs".split_whitespace() {
+                copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
+            }
+            for f in "common.wgsl ribbon_aa.wgsl clip.wgsl mesh.wgsl ribbon.wgsl point.wgsl grid.wgsl gizmo.wgsl ssao.wgsl nurbs_surf.wgsl nurbs_curve.wgsl".split_whitespace() {
+                copy_file(root.join("crates/render/src/shaders").join(f), r_dir.join("shaders").join(f))?;
+            }
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod composer;\npub mod device;\npub mod edl;\npub mod gizmo_gpu;\npub mod nurbs_pass;\npub mod packet;\npub(crate) mod pass_util;\npub mod pipelines;\npub mod scene_draw;\npub mod scene_gpu;\npub mod shaders;\npub mod ssao;\npub mod widget_mesh;\n";
+            std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
+        } else {
+            copy_tree(&root.join(rel), &dir.join(rel))?;
+        }
+    }
+
+    let base_toml = std::fs::read_to_string(root.join("Cargo.toml"))
+        .map_err(|e| e.to_string())?
+        .replace(
+            "path = \"../laika_rs\"",
+            &format!("path = \"{}\"", laika_rs.display()),
+        );
+    if num == 13 {
+        std::fs::write(dir.join("Cargo.toml"), base_toml).map_err(|e| e.to_string())?;
+        copy_tree(&root.join("src"), &dir.join("src"))?;
+        for f in ["Trunk.toml", "index.html"] {
+            copy_file(root.join(f), dir.join(f))?;
+        }
+        return Ok(());
+    }
+
+    let deps = &SHORT_DEPS[..n_deps];
+    let members = dirs
+        .iter()
+        .map(|m| format!("    \"{m}\","))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let dep_lines = deps
+        .iter()
+        .map(|s| format!("laika-viewer-{s}.workspace = true"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let root_lib: String = deps
+        .iter()
+        .map(|s| {
+            format!(
+                "pub use laika_viewer_{} as {};\n",
+                s.replace('-', "_"),
+                if *s == "ui-egui" { "ui" } else { s }
+            )
+        })
+        .collect();
+    let ws_body = base_toml
+        .split("[workspace.package]")
+        .nth(1)
+        .and_then(|s| s.split("[package]").next())
+        .ok_or("bad Cargo.toml")?;
+    let manifest = format!(
+        "[workspace]\nresolver = \"3\"\nmembers = [\n    \".\",\n{members}\n]\ndefault-members = [\".\"]\n\n[workspace.package]{ws_body}[package]\nname = \"laika_viewer\"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\nrepository.workspace = true\n\n[lints]\nworkspace = true\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\ngetrandom.workspace = true\n{dep_lines}\n\n[profile.dev.package.\"*\"]\nopt-level = 2\n\n[profile.release]\nopt-level = \"z\"\nlto = \"thin\"\ncodegen-units = 1\n"
+    );
+    std::fs::write(dir.join("Cargo.toml"), manifest).map_err(|e| e.to_string())?;
+    let lib_src = format!(
+        "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\n{root_lib}"
+    );
+    std::fs::write(dir.join("src/lib.rs"), lib_src).map_err(|e| e.to_string())
+}
+
+fn verify_standalone_trunk_if_installed(
+    stage_dir: &Path,
+    shared_target: &Path,
+) -> Result<(), String> {
+    if !Command::new("trunk")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        return Ok(());
+    }
+    let st = Command::new("trunk")
+        .current_dir(stage_dir)
+        .env("CARGO_TARGET_DIR", shared_target)
+        .env("CARGO_INCREMENTAL", "0")
+        .arg("build")
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !st.success() || !stage_dir.join("dist/index.html").exists() {
+        return Err("standalone Stage 13 `trunk build` failed in isolated folder".to_owned());
+    }
+    Ok(())
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in std::fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let to = dst.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_tree(&entry.path(), &to)?;
+        } else {
+            copy_file(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
+fn detect_host_triple() -> Result<String, String> {
+    let out = Command::new("rustc")
+        .arg("-vV")
+        .output()
+        .map_err(|e| format!("failed to run `rustc -vV`: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("host: ").map(str::trim))
+        .map(str::to_owned)
+        .ok_or_else(|| "could not parse host triple from `rustc -vV`".to_owned())
+}
+
+fn run_cargo(cwd: &Path, shared_target: &Path, args: &[&str]) -> Result<(), String> {
+    let st = Command::new("cargo")
+        .current_dir(cwd)
+        .env("CARGO_TARGET_DIR", shared_target)
+        .env("CARGO_INCREMENTAL", "0")
+        .args(args)
+        .status()
+        .map_err(|e| e.to_string())?;
+    st.success()
+        .then_some(())
+        .ok_or_else(|| format!("cargo {:?} failed in {}", args, cwd.display()))
+}

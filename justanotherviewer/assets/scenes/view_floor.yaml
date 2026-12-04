@@ -1,0 +1,10 @@
+# The scene the page opens when its URL names none: the connected vaulted floor (Wood C++
+# `templates_floor_7_contacts_cantilevers`: four quarters, oculus, columns, wedges, cross-lapped
+# column plates, and pre-drilled pins). Stored gzip and unpacked transparently by the viewer.
+name: "vaulted floor"
+grid: false
+
+items:
+  - file: "view_floor.pb"
+    name: "vaulted floor (connected elements, wedges, plates, pins)"
+    at: [0, 0, 0]

@@ -1,0 +1,25 @@
+[package]
+name = "laika-viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "laika-viewer"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+laika-viewer-model.workspace = true
+laika-viewer-doc.workspace = true
+laika-viewer-io.workspace = true
+laika-viewer-engine.workspace = true
+laika-viewer-ui-egui.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { version = "=0.34.3", default-features = false, features = ["wgpu", "wayland", "x11"] }
