@@ -72,23 +72,27 @@ cp -r _r/laika_viewer/assets _r/laika_viewer/examples laika_viewer/ && rm -rf _r
 - **`[profile.*]`:** Optimizes dependencies in debug builds; release builds are small with thin LTO.
 
 ```toml
+# One workspace = several crates sharing one build cache and lockfile.
 [workspace]
-resolver = "3"
-members = [
-    ".",
-    "crates/model",
+resolver = "3"              # Dependency resolver for edition 2024.
+members = [                 # Crates in this workspace; later tutorials append here.
+    ".",                    # This root crate.
+    "crates/model",         # Tutorial 1 data model.
 ]
-default-members = ["."]
+default-members = ["."]     # What plain `cargo build` / `cargo run` builds.
 
+# Shared metadata; members inherit it with `version.workspace = true`.
 [workspace.package]
 version = "0.1.0"
-edition = "2024"
+edition = "2024"            # Rust language edition.
 license = "MIT"
 repository = "https://github.com/petrasvestartas/laika"
 
+# Compiler lints every member opts into with `[lints] workspace = true`.
 [workspace.lints.rust]
-unsafe_code = "deny"
+unsafe_code = "deny"        # No `unsafe` blocks.
 
+# Clippy lints: forbid calls that can crash at runtime (tests are exempted in lib.rs).
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
@@ -97,11 +101,13 @@ todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
 
+# Versions declared once; members use `name.workspace = true`.
 [workspace.dependencies]
-laika-viewer-model = { path = "crates/model" }
-serde = { version = "1.0", features = ["derive"] }
-getrandom = { version = "0.2", features = ["js"] }
+laika-viewer-model = { path = "crates/model" }                 # Local crate.
+serde = { version = "1.0", features = ["derive"] }             # (De)serialization.
+getrandom = { version = "0.2", features = ["js"] }             # "js" lets it compile for WebAssembly.
 
+# The root crate itself.
 [package]
 name = "laika_viewer"
 version.workspace = true
@@ -110,22 +116,24 @@ license.workspace = true
 repository.workspace = true
 
 [lints]
-workspace = true
+workspace = true            # Use the workspace lints above.
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib", "rlib"]   # cdylib: WebAssembly/.so; rlib: normal Rust library for native apps.
 
 [dependencies]
 getrandom.workspace = true
 laika-viewer-model.workspace = true
 
+# Debug builds: optimize dependencies (wgpu, egui) so the viewer stays fast; your code compiles quickly.
 [profile.dev.package."*"]
 opt-level = 2
 
+# Release builds: smallest binary.
 [profile.release]
-opt-level = "z"
-lto = "thin"
-codegen-units = 1
+opt-level = "z"             # Optimize for size.
+lto = "thin"                # Link-time optimization across crates.
+codegen-units = 1           # Slower compile, smaller/faster output.
 ```
 
 ```rust

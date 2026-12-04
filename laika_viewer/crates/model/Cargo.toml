@@ -1,12 +1,13 @@
 [package]
 name = "laika-viewer-model"
+# Inherited from the root [workspace.package].
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [lints]
-workspace = true
+workspace = true            # Use the root workspace lints.
 
 [dependencies]
-serde.workspace = true
+serde.workspace = true      # Version comes from root [workspace.dependencies].
