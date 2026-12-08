@@ -145,6 +145,44 @@ codegen-units = 1           # Slower compile, smaller/faster output.
 pub use laika_viewer_model as model;
 ```
 
+## Core code walkthrough
+
+Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
+
+### Survey bounds and IEEE-754 `f64` vs `f32` precision (`crates/model/src/units.rs:12:52`)
+
+Civil and timber surveys often place structures thousands of kilometres from the coordinate origin. Bounding every coordinate within `±10¹⁰ mm` (`10,000 km`) keeps squared Euclidean distances well below `f64::MAX` while retaining nanometre precision before camera-relative GPU rebasing.
+
+![Z-up SI metres, CAD millimetres survey cube, and f64 vs f32 ULP curves](../screenshots/tutorials/explain-01-model.png)
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 12–52 of `crates/model/src/units.rs`. Type the full file in [Step 5 · `units.rs`](#step-5-cratesmodelsrcunitsrs).
+
+```rust
+--8<-- "laika_viewer/crates/model/src/units.rs:12:52"
+```
+
+- **Overflow guard:** Across `[-10¹⁰, +10¹⁰]³` mm (covering geodetic grids such as Swiss LV95 at `2.6 × 10⁹ mm`), maximum squared distance is `(2 × 10¹⁰)² × 3 = 1.2 × 10²¹ mm² << f64::MAX`.
+- **`f64` precision:** Because `2³³ ≤ 10¹⁰ < 2³⁴` (`e = 33`), IEEE-754 `f64` (`52` fraction bits) keeps `1 ULP = 2^(33 - 52) = 2⁻¹⁹ mm ≈ 1.91 nm` at `10,000 km`.
+- **`f32` quantization:** At `10¹⁰ mm`, `f32` (`23` fraction bits) widens to `1 ULP = 2^(33 - 23) = 1,024 mm` (`1.0 mm` at `10 km`), so world coordinates stay in `f64` until camera rebasing in [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md).
+
+### 1-based GPU pick slots, 0-based layers, and `CommandId` grammar (`crates/model/src/id.rs:7:66`)
+
+Offscreen GPU ID buffers clear to `0` at the start of a pick pass. Making `EntityId` 1-based gives every live object a non-zero `u32` pick slot while keeping `0` unambiguous as empty background.
+
+![1-based EntityId GPU pick-slot bijection and 0-based LayerId](../screenshots/tutorials/explain-01-pick-slot.png)
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 7–66 of `crates/model/src/id.rs`. Type the full file in [Step 6 · `id.rs`](#step-6-cratesmodelsrcidrs).
+
+```rust
+--8<-- "laika_viewer/crates/model/src/id.rs:7:66"
+```
+
+- **`EntityId(u64)`:** `to_pick_slot` saturates at `u32::MAX` and `from_pick_slot(0)` returns `None`, reserving `Rg32Uint` slot `0` for background pixels in [Tutorial 5](tutorial-five-picking.md).
+- **`LayerId(u32)`:** Starts at `LayerId::DEFAULT = LayerId(0)` inside a distinct newtype so entity and layer indices cannot be mixed.
+- **`CommandId`:** `CommandId::parse` requires `2` or `3` dot-separated segments, each starting with `'a'..='z'` followed by `'a'..='z'`, `'0'..='9'`, or `'_'`.
+
 ## Build
 
 ### Step 1 · `.cargo/config.toml`
@@ -183,33 +221,17 @@ Defines `ErrorKind`, `Error`, `Result<T>`, and constructors for invalid input, n
 
 Defines `Metres`, `Millimetres`, `VolumeM3`, `MAX_COORD_MM`, `MAX_ITERATIONS`, and the `ensure_finite`, `ensure_finite3`, and `ensure_bounded_mm` boundary guards.
 
-Civil and timber surveys often place structures thousands of kilometres from the coordinate origin. Bounding every coordinate within `±10¹⁰ mm` (`10,000 km`) keeps squared Euclidean distances well below `f64::MAX` while retaining nanometre precision before camera-relative GPU rebasing.
-
-![Z-up SI metres, CAD millimetres survey cube, and f64 vs f32 ULP curves](../screenshots/tutorials/explain-01-model.png)
-
 ```rust
 --8<-- "laika_viewer/crates/model/src/units.rs"
 ```
-
-- **Overflow guard:** Across `[-10¹⁰, +10¹⁰]³` mm (covering geodetic grids such as Swiss LV95 at `2.6 × 10⁹ mm`), maximum squared distance is `(2 × 10¹⁰)² × 3 = 1.2 × 10²¹ mm² << f64::MAX`.
-- **`f64` precision:** Because `2³³ ≤ 10¹⁰ < 2³⁴` (`e = 33`), IEEE-754 `f64` (`52` fraction bits) keeps `1 ULP = 2^(33 - 52) = 2⁻¹⁹ mm ≈ 1.91 nm` at `10,000 km`.
-- **`f32` quantization:** At `10¹⁰ mm`, `f32` (`23` fraction bits) widens to `1 ULP = 2^(33 - 23) = 1,024 mm` (`1.0 mm` at `10 km`), so world coordinates stay in `f64` until camera rebasing in [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md).
 
 ### Step 6 · `crates/model/src/id.rs`
 
 Defines 1-based `EntityId` pick-slot conversions, 0-based `LayerId`, and the validated `<area>.<thing>[.<variant>]` `CommandId` parser.
 
-Offscreen GPU ID buffers clear to `0` at the start of a pick pass. Making `EntityId` 1-based gives every live object a non-zero `u32` pick slot while keeping `0` unambiguous as empty background.
-
-![1-based EntityId GPU pick-slot bijection and 0-based LayerId](../screenshots/tutorials/explain-01-pick-slot.png)
-
 ```rust
 --8<-- "laika_viewer/crates/model/src/id.rs"
 ```
-
-- **`EntityId(u64)`:** `to_pick_slot` saturates at `u32::MAX` and `from_pick_slot(0)` returns `None`, reserving `Rg32Uint` slot `0` for background pixels in [Tutorial 5](tutorial-five-picking.md).
-- **`LayerId(u32)`:** Starts at `LayerId::DEFAULT = LayerId(0)` inside a distinct newtype so entity and layer indices cannot be mixed.
-- **`CommandId`:** `CommandId::parse` requires `2` or `3` dot-separated segments, each starting with `'a'..='z'` followed by `'a'..='z'`, `'0'..='9'`, or `'_'`.
 
 ### Step 7 · `crates/model/src/theme.rs`
 

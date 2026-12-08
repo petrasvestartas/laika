@@ -35,7 +35,7 @@ Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four
 
 ## Core code walkthrough
 
-Each idea links to the **Build** step that holds its code.
+Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
 ### Sub-frustum `crop_clip`, culling masks & GPU NURBS picking (`crates/render/src/shaders/pick.wgsl:32:110`, `122:202`, `crates/render/src/shaders/nurbs_pick.wgsl:87:128`, `141:188`)
 
@@ -43,12 +43,36 @@ Click and hover picking only inspect pixels within `R = 9 px` of the pointer. Ap
 
 ![Reverse-Z stroke depth forward bias, back-edge occlusion, and instance culling masks in pick.wgsl](../screenshots/tutorials/explain-05-pick-depth-bias.png)
 
-Code: [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl), lines 32–110; [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl), lines 122–202.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 32–110 of `crates/render/src/shaders/pick.wgsl`. Type the full file in [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:32:110"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 122–202 of `crates/render/src/shaders/pick.wgsl`. Type the full file in [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:122:202"
+```
 
 - **Sub-frustum shear-scale (`crop_clip`):** For full viewport `vp = (vw, vh)` and `pick_crop = [x0, y0, w, h]`, mapping full-viewport pixel `(x_full, y_full)` to local tile `[0, w] × [0, h]` (`set_viewport(0, 0, w, h)`) transforms homogeneous `c = (c.x, c.y, c.z, c.w)` to `cx = (vp.x / w) · c.x + ((vp.x - 2 · x0 - w) / w) · c.w` and `cy = (vp.y / h) · c.y + ((2 · y0 + h - vp.y) / h) · c.w`.
 - **Culling masks, stroke bias & splat coordinates:** `vs_mesh` culls `FLAG_CULLED_SOLID` (`44u = HIDDEN | WIREFRAME_ONLY | CLIPPING_PLANE`), whereas `vs_stroke` and `vs_point` (`0..4` `TriangleStrip`) cull only `FLAG_HIDDEN` (`4u`). `vs_stroke` widens pens to `max(width_px, 4.0) * dpr`, tags `EDGE_SUB_TAG = 0x8000_0000`, and biases Reverse-Z depth forward (`* 1.0008` persp, `+ 6e-5` ortho), while `fs_pick` shifts `in.clip_pos.xy + pick_crop.xy` back to full-viewport pixels for integer Potree splat disk tests and `clip_planes_ok` discard.
 
-Code: [Step 2 · `nurbs_pick.wgsl`](#step-2-cratesrendersrcshadersnurbs_pickwgsl), lines 87–128; [Step 2 · `nurbs_pick.wgsl`](#step-2-cratesrendersrcshadersnurbs_pickwgsl), lines 141–188.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 87–128 of `crates/render/src/shaders/nurbs_pick.wgsl`. Type the full file in [Step 2 · `nurbs_pick.wgsl`](#step-2-cratesrendersrcshadersnurbs_pickwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/nurbs_pick.wgsl:87:128"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 141–188 of `crates/render/src/shaders/nurbs_pick.wgsl`. Type the full file in [Step 2 · `nurbs_pick.wgsl`](#step-2-cratesrendersrcshadersnurbs_pickwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/nurbs_pick.wgsl:141:188"
+```
 
 - **Shader-subdivided NURBS picking (`nurbs_pick.wgsl`):** `vs_pick_surf` and `vs_pick_curve` binary-search `nurbs_surfaces` (`prefix_quads`) and `nurbs_curves` (`prefix_segs`), evaluate rational `cox_basis` (`order ≤ 8`), extrude curve segments with forward-biased `z_b` and `EDGE_SUB_TAG`, project through `crop_clip`, and enforce 6-plane `clip_planes_ok` discard in `fs_pick`.
 
@@ -58,7 +82,26 @@ Near viewport edges, a `±9 px` box around the cursor clips naturally to `1..=19
 
 ![19×19 cropped sub-frustum Rg32Uint GPU picker, R = 9 px tie-break, and 4,864 B row-aligned staging buffer](../screenshots/tutorials/explain-05-cropped-pick-frustum.png)
 
-Code: [Step 3 · `pick_pipes.rs`](#step-3-cratesrendersrcpick_pipesrs), lines 9–76; [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs), lines 36–62; [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs), lines 65–185.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 9–76 of `crates/render/src/pick_pipes.rs`. Type the full file in [Step 3 · `pick_pipes.rs`](#step-3-cratesrendersrcpick_pipesrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/pick_pipes.rs:9:76"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 36–62 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/pick.rs:36:62"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 65–185 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/pick.rs:65:185"
+```
 
 - **Unified 5-pipeline pass (`encode_pick_pass`):** Always rasterizes `pipes.mesh` and `pipes.nurbs_surf` (even under `PickFilter::Edges`) so solid faces populate `Depth32Float` inside `0..win.w × 0..win.h` and occlude hidden back edges (`GreaterEqual`), then draws paged `stroke_chunks` (`0..6`), `marker_chunks` (`0..4` `TriangleStrip`), and `nurbs_curve` (`0..6`), copying `win.w × win.h` from `Origin3d::ZERO` with `PICK_ROW_BYTES = 256` (`≤ 4,864 B`).
 - **Circular `R = 9 px` tie-break (`decode_pick_window`):** Ignores background `slot == 0` and filtered primitives, requires `distance_px_sq ≤ 81`, and compares `(distance_px_sq, !is_edge)` so closer texels win first and equal-distance ties favor edges over faces.
@@ -67,7 +110,12 @@ Code: [Step 3 · `pick_pipes.rs`](#step-3-cratesrendersrcpick_pipesrs), lines 9�
 
 Browser WebGPU forbids blocking `Device::poll` waits on the UI thread. `AsyncPicker` decouples pass submission from `map_async` harvesting over a permanent `19×19` tile and `4,864 B` staging buffer, tagging each request with a monotonic generation counter so superseded hovers never overwrite newer clicks.
 
-Code: [Step 5 · `pick_async.rs`](#step-5-cratesrendersrcpick_asyncrs), lines 98–226.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 98–226 of `crates/render/src/pick_async.rs`. Type the full file in [Step 5 · `pick_async.rs`](#step-5-cratesrendersrcpick_asyncrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/pick_async.rs:98:226"
+```
 
 - **Submit-then-map lifecycle:** `encode_if_pending` writes `pick_crop` and records `encode_pick_pass` onto the frame's `CommandEncoder`, `begin_map_after_submit` initiates `map_async` once `queue.submit` finishes, and `poll_harvest` decodes completed slices while dropping stale `Hover` results whose `inf.generation != self.generation`.
 
@@ -77,11 +125,35 @@ Headless CLI renders and automated regression tests reuse `FrameComposer::encode
 
 ![Signed-distance triangle arrowhead rasterization (tri_sdf) and 256-byte padded RGBA8 scanline unpack](../screenshots/tutorials/explain-05-arrow-sdf.png)
 
-Code: [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs), lines 62–144; [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs), lines 183–237.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 62–144 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:62:144"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 183–237 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:183:237"
+```
 
 - **Row-aligned readback (`snapshot.rs`):** WebGPU `copy_texture_to_buffer` requires `bytes_per_row` to be a multiple of `256` (`padded_bpr = (w * 4).div_ceil(256) * 256`); `render_scene_with_options` strips any trailing scanline padding before `encode_rgba_png`. `offscreen_render_arctic_shadows_and_cropped_rg32uint_pick_verify_png` renders a `[0, 0, 110]` `BRep` box in `DisplayStyle::Arctic` to `target/tutorial-05-pick.png`, verifies floor shadow darkening at `(320, 280)` vs `(12, 12)`, and asserts `pick_id_at` returns `Some(EntityId(7))` at `(320, 180)` and `None` at `(8, 8)`.
 
-Code: [Step 7 · `canvas.rs`](#step-7-cratesrendersrccanvasrs), lines 70–115; [Step 7 · `canvas.rs`](#step-7-cratesrendersrccanvasrs), lines 151–168.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 70–115 of `crates/render/src/canvas.rs`. Type the full file in [Step 7 · `canvas.rs`](#step-7-cratesrendersrccanvasrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/canvas.rs:70:115"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 151–168 of `crates/render/src/canvas.rs`. Type the full file in [Step 7 · `canvas.rs`](#step-7-cratesrendersrccanvasrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/canvas.rs:151:168"
+```
 
 - **CPU drafting primitives (`canvas.rs`):** `Canvas::draw_line` samples `0.5 px`-stepped anti-aliased capsules, and `draw_arrow` tucks the shaft `1 px` into a `0.60`-aspect head shaded from signed triangle distance `tri_sdf` (`clamp(0.5 - d, 0.0, 1.0)`).
 

@@ -44,13 +44,18 @@ pub use laika_viewer_mcp as mcp;
 
 ## Core code walkthrough
 
-Each idea links to the **Build** step that holds its code.
+Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
 ### Two-tier JSON-RPC framing, `<area>.<thing>` / `<area>_<thing>` routing, and live resources (`crates/mcp/src/server.rs:45:228`)
 
 ![3D parametric timber portal coordinates, lofted NURBS vault, and bore radius domain guard](../screenshots/tutorials/explain-10-mcp.png)
 
-Code: [Step 3 · `server.rs`](#step-3-cratesmcpsrcserverrs), lines 45–228.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 45–228 of `crates/mcp/src/server.rs`. Type the full file in [Step 3 · `server.rs`](#step-3-cratesmcpsrcserverrs).
+
+```rust
+--8<-- "laika_viewer/crates/mcp/src/server.rs:45:228"
+```
 
 - **Handshake (`initialize`):** Returns `"protocolVersion": "2024-11-05"` with `tools` and `resources`; `notifications/*` returns `None`.
 - **Tool dispatch (`tools/call`):** Routes `command.run` / `command_run` to `run_command_line` and normalizes `<area>_<thing>` (`name.replacen('_', ".", 1)`) onto `<area>.<thing>` in `run_by_id`. Passing `"hole_radius": 110` on a `190 × 190 mm` `solid.block_with_hole` violates `2 * r < 0.96 * min(dx, dy)`, leaving `self.doc` intact and returning `"isError": true` so the caller retries `"hole_radius": 36`.

@@ -150,6 +150,10 @@ const enhanceArticle = () => {
     let cur: Element | null = box.previousElementSibling;
     while (cur) {
       if (cur.tagName === 'H2') return '';
+      if (cur.classList.contains('note-danger')) {
+        const m = (cur.textContent || '').match(pathRe);
+        if (m) return m[1];
+      }
       if (cur.tagName === 'H3') {
         const m = (cur.textContent || '').match(pathRe);
         return m ? m[1] : '';
@@ -838,6 +842,19 @@ const onClick = (e: MouseEvent) => {
   border: 1px solid var(--rule);
   border-left: 3px solid var(--accent);
   background: rgba(0, 124, 85, 0.05);
+}
+
+.doc :deep(.note-danger) {
+  margin-bottom: 0.4rem;
+  border-color: var(--fail);
+  border-left-color: var(--fail);
+  background: color-mix(in srgb, var(--fail) 6%, transparent);
+  color: var(--fail);
+}
+
+.doc :deep(.note-danger .note-title) {
+  color: var(--fail);
+  font-weight: 700;
 }
 
 .doc :deep(.note-title),

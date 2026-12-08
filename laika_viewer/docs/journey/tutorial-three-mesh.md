@@ -60,7 +60,7 @@ pub use laika_viewer_mesh as mesh;
 
 ## Core code walkthrough
 
-Each idea links to the **Build** step that holds its code.
+Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
 ### Cigolle `oct32` and `oct16×2` octahedral normal codecs (`crates/mesh/src/octahedral.rs:7:89`)
 
@@ -68,7 +68,12 @@ Storing three `f32` normal components per vertex costs `12 B`, whereas projectin
 
 ![Cigolle octahedral sphere-to-square projection and oct32/oct16×2 bit layout](../screenshots/tutorials/explain-03-mesh.png)
 
-Code: [Step 3 · `octahedral.rs`](#step-3-cratesmeshsrcoctahedralrs), lines 7–89.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 7–89 of `crates/mesh/src/octahedral.rs`. Type the full file in [Step 3 · `octahedral.rs`](#step-3-cratesmeshsrcoctahedralrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/octahedral.rs:7:89"
+```
 
 - **Hemisphere fold (`nz < 0`):** Dividing `(nx, ny)` by `‖n‖₁ = |nx| + |ny| + |nz|` maps `nz ≥ 0` into the diamond `|ox| + |oy| ≤ 1`, while `nz < 0` reflects across `|x| + |y| = 1` via `((1 - |oy|)·sign(ox), (1 - |ox|)·sign(oy))`.
 - **Reserved sentinels:** Flipping bit `0` (`packed ^ 1`) on exact collisions reserves `NO_NORMAL = 0x8000_8000` for unlit CAD `Point` markers, `OCT_NORMAL_UNLIT = 0x8000_8001` for unlit point-cloud splats, and `NO_FACING = 0x8080_8080` for free curves and open boundaries.
@@ -79,7 +84,33 @@ Tessellating smooth bicubic surfaces into dense CPU triangle arrays multiplies u
 
 ![Byte layouts of GpuVertex, StrokeSegment, MarkerDot, and InstanceRow](../screenshots/tutorials/explain-03-pod-buffers.png)
 
-Code: [Step 4 · `layout.rs`](#step-4-cratesmeshsrclayoutrs), lines 25–97; [Step 7 · `nurbs_gpu.rs`](#step-7-cratesmeshsrcnurbs_gpurs), lines 11–52; [Step 7 · `nurbs_gpu.rs`](#step-7-cratesmeshsrcnurbs_gpurs), lines 180–212; [Step 7 · `nurbs_gpu.rs`](#step-7-cratesmeshsrcnurbs_gpurs), lines 216–257.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 25–97 of `crates/mesh/src/layout.rs`. Type the full file in [Step 4 · `layout.rs`](#step-4-cratesmeshsrclayoutrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/layout.rs:25:97"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 11–52 of `crates/mesh/src/nurbs_gpu.rs`. Type the full file in [Step 7 · `nurbs_gpu.rs`](#step-7-cratesmeshsrcnurbs_gpurs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/nurbs_gpu.rs:11:52"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 180–212 of `crates/mesh/src/nurbs_gpu.rs`. Type the full file in [Step 7 · `nurbs_gpu.rs`](#step-7-cratesmeshsrcnurbs_gpurs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/nurbs_gpu.rs:180:212"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 216–257 of `crates/mesh/src/nurbs_gpu.rs`. Type the full file in [Step 7 · `nurbs_gpu.rs`](#step-7-cratesmeshsrcnurbs_gpurs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/nurbs_gpu.rs:216:257"
+```
 
 - **Span descriptors (`order ≤ 8`):** `GpuCurveSpan` (`48 B`, binary-searched by `prefix_segs`) and `GpuSurfaceSpan` (`64 B`, binary-searched by `prefix_quads` with `orders = ou | (ov << 16)`) describe each non-empty knot span without pre-expanding `GpuVertex` or `StrokeSegment` buffers.
 - **Basis recurrence & quotient rule:** `cox_de_boor_f32` computes basis values `b[0..order]` and first derivatives `db[0..order]` on the final `j == deg` pass, and `eval_surface_uv` differentiates `S(u, v) = s.xyz / w` via `du = (su.xyz · w - s.xyz · su.w) / w²` and `dv = (sv.xyz · w - s.xyz · sv.w) / w²` before crossing `du × dv`.
@@ -91,7 +122,26 @@ Point clouds, bounding-box queries, and survey-coordinate transforms all touch l
 
 ![f32 survey quantization at 10 km vs camera-anchored f64 rebasing](../screenshots/tutorials/explain-03-rebase.png)
 
-Code: [Step 12 · `cloud_ext.rs`](#step-12-cratesmeshsrccloud_extrs), lines 10–90; [Step 6 · `bounds_fast.rs`](#step-6-cratesmeshsrcbounds_fastrs), lines 8–95; [Step 5 · `rebase.rs`](#step-5-cratesmeshsrcrebasers), lines 13–75.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 10–90 of `crates/mesh/src/cloud_ext.rs`. Type the full file in [Step 12 · `cloud_ext.rs`](#step-12-cratesmeshsrccloud_extrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/cloud_ext.rs:10:90"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 8–95 of `crates/mesh/src/bounds_fast.rs`. Type the full file in [Step 6 · `bounds_fast.rs`](#step-6-cratesmeshsrcbounds_fastrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/bounds_fast.rs:8:95"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 13–75 of `crates/mesh/src/rebase.rs`. Type the full file in [Step 5 · `rebase.rs`](#step-5-cratesmeshsrcrebasers).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/rebase.rs:13:75"
+```
 
 - **Manifold splat spacing (`cloud_ext.rs`):** `push_point_cloud` reads `cloud.coords()`, `cloud.colors()`, and `cloud.normals()` slices (`sub_id = cloud.point_id(i)` across LOD prefixes) and stores negative world spacing `radius_px = -√((e[0] · e[1]) / drawn)` from the two largest `AABB` extents so `point.wgsl` distinguishes world-sized splats from positive-radius CAD `Point` markers.
 - **Control-hull bounds (`bounds_fast.rs`):** `fast_geometry_bounds` envelopes NURBS curves/surfaces and `BRep`s via their control points (by the convex-hull property of non-negative rational B-splines) and scans up to `65,536` strided points on `PointCloud`s.
@@ -103,7 +153,26 @@ Clean CAD wireframes show outer boundaries and sharp creases while hiding smooth
 
 ![Trimmed BRep 2D pcurve quartile test and oct16×2 crease culling](../screenshots/tutorials/explain-03-brep-creases.png)
 
-Code: [Step 13 · `brep_ext.rs`](#step-13-cratesmeshsrcbrep_extrs), lines 201–262; [Step 14 · `mesh_edges.rs`](#step-14-cratesmeshsrcmesh_edgesrs), lines 11–45; [Step 14 · `mesh_edges.rs`](#step-14-cratesmeshsrcmesh_edgesrs), lines 94–138.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 201–262 of `crates/mesh/src/brep_ext.rs`. Type the full file in [Step 13 · `brep_ext.rs`](#step-13-cratesmeshsrcbrep_extrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:201:262"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 11–45 of `crates/mesh/src/mesh_edges.rs`. Type the full file in [Step 14 · `mesh_edges.rs`](#step-14-cratesmeshsrcmesh_edgesrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/mesh_edges.rs:11:45"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 94–138 of `crates/mesh/src/mesh_edges.rs`. Type the full file in [Step 14 · `mesh_edges.rs`](#step-14-cratesmeshsrcmesh_edgesrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/mesh_edges.rs:94:138"
+```
 
 - **Quartile `pcurve` seam test (`brep_ext.rs`):** `build_all_edge_faces` indexes face-wire incidences in one pass, and `edge_face_nrm` compares forward `ta` vs reversed `tb` on `m_curves_2d[ci]` across quartiles `{0.25, 0.5, 0.75}`, suppressing `G1`-continuous seams (`dot3(na, nb) > CREASE_COS`, `cos 25° = 0.906_307_8`).
 - **Quantized polygon welding (`mesh_edges.rs`):** `collect_polygon_edges` and `record_edge` quantize `mesh.face` and `mesh.face_holes` vertices onto an `inv_cell = 10⁶ / diag` grid (ignoring `qa == qb` slivers) and track `(n0, n1, count, sharp)` inline in `EdgeEntry`. `mesh_ext.rs` sorts surviving boundary and sharp-crease keys deterministically before emitting `StrokeSegment`s with `pack_facing_oct16`.

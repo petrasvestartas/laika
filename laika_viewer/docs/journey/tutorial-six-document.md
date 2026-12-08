@@ -57,7 +57,7 @@ pub use laika_viewer_doc as doc;
 
 ## Core code walkthrough
 
-Each idea links to the **Build** step that holds its code.
+Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
 ### `64 MiB` `Rc`-pinned `BatchCache`, `O(tree_depth)` `world_xform` & two-revision sync (`crates/doc/src/cache.rs:15:96`, `crates/doc/src/ext.rs:20:68`, `crates/doc/src/session_load.rs:110:192`, `crates/doc/src/bounds.rs:116:153`)
 
@@ -65,12 +65,36 @@ Dragging a 3D Gumball handle or toggling selection moves existing `Session` obje
 
 ![split_world_xform 3×3 f32 + f64 decomposition and Arvo O(1) affine AABB drag sync](../screenshots/tutorials/explain-06-document.png)
 
-Code: [Step 3 · `cache.rs`](#step-3-cratesdocsrccachers), lines 15–96; [Step 12 · `ext.rs`](#step-12-cratesdocsrcextrs), lines 20–68.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 15–96 of `crates/doc/src/cache.rs`. Type the full file in [Step 3 · `cache.rs`](#step-3-cratesdocsrccachers).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/cache.rs:15:96"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 20–68 of `crates/doc/src/ext.rs`. Type the full file in [Step 12 · `ext.rs`](#step-12-cratesdocsrcextrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/ext.rs:20:68"
+```
 
 - **ABA-safe `Rc` caching (`BatchCache`):** Keys cached `DisplayBatch`es (`≤ 8 MiB` per entry, `64 MiB` / `65,536`-entry ceiling) by `(tag, Rc::as_ptr(r) as usize, layer_rgba, edge_rgba, interactions)` while keeping `_pin: Geometry` inside `CacheVal` so a freed allocation's address cannot be reused behind a live cache key.
 - **`O(tree_depth)` `world_xform` (`ext.rs`):** Single-entity queries (`control_net`, `move_control_point`, `active_gizmo`, `entity_world_bounds`) walk `session.get_node(guid)` parent links up to `64` levels directly from `session.xforms`.
 
-Code: [Step 9 · `session_load.rs`](#step-9-cratesdocsrcsession_loadrs), lines 110–192; [Step 13 · `bounds.rs`](#step-13-cratesdocsrcboundsrs), lines 116–153.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 110–192 of `crates/doc/src/session_load.rs`. Type the full file in [Step 9 · `session_load.rs`](#step-9-cratesdocsrcsession_loadrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/session_load.rs:110:192"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 116–153 of `crates/doc/src/bounds.rs`. Type the full file in [Step 13 · `bounds.rs`](#step-13-cratesdocsrcboundsrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/bounds.rs:116:153"
+```
 
 - **Instance-only revision updates:** `transform_entities` (`bounds.rs`) calls `bump_instance_revision()` whenever no clipping plane moves, allowing `refresh_packet_instances` to update `pkt.instances`, `world_translations_mm`, and Arvo `solid_min_z_mm` in `O(records)` while `SceneGpu::upload` rewrites only `instance_buf` and `translation_buf`. `active_gizmo_with_packet` resolves `World`, `Object`, and `CPlane` Gumball frames in `O(selected)` from `pkt.row_world_bounds`.
 
@@ -80,7 +104,26 @@ Most CAD commands mutate a handful of transforms, geometry pointers, or layer at
 
 ![5-mode ClipMode half-space normal construction and bounded 64-step undo_stack with run_atomic rollback](../screenshots/tutorials/explain-06-clip-undo.png)
 
-Code: [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors), lines 19–47; [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors), lines 50–86; [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors), lines 152–258.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 19–47 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs:19:47"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 50–86 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs:50:86"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 152–258 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/undo.rs:152:258"
+```
 
 - **Three-state `UndoPayload`:** `snapshot_for_undo` seals any open `Transaction` into `UndoPayload::Tx(tx)` (trimming oldest steps past `MAX_UNDO_STEPS = 64` or `MAX_UNDO_BYTES = 256 MiB`) and opens a fresh `Transaction::new("doc")` under `UndoPayload::Open`, whereas `load_session` and `adopt_loaded` park whole-scene replacements in `UndoPayload::Wholesale(Box<Session>)`.
 - **Transform `Ctrl+Z` & atomic rollback:** When every op in `tx.ops` has `kind() == "xform"` and `records`/`layers` match (`same_meta`), `apply_meta` calls `bump_instance_revision()` so `Ctrl+Z` and `Ctrl+Y` reuse cached GPU geometry buffers, while reconciling `session.graph` against `Rc<[GraphEdge]>`. Inside `run_atomic`, any `Err` calls `cancel_last_undo()` and restores `redo_stack`.
@@ -91,7 +134,19 @@ Code: [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors), lines 19–47; [Step 
 
 ![3D NURBS ControlNet cage editing via inverse world_xform and World/Object/CPlane GizmoAlign frames](../screenshots/tutorials/explain-06-control-net.png)
 
-Code: [Step 6 · `control_net.rs`](#step-6-cratesdocsrccontrol_netrs), lines 93–172; [Step 14 · `clip_doc.rs`](#step-14-cratesdocsrcclip_docrs), lines 47–150.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 93–172 of `crates/doc/src/control_net.rs`. Type the full file in [Step 6 · `control_net.rs`](#step-6-cratesdocsrccontrol_netrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/control_net.rs:93:172"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 47–150 of `crates/doc/src/clip_doc.rs`. Type the full file in [Step 14 · `clip_doc.rs`](#step-14-cratesdocsrcclip_docrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/clip_doc.rs:47:150"
+```
 
 - **Homogeneous control cages & inverse-transform edits (`control_net.rs`):** `control_net` projects 4D rational CVs `(wx, wy, wz, w)` via `euclid_4d` (`≤ 4,096` points) and connects curve/UV lattice links; `move_control_point` maps target world coordinates through `world_xform.inverse()` before replacing the local `Point`, `Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, or `Mesh` vertex in `edit_cv`.
 - **Kept-side half-spaces (`clip_doc.rs`):** `clip_plane_from_mode` (`Normal`, `ThreePoint`, `Xy`, `Yz`, `Zx`) and `world_clip_equation` orient `n = -unit(x × y)` (`n · p + d ≥ 0`) across up to `6` visible `"Clipping Plane"` entities.
@@ -100,7 +155,19 @@ Code: [Step 6 · `control_net.rs`](#step-6-cratesdocsrccontrol_netrs), lines 93�
 
 Interactive viewports pick via `Rg32Uint` GPU tiles ([Tutorial 5](tutorial-five-picking.md)), while headless CLI and MCP tools often query object hits without opening a GPU adapter. Storing exact per-entity `RowSpan` ranges inside `ScenePacket` lets `ray_pick.rs` intersect triangles, strokes, markers, and `NurbsGpuTable` spans directly on the CPU.
 
-Code: [Step 11 · `sync.rs`](#step-11-cratesdocsrcsyncrs), lines 19–266; [Step 15 · `ray_pick.rs`](#step-15-cratesdocsrcray_pickrs), lines 17–117.
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 19–266 of `crates/doc/src/sync.rs`. Type the full file in [Step 11 · `sync.rs`](#step-11-cratesdocsrcsyncrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/sync.rs:19:266"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 17–117 of `crates/doc/src/ray_pick.rs`. Type the full file in [Step 15 · `ray_pick.rs`](#step-15-cratesdocsrcray_pickrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/ray_pick.rs:17:117"
+```
 
 - **`build_scene_packet` (`sync.rs`):** Pulls `Rc<DisplayBatch>` entries from `BatchCache`, resolves four-tier face colours (`rec.face_color` → `TreeNode`/ancestor group → `Layer.color` → `theme.surface_clay`), merges per-entity NURBS spans via `packet.nurbs.append_entity` + `finish_translucent_surfaces`, places translucent mesh indices after `opaque_index_count`, and records per-entity `RowSpan` `[start, end)` slices.
 - **`ray_pick_packet` & `screen_ray_pick` (`ray_pick.rs`):** Unprojects viewport pixels via `OrbitCamera::screen_ray_mm`, culls each visible row's `row_world_bounds` AABB (`ray_hits_aabb`), tests Möller–Trumbore triangles (`ray_triangle_t`), stroke/marker segments (`ray_segment_hit`), and sampled `NurbsGpuTable` curves/surfaces (`pick_nurbs_row`), and filters hits against active `clip_planes`.

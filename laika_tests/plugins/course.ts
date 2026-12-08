@@ -369,8 +369,8 @@ export default function coursePlugin(): Plugin {
       const inner = md.parse(body.join('\n')) as string;
       blocks.push(
         a[1] === '!!!'
-          ? `<div class="note"><p class="note-title">${title}</p>${inner}</div>`
-          : `<details class="note"${a[1].endsWith('+') ? ' open' : ''}><summary>${title}</summary>${inner}</details>`,
+          ? `<div class="note note-${a[2]}"><p class="note-title">${title}</p>${inner}</div>`
+          : `<details class="note note-${a[2]}"${a[1].endsWith('+') ? ' open' : ''}><summary>${title}</summary>${inner}</details>`,
       );
       kept.push('', `@@BLOCK${blocks.length - 1}@@`, '');
     }
