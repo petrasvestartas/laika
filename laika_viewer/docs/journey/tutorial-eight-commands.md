@@ -73,7 +73,7 @@ pub use laika_viewer_engine as engine;
 
 ## Core code walkthrough
 
-Read-only excerpts; you type each full file in **Build**.
+Each idea links to the **Build** step that holds its code.
 
 ### 18-domain Command Reference Table (`114` commands in `COMMANDS`)
 
@@ -102,17 +102,7 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![Phrase alias resolution, CPlane coordinate parser, and 18-domain command registry](../screenshots/tutorials/explain-08-command-dispatch.png)
 
-```rust
---8<-- "laika_viewer/crates/engine/src/parse.rs:15:147"
-```
-
-```rust
---8<-- "laika_viewer/crates/engine/src/registry.rs:151:189"
-```
-
-```rust
---8<-- "laika_viewer/crates/engine/src/canonical_laika.rs:9:28"
-```
+Code: [Step 12 · `parse.rs`](#step-12-cratesenginesrcparsers), lines 15–147; [Step 10 · `registry.rs`](#step-10-cratesenginesrcregistryrs), lines 151–189; [Step 28 · `canonical_laika.rs`](#step-28-cratesenginesrccanonical_laikars), lines 9–28.
 
 - `run_command_line` enforces a `65,536 B` cap, rewrites `Clipping Plane` / `View` / `Edge Color` phrases, dispatches `Gumball` shorthands, and resolves `PHRASE_ALIASES` before branching between JSON `{...}` payloads and whitespace tokens.
 - `positional_idx` skips optional `"vec3"` slots when a token lacks `,` or `<` (`solid.box 120 240 600` vs `solid.box 0,0,100 120 240 600`) and skips optional `"f64"`, `"bool"`, and `clip.add` `"mode"` slots on type mismatch; `"rest"` joins the unparsed tail verbatim (`Select By Name Timber Beam`), `"points"` collects coordinates up to `key=value`, and required `"vec3"` accepts either `CPlane` coordinates (`x,y,z`, `@dx,dy,dz`, `r<deg`) or three consecutive scalars `dx dy dz`.
@@ -122,16 +112,12 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![3D NURBS surfacing constructions: align_and_loft seam alignment, sweep1 perpendicular frames, and bipartite network_surface](../screenshots/tutorials/explain-08-commands.png)
 
-```rust
---8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs:21:133"
-```
+Code: [Step 15 · `surfacing_ext.rs`](#step-15-cratesenginesrcsurfacing_extrs), lines 21–133.
 
 - `align_and_loft` flips closed loops whose 32-sample Newell `loop_normal` opposes the previous loop (`a · b < 0`), shifts seams via `change_closed_curve_seam(cur.closest_parameter(&prev.point_at_start()))`, and reverses open curves when `‖s1 - e0‖ + ‖e1 - s0‖ < ‖s1 - s0‖ + ‖e1 - e0‖`.
 - `sweep1` pulls each profile into `rail.perpendicular_plane_at(t, false)` via `Xform::world_to_frame`, homogenizes multi-profile knot vectors through a degree-1 loft plus `iso_curve(0, v)`, interpolates 4D control points `(wx, wy, wz, w)` in `blend_curves`, and maps sections back with `Xform::to_frame`.
 
-```rust
---8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs:165:228"
-```
+Code: [Step 15 · `surfacing_ext.rs`](#step-15-cratesenginesrcsurfacing_extrs), lines 165–228.
 
 `network_surface` (`4..=32` curves) tries a 4-edge Coons patch (`Primitives::create_edge`) first when `input.len() == 4`, then records pairwise intersections within `tol = 1e-3 * pts_diag` via `closest_parameters_curve`. Depth-first 2-coloring partitions `side[i]` into `U` and `V` families, rejects same-family crossings or missing `(U, V)` intersections, sorts `U` curves along `vs[0]`, and calls `align_and_loft`.
 
@@ -139,9 +125,7 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![Cube-sphere projection with 3×3×3 spatial-hash seam welding and parametric joinery Element features](../screenshots/tutorials/explain-08-solids-weld.png)
 
-```rust
---8<-- "laika_viewer/crates/engine/src/commands_solids_ext.rs:206:247"
-```
+Code: [Step 13 · `commands_solids_ext.rs`](#step-13-cratesenginesrccommands_solids_extrs), lines 206–247.
 
 `solid.quad_sphere` subdivides six projected cube patches into `6 × sub × sub` quads (`384` quads at default `sub = 8`) whose shared seam vertices differ by `1e-15` rounding. `weld_pt` sets `step = max(size * 1e-9, 1e-12)`, hashes `key = round(p[i] / step)`, and probes all `27` neighbor cells (`dx, dy, dz in -1..=1`) to merge seam points within Euclidean distance `≤ step`.
 
@@ -149,15 +133,11 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![3-point rigid frame alignment (transform.orient3) and 3-mode plane/curve splitting and trimming](../screenshots/tutorials/explain-08-orient-split.png)
 
-```rust
---8<-- "laika_viewer/crates/engine/src/commands_edit_ext.rs:75:108"
-```
+Code: [Step 17 · `commands_edit_ext.rs`](#step-17-cratesenginesrccommands_edit_extrs), lines 75–108.
 
 `cmd_transform_orient3` builds right-handed orthonormal frames `ux = unit(p1 - p0)`, `uz = unit((p1 - p0) × (p2 - p0))`, `uy = uz × ux` from `(s0, s1, s2)` and `(t0, t1, t2)` via `frame_axes`, rejecting collinear triples. Left-multiplying `Xform::frame_to_world(dst) * Xform::world_to_frame(src)` aligns selected entities rigidly with zero shear or scale.
 
-```rust
---8<-- "laika_viewer/crates/engine/src/commands_split_ext.rs:86:146"
-```
+Code: [Step 19 · `commands_split_ext.rs`](#step-19-cratesenginesrccommands_split_extrs), lines 86–146.
 
 `split_by_cutters` promotes each cutter to a world `NurbsCurve`, multiplies it by `inv = place.inverse()` into the target's local frame, and invokes `laika_rs::split` across `Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, or `BRep` sub-face `active_sub_id`. `replace_with_parts` re-attaches `place` and `rec.layer` to every resulting piece.
 
@@ -165,9 +145,7 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![8×8 Gauss-Legendre knot-span surface area quadrature and determinant-scaled world volume](../screenshots/tutorials/explain-08-gauss-area.png)
 
-```rust
---8<-- "laika_viewer/crates/engine/src/commands_measure_ext.rs:183:233"
-```
+Code: [Step 21 · `commands_measure_ext.rs`](#step-21-cratesenginesrccommands_measure_extrs), lines 183–233.
 
 `nurbs_surface_area` integrates `‖S_u(u, v) × S_v(u, v)‖` over each knot span `get_span_vector(0) × get_span_vector(1)`, mapping `GAUSS_8` nodes onto `[u0, u1] × [v0, v1]` (`64` evaluations per span, exact up to degree `15`). For polygonal `Mesh` and `BRep` faces without cached `mesh.triangulation`, `face_world_area` compares unsigned fan cross-product sum `unsigned = ∑ ‖(b - a) × (c - a)‖` against vector sum `‖summed‖`. If any fan triangle opposes `summed` (`dot < 0`, concave planar polygon), it returns `0.5 * ‖summed‖`; otherwise it returns `0.5 * unsigned`.
 

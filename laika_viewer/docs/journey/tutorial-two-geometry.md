@@ -53,7 +53,7 @@ pub use laika_viewer_geometry as geometry;
 
 ## Core code walkthrough
 
-Read-only excerpts; you type each full file in **Build**.
+Each idea links to the **Build** step that holds its code.
 
 ### Spherical Z-up turntable, cursor-pinned zoom, and bounding-sphere framing (`crates/geometry/src/camera.rs:119:176`)
 
@@ -61,9 +61,7 @@ Zooming toward an off-centre detail should keep that 3D point fixed under the cu
 
 ![Spherical Z-up OrbitCamera basis and fit_bounds framing](../screenshots/tutorials/explain-02-geometry.png)
 
-```rust
---8<-- "laika_viewer/crates/geometry/src/camera.rs:119:176"
-```
+Code: [Step 3 · `camera.rs`](#step-3-cratesgeometrysrccamerars), lines 119–176.
 
 - **Turntable basis:** `eye_m = target_m + d · [cos(pitch)·cos(yaw), cos(pitch)·sin(yaw), sin(pitch)]` builds `(right, up, fwd)` with `|pitch_rad| ≤ MAX_PITCH_RAD` (`89.4°`). `StandardView::Top` sets `(-π/2, MAX_PITCH_RAD)` so `right` aligns with `+X` and `up` with `+Y`.
 - **Cursor-pinned zoom:** `zoom_at_ndc` clamps `d' = clamp(d · clamp(scale, 0.05, 20.0), 10⁻³, 10⁵)` and shifts `target_m += (1 - d' / d) · offset`.
@@ -75,9 +73,7 @@ Standard `[0, 1]` forward-Z perspective crowds nearly all floating-point exponen
 
 ![Infinite Reverse-Z perspective vs scale-matched orthographic frustum](../screenshots/tutorials/explain-02-reverse-z.png)
 
-```rust
---8<-- "laika_viewer/crates/geometry/src/projection.rs:8:73"
-```
+Code: [Step 4 · `projection.rs`](#step-4-cratesgeometrysrcprojectionrs), lines 8–73.
 
 - **`f64` camera anchor:** Subtracting `anchor_mm` from `eye_mm()` in `f64` before casting `Proj · View_anchored` to `[f32; 16]` pairs directly with rebased object translations (`p_world - anchor_mm`) under `CompareFunction::GreaterEqual`.
 - **Infinite Reverse-Z perspective:** `z_near = max(0.02 · dist_mm, 0.05)` sets `w_clip = -z_cam` and `z_clip = z_near`, giving `z_ndc = z_near / (-z_cam)` (`1.0` at `z_near`, `0.02` at `target_mm`, `0.0` at `+∞`).
@@ -89,16 +85,12 @@ Drafting happens on an oriented construction plane (`CPlane`) rather than raw sc
 
 ![3-point Gram-Schmidt CPlane and 12 px 7-tier OSnap priority](../screenshots/tutorials/explain-02-cplane-osnap.png)
 
-```rust
---8<-- "laika_viewer/crates/geometry/src/cplane.rs:65:131"
-```
+Code: [Step 5 · `cplane.rs`](#step-5-cratesgeometrysrccplaners), lines 65–131.
 
 - **Orthonormal frame:** `CPlane::from_3_points` normalizes `x_axis = unit3(x_pt - origin)`, crosses `z_axis = unit3(x_axis × (y_pt - origin))`, and sets `y_axis = z_axis × x_axis`. `intersect_ray` rejects grazing rays (`|ray_dir · z_axis| < 1.0e-6`) and unbounded hits (`t ∉ [0.0, 1.0e10]`).
 - **Coordinate grammar (`coords.rs`):** `parse_coord` and `resolve_coord` evaluate `x,y[,z]` (`Local`), `wx,y[,z]` (`World`), `@dx,dy[,dz]` (`Relative` from `last_world_mm` along `CPlane` axes), and `[@]r<deg[,z]` (`Polar`).
 
-```rust
---8<-- "laika_viewer/crates/geometry/src/snap.rs:60:123"
-```
+Code: [Step 7 · `snap.rs`](#step-7-cratesgeometrysrcsnaprs), lines 60–123.
 
 - **7-tier aperture priority:** `snap_point` projects candidates into pixel space via `project_anchored_pixels` and chooses the lexicographically minimal `(SnapKind, dist_px²)` pair within `12.0 px` (`Endpoint < Vertex < Midpoint < Center < Perpendicular < Nearest < Grid`), falling back to `grid_step_mm` rounding or raw `CPlane` ray intersection.
 
@@ -108,17 +100,7 @@ A 3D manipulator stays readable at any zoom level when its world-space geometry 
 
 ![13-handle 3D Gumball layout and skew-ray closest-point bridge](../screenshots/tutorials/explain-02-gumball-skew.png)
 
-```rust
---8<-- "laika_viewer/crates/geometry/src/gizmo.rs:175:206"
-```
-
-```rust
---8<-- "laika_viewer/crates/geometry/src/gizmo_hit.rs:38:116"
-```
-
-```rust
---8<-- "laika_viewer/crates/geometry/src/gizmo_hit.rs:131:151"
-```
+Code: [Step 8 · `gizmo.rs`](#step-8-cratesgeometrysrcgizmors), lines 175–206; [Step 9 · `gizmo_hit.rs`](#step-9-cratesgeometrysrcgizmo_hitrs), lines 38–116; [Step 9 · `gizmo_hit.rs`](#step-9-cratesgeometrysrcgizmo_hitrs), lines 131–151.
 
 - **Handle layout (`0..=12`):** `GizmoHandle` maps `0..=2` `Translate` shafts (`6..=96 px`), `3..=5` `Rotate` quarter-arcs (`(-u, -v)` quadrant at `96 px`), `6..=8` `Scale` balls (`48 px`), `9` `ScaleUniform` hub (`6 px`), and `10..=12` `TranslatePlane` tabs (`22..=34 px`).
 - **Priority & grazing guards (`gizmo_hit.rs`):** `hit_with_scale` tests hub → scale balls → translate shafts → plane tabs → rotate arcs using `GRAB_PX = 8 px` (`TOUCH_GRAB_PX = 18 px` on touch), rejecting end-on axes (`|d · u| > 0.97`) and edge-on plane tabs (`|d · n| < 0.12`).

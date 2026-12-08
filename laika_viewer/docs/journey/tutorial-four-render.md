@@ -95,7 +95,7 @@ pub use laika_viewer_render as render;
 
 ## Core code walkthrough
 
-Read-only excerpts; you type each full file in **Build**.
+Each idea links to the **Build** step that holds its code.
 
 ### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:112:216`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:48:74`, `crates/render/src/composer.rs:13:118`)
 
@@ -103,23 +103,11 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 
 ![304 B FrameUniform, RowSpan slicing, FrameComposer pass graph, and write_or_grow_buf capacity reuse](../screenshots/tutorials/explain-04-frame-composer.png)
 
-```rust
---8<-- "laika_viewer/crates/render/src/device.rs:112:216"
-```
+Code: [Step 2 · `device.rs`](#step-2-cratesrendersrcdevicers), lines 112–216.
 
 - **`FrameUniform` (`19 × 16 B = 304 B`, `@group(0) @binding(0)`):** Packs `(eye_mm - anc, style.code())` in `eye_rel`, `([0.4851, -0.3790, 0.7880], opacity)` in `light_dir`, `(vw, vh, grid_step_mm, major_every)` in `viewport_px`, `[lighting, backfaces, ±dpr, point_size]` in `view_flags` (negative `-dpr` hides surface edges while preserving `abs(dpr)`), and rebases up to `MAX_CLIP_PLANES = 6` half-spaces in `f64` via `dr = d + u · anc`.
 
-```rust
---8<-- "laika_viewer/crates/render/src/packet.rs:11:41"
-```
-
-```rust
---8<-- "laika_viewer/crates/render/src/pass_util.rs:48:74"
-```
-
-```rust
---8<-- "laika_viewer/crates/render/src/composer.rs:13:118"
-```
+Code: [Step 19 · `packet.rs`](#step-19-cratesrendersrcpacketrs), lines 11–41; [Step 16 · `pass_util.rs`](#step-16-cratesrendersrcpass_utilrs), lines 48–74; [Step 26 · `composer.rs`](#step-26-cratesrendersrccomposerrs), lines 13–118.
 
 - **`RowSpan` & Arvo `O(1)` bounds (`packet.rs`):** `RowSpan` records per-instance `[start, end)` ranges across `vertices`, `indices`, `strokes`, `markers`, `nurbs_crv`, and `nurbs_srf` for `O(hit)` CPU marquee, lasso, and ray queries, while `row_world_bounds` transforms `local_bounds[row]` in `18` multiplications and `ambient_and_footprint` computes `[r_ao, r_gnd, floor]` plus the XY `footprint` circle in one `O(instances)` pass.
 - **Capacity reuse & cached `BindGroup`s:** `write_or_grow_buf` writes into `buf` via `queue.write_buffer` when `buf.size() >= needed` and grows to the next power of two (clamped at `256 MiB`) only on overflow. `SceneGpu`, `NurbsGpuPass`, `SectionPass`, `EdlPass`, and `SsaoPass` rebuild their `BindGroup`s only when an underlying buffer grows or an attachment `TextureView` changes.
@@ -130,13 +118,7 @@ Every geometry, clipping, and picking shader reads the same `@group(0)` bindings
 
 ![3×3 cofactor normal transform under non-uniform scale and camera-rebased half-space clipping](../screenshots/tutorials/explain-04-cofactor-clip.png)
 
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/common.wgsl:3:76"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/mesh.wgsl:40:125"
-```
+Code: [Step 3 · `common.wgsl`](#step-3-cratesrendersrcshaderscommonwgsl), lines 3–76; [Step 5 · `mesh.wgsl`](#step-5-cratesrendersrcshadersmeshwgsl), lines 40–125.
 
 - **Cofactor normal & mirrored winding:** Under non-uniform scaling or reflection, surface normals transform by the cofactor matrix `(c1 × c2) · nx + (c2 × c0) · ny + (c0 × c1) · nz` without matrix inversion. `eff_front = front != (in.mirrored != 0u)` (`det < 0`) restores outward orientation under mirror transforms and tints cut open-shell backfaces `55%` toward terracotta `vec3(0.76, 0.34, 0.28)`.
 
@@ -146,20 +128,12 @@ Large point clouds and dense line drawings can exceed WebGPU's `256 MiB` per-buf
 
 ![GPU rational 4×4 NURBS surface and curve evaluation and 128 MiB paged VBO chunking](../screenshots/tutorials/explain-04-gpu-nurbs-eval.png)
 
-```rust
---8<-- "laika_viewer/crates/render/src/pass_util.rs:76:109"
-```
-
-```rust
---8<-- "laika_viewer/crates/render/src/nurbs_pass.rs:117:202"
-```
+Code: [Step 16 · `pass_util.rs`](#step-16-cratesrendersrcpass_utilrs), lines 76–109; [Step 17 · `nurbs_pass.rs`](#step-17-cratesrendersrcnurbs_passrs), lines 117–202.
 
 - **`128 MiB` VBO paging (`MAX_VBO_CHUNK_BYTES`):** `sync_vbo_chunks` splits `StrokeSegment` (`48 B`) and `MarkerDot` (`32 B`) slices into `≤ 128 MiB` (`2.79M`-stroke / `4.19M`-splat) `VERTEX` buffers, reusing existing chunk buffers via `write_or_grow_buf` so `12M+` point clouds upload cleanly within `256 MiB` WebGPU limits.
 - **Trailing `0xFF` span sentinel (`sync_span_buf`):** When `NurbsGpuPass::upload` reuses a larger span buffer, `sync_span_buf` fills trailing bytes with `0xFF` (`u32::MAX`) so the WGSL `arrayLength` binary search over `prefix_segs` / `prefix_quads` stays exact.
 
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/nurbs_surf.wgsl:95:166"
-```
+Code: [Step 6 · `nurbs_surf.wgsl`](#step-6-cratesrendersrcshadersnurbs_surfwgsl), lines 95–166.
 
 - **Analytical `Su × Sv` surface quads (`nurbs_surf.wgsl`):** `vs_main` binary-searches `prefix_quads` (`find_surface_span`), maps `(quad_idx, corner ∈ 0..6)` to `(u, v) ∈ [u0, u1] × [v0, v1]`, evaluates rational `cox_de_boor` (`order ≤ 8`) and quotient-rule partials `du`, `dv`, steps `10⁻³` inward at degenerate poles (`|du × dv| ≤ 10⁻⁸`), and shades fragments with the same 6-plane `clip_planes_ok` discard and display styles as `mesh.wgsl`.
 
@@ -169,13 +143,7 @@ Both polygonal `StrokeSegment` wires (`ribbon.wgsl`) and shader-evaluated NURBS 
 
 ![Analytical pixel-square band_area coverage, 2-tap Reverse-Z plane_z board seams, and 9-vertex SDF arrowhead](../screenshots/tutorials/explain-04-ribbon-aa.png)
 
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ribbon_aa.wgsl:13:73"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:184:229"
-```
+Code: [Step 4 · `ribbon_aa.wgsl`](#step-4-cratesrendersrcshadersribbon_aawgsl), lines 13–73; [Step 8 · `ribbon.wgsl`](#step-8-cratesrendersrcshadersribbonwgsl), lines 184–229.
 
 - **Unit-pixel-square `box_cdf` & 2-tap `plane_z`:** `band_area(d, hw, g)` integrates the exact overlap of pixel square `[-0.5, +0.5]²` with a stroke of half-width `hw` along normal `g` (`FILTER_REACH = 0.70711`). `vs_main` culls solid creases whose `oct16×2` adjacent normals both face away (`dot < -0.035`), and `plane_z` extrapolates cliff-guarded depth slopes from `centre ± nrm · reach` so coplanar board seams stay crisp without pushing solid triangles backward.
 
@@ -185,17 +153,7 @@ Unlit LiDAR and photogrammetry scans read as flat colour washes unless depth dis
 
 ![Integer pixel-snapped Potree splat discs and scale-invariant Reverse-Z Eye-Dome Lighting](../screenshots/tutorials/explain-04-potree-edl.png)
 
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:45:140"
-```
-
-```rust
---8<-- "laika_viewer/crates/render/src/edl.rs:182:220"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:169:202"
-```
+Code: [Step 9 · `point.wgsl`](#step-9-cratesrendersrcshaderspointwgsl), lines 45–140; [Step 23 · `edl.rs`](#step-23-cratesrendersrcedlrs), lines 182–220; [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl), lines 169–202.
 
 - **4-corner `TriangleStrip` splats (`point.wgsl`):** `point_pipe` draws `0..4` per point with bit tests `(corner & 1u)` and `(corner & 2u)`, snapping negative world-spacing splats (`d.radius_px < 0`) to integer `[px_i - ir, px_i + ir + 1]` boxes (`alpha = 1.0`) and tagging smooth-ringed CAD `Point` markers with `alpha = 0.5`.
 - **`EdlPass` idle release & logarithmic `fs_edl`:** When `edl ≤ 10⁻⁴` or `!gpu.has_point_cloud()`, `EdlPass::encode` shrinks `cloud_color_tex` and `cloud_depth_tex` to `4×4` via `release_if_idle` and draws directly into the main pass; otherwise `fs_edl` accumulates 4-neighbor Reverse-Z `log2` depth steps (`rgb *= max(exp(-sum * 75.0 * edl), 0.25)`).
@@ -206,17 +164,7 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 
 ![R16Float ray-crossing parity section caps and 123-instance AA CPlane grid](../screenshots/tutorials/explain-04-section-caps.png)
 
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:52:64"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:85:167"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/grid.wgsl:27:130"
-```
+Code: [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl), lines 52–64; [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl), lines 85–167; [Step 10 · `grid.wgsl`](#step-10-cratesrendersrcshadersgridwgsl), lines 27–130.
 
 - **Additive `R16Float` parity & procedural `CPlane` grid:** `count_pipe` adds `-w` on front faces and `+w` on back faces of `FLAG_CLOSED_SOLID` meshes (`w = 64` when selected, shrinking `counts_tex` to `4×4` when unclipped), `fs_cap` shades `45°`-hatched caps at `@builtin(frag_depth) = z_ndc` clipped against all other active planes, and `grid.wgsl` generates `123` homogeneous-clipped minor, major, border, and RGB axis lines directly from `instance_index`.
 
@@ -226,27 +174,11 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 
 ![Jimenez GTAO cosine horizon integration, 3D floor contact shadow rays, and exterior silhouettes](../screenshots/tutorials/explain-04-arctic-gtao.png)
 
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ssao.wgsl:76:192"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ssao.wgsl:194:277"
-```
-
-```rust
---8<-- "laika_viewer/crates/render/src/ssao.rs:179:245"
-```
+Code: [Step 12 · `ssao.wgsl`](#step-12-cratesrendersrcshadersssaowgsl), lines 76–192; [Step 12 · `ssao.wgsl`](#step-12-cratesrendersrcshadersssaowgsl), lines 194–277; [Step 25 · `ssao.rs`](#step-25-cratesrendersrcssaors), lines 179–245.
 
 - **GTAO (`z > 0`), `24`-tap floor shadow (`z ≤ 0`) & `release_if_idle`:** `fs_ao` integrates `3` IGN-jittered cosine sectors (`gtao_arc`) on solids and marches `8` directions × `3` quadratic taps (`24` taps) inside the XY `footprint` circle on the floor (`0 < delta.z < 6 * r_gnd`); `fs_composite_y` `discard`s unoccluded sky and interior pixels (`alpha ≤ 0.002`), and `SsaoPass::release_if_idle` shrinks `ping_tex` / `pong_tex` to `16×16` (`512 B`) outside `Arctic`.
 
-```rust
---8<-- "laika_viewer/crates/render/src/widget_mesh.rs:173:252"
-```
-
-```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/gizmo.wgsl:44:94"
-```
+Code: [Step 18 · `widget_mesh.rs`](#step-18-cratesrendersrcwidget_meshrs), lines 173–252; [Step 13 · `gizmo.wgsl`](#step-13-cratesrendersrcshadersgizmowgsl), lines 44–94.
 
 - **`64 px`-aligned `4× MSAA` Gumball sub-tile:** `compute_gizmo_placement` bounds the 13-handle widget inside a `2×`-supersampled `64 px`-quantized tile grown monotonically in `GizmoOverlayGpu`, and `fs_composite` un-premultiplies `pixel.rgb / max(pixel.a, 1e-5)` before `PREMULTIPLIED_ALPHA_BLENDING`.
 

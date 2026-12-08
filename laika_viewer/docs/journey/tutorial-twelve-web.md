@@ -44,36 +44,16 @@ Steps 1 and 2 complete the cumulative root `Cargo.toml` and `src/lib.rs` with mo
 
 ## Core code walkthrough
 
-Read-only excerpts; you type each full file in **Build**.
+Each idea links to the **Build** step that holds its code.
 
 ### End-user Rust `Viewer` API (`src/prelude.rs`, `src/viewer.rs`, `src/viewer_ops.rs`), modular Cargo `[features]`, and Web `wasm_bindgen` embedding API (`src/web_api.rs`)
 
-```toml
---8<-- "laika_viewer/Cargo.toml:108:116"
-```
-
-```rust
---8<-- "laika_viewer/src/viewer.rs:23:46"
-```
-
-```rust
---8<-- "laika_viewer/src/viewer.rs:164:200"
-```
-
-```rust
---8<-- "laika_viewer/src/viewer.rs:219:275"
-```
+Code: [Step 1 · `Cargo.toml`](#step-1-cargotoml), lines 108–116; [Step 4 · `viewer.rs`](#step-4-srcviewerrs), lines 23–46; [Step 4 · `viewer.rs`](#step-4-srcviewerrs), lines 164–200; [Step 4 · `viewer.rs`](#step-4-srcviewerrs), lines 219–275.
 
 - **Modular Cargo `[features]` (`Cargo.toml:108:116`):** Downstream Rust crates can depend on `laika_viewer` with `default-features = false, features = ["headless", "arctic"]` to compile `L0`–`L5` and `Viewer` without `egui`, `eframe`, `laika-viewer-stage`, or `laika-viewer-mcp`, or enable `ui`, `stage`, `potree`, and `nurbs-gpu` selectively.
 - **Ergonomic `Viewer` facade (`prelude.rs`, `viewer.rs`, `viewer_ops.rs`):** `use laika_viewer::prelude::*;` exposes `Viewer` builders (`add_box`, `add_sphere`, `add_cylinder`, `add_line`, `add_polyline`, `add_mesh`, `add_brep`, `add_nurbs_curve`, `add_nurbs_surface`, `add_point_cloud`, `add_text`, `add_clip_plane`), `run` / `run_id`, `set_view` (`ViewPreset`), and `fit_view`. `with_packet` reuses the cached `ScenePacket` across `pick_ray` and `pick_screen` (refreshing only `InstanceRow` transforms when `geom_revision` is unchanged), while `with_gpu` lazily opens a headless `RenderDevice` + `FrameComposer` on demand for `pick_gpu`, `render_rgba`, `render_png`, and `save_png`.
 
-```rust
---8<-- "laika_viewer/src/web_api.rs:29:89"
-```
-
-```rust
---8<-- "laika_viewer/src/web_api.rs:91:136"
-```
+Code: [Step 7 · `web_api.rs`](#step-7-srcweb_apirs), lines 29–89; [Step 7 · `web_api.rs`](#step-7-srcweb_apirs), lines 91–136.
 
 - **Browser `#[wasm_bindgen]` embedding API (`src/web_api.rs`, `window.wasmBindings`):** Host web pages and Playwright tests can drive a mounted `<canvas id="canvas">` instance without custom JS wrappers by calling `execute_command_json(line)`, `load_scene_bytes(filename, bytes, append)`, `export_scene_laika()`, `scene_summary_json()`, `pick_viewport_json(x_css_px, y_css_px)`, `ui_state_json()`, and `reload_scene(url)`.
 
@@ -83,9 +63,7 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![Browser #canvas CSS, WebGPU backing buffer, and egui logical DPR coordinate mapping plus 3D rebased TeX overlays](../screenshots/tutorials/explain-12-web.png)
 
-```rust
---8<-- "laika_viewer/src/web_app.rs:22:230"
-```
+Code: [Step 6 · `web_app.rs`](#step-6-srcweb_apprs), lines 22–230.
 
 - **Parallel shell and scene preload:** `apply_url_options(&mut doc, &search, false)` applies display and `?ortho=1` flags up front, and `spawn_local` starts `crate::scene::load` before `runner.start(...).await` opens WebGPU.
 - **Order-independent `BootState` join:** `BootState { shell_mounted, early_scene }` coordinates whichever async task finishes first—either calling `finish_boot` once `shell_mounted` is `true` or draining `early_scene.take()` right after `WebRunner::start` sets `data-laika-shell-ready="1"`.
@@ -94,25 +72,13 @@ Read-only excerpts; you type each full file in **Build**.
 
 ### Path firewall, `404.html` routing, and conditional `fnv1a_64` live polling (`src/scene.rs:38:95`, `src/live.rs:188:224`)
 
-```rust
---8<-- "laika_viewer/src/scene.rs:38:95"
-```
-
-```rust
---8<-- "laika_viewer/src/live.rs:188:224"
-```
+Code: [Step 12 · `scene.rs`](#step-12-srcsceners), lines 38–95; [Step 13 · `live.rs`](#step-13-srclivers), lines 188–224.
 
 Static hosts serve subpath routes such as `/laika/view_lines` via `404.html` while keeping `location.pathname`. `path_scene` maps that slug to `scenes/view_lines.yaml` and rejects `""`, `"laika"`, `.html`, `.`, `:`, `//`, and `..`, while `safe_scene` rejects empty strings, leading `/`, `//`, `:`, and `..` on `?scene=`. For `?live=1`, `fetch_checked` sends `RequestCache::NoCache` with `If-None-Match` and `If-Modified-Since` (`304 Not Modified` transfers `0 B`), and `Revisions::record_changed` hashes `200 OK` bodies with `fnv1a_64` so `hot_swap_scene` runs only when bytes change.
 
 ### `O(1)` `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/text_overlay.rs:36:102`, `src/stage_host.rs:145:241`)
 
-```rust
---8<-- "laika_viewer/src/text_overlay.rs:36:102"
-```
-
-```rust
---8<-- "laika_viewer/src/stage_host.rs:145:241"
-```
+Code: [Step 15 · `text_overlay.rs`](#step-15-srctext_overlayrs), lines 36–102; [Step 18 · `stage_host.rs`](#step-18-srcstage_hostrs), lines 145–241.
 
 - **On-demand `NewCM` font warmup and `O(1)` anchors:** `paint_cad_text` forwards `pkt: Option<&ScenePacket>` so `entity_label_anchor_mm` reads cached `row_world_bounds` in `O(1)`, draws the square `Noto Sans` single-selection nameplate via `paint_selection_pill` without loading `NewCM`, and triggers `spawn_font_warmup` (`fonts/NewCM*.otf`) only when `view_names` or an entity `text` annotation is visible.
 - **6-step `StageHost::show_stage` lockstep:** Each frame runs `handle_stage_input`, computes `lens = scene3.sync_camera(...)`, binds `pres.stage.lens = Some(lens)`, evaluates `draws = pres.stage.frame(now_ms)` once, updates `scene3.sync_objects`, renders WebGPU `vp.draw_passive_rect` inside `rect_3d`, and composites `pres.paint_prepared(..., true, &draws)` on top while registering `try_stage_command` and `STAGE_EXTRA_VERBS` on `StageIntegration`.

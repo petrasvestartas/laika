@@ -39,7 +39,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml`:
 
 ## Core code walkthrough
 
-Read-only excerpts; you type each full file in **Build**.
+Each idea links to the **Build** step that holds its code.
 
 ### CLI subcommand dispatch and `--cmd` / `--op` / `inspect` / `convert` operations (`apps/laika-viewer-cli/src/main.rs:43:79`, `apps/laika-viewer-cli/src/cli_ops.rs:114:203`)
 
@@ -54,13 +54,7 @@ Read-only excerpts; you type each full file in **Build**.
 | `render-tutorials` | `[out_dir]` — headlessly renders `26` baseline verification PNGs (`13` `TechnicalSheet` summaries + `13` `t01..t13.png` `wgpu` scenes) |
 | `verify-stages` | Materializes and verifies all `13` isolated stages (`clippy -D warnings`, `cargo test`, `wasm32` check, and Stage `13` `trunk build`; see `/laika_viewer_stages`) |
 
-```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/main.rs:43:79"
-```
-
-```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/cli_ops.rs:114:203"
-```
+Code: [Step 2 · `main.rs`](#step-2-appslaika-viewer-clisrcmainrs), lines 43–79; [Step 3 · `cli_ops.rs`](#step-3-appslaika-viewer-clisrccli_opsrs), lines 114–203.
 
 `exec_op_json` accepts `{"id"|"cmd"|"op": ...}` objects in both dotted (`solid.box`) and underscore (`solid_box`) form, extracting either nested `"arguments"` / `"args"` maps or flat sibling fields so CLI `--op` calls match MCP `tools/call` payloads verbatim.
 
@@ -68,27 +62,17 @@ Read-only excerpts; you type each full file in **Build**.
 
 ![3D analytical BRep::cut_by_plane half-space frustum cap and aspect-matched orthographic framing](../screenshots/tutorials/explain-11-cli.png)
 
-```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/scenes.rs:215:251"
-```
+Code: [Step 5 · `scenes.rs`](#step-5-appslaika-viewer-clisrcscenesrs), lines 215–251.
 
 `build_plane_cut_scene` slices a `220 × 220 × 400 mm` `BRep` box and a `280 × 360 mm` `BRep` pyramid with `BRep::cut_by_plane(&plane)` beside an extruded rational `NURBS` arc wall. `Plane::from_point_normal(p0, n, Some(true))` normalizes `n`, and `cut_by_plane` retains `(x - p0) · n >= 0` while sealing the oblique loop with a planar cap; downward normals (`n_z < 0`) keep the lower solids resting on `Z = 0`.
 
-```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/render_pb.rs:10:130"
-```
+Code: [Step 9 · `render_pb.rs`](#step-9-appslaika-viewer-clisrcrender_pbrs), lines 10–130.
 
 `run_render_pb` delegates `.pb`/`.pb.gz` decompression and finiteness checks (`512 MiB` cap) to `laika_viewer_io::decode_session_pb`, fits `bounds` to `width / height` before converting `VIEWER_TARGET=x,y,z` millimetres into SI `doc.camera.target_m`, and writes binary `P6` `.ppm` RGB triplets (`as_chunks::<4>()`) or RGBA8 `.png` bytes.
 
 ### Static audit and Stage 04 split-crate materializer (`apps/laika-viewer-cli/src/audit.rs:28:121`, `apps/laika-viewer-cli/src/verify.rs:106:216`)
 
-```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/audit.rs:28:121"
-```
-
-```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:106:216"
-```
+Code: [Step 7 · `audit.rs`](#step-7-appslaika-viewer-clisrcauditrs), lines 28–121; [Step 8 · `verify.rs`](#step-8-appslaika-viewer-clisrcverifyrs), lines 106–216.
 
 `audit_retypeability_and_snippets` scans all `255` `.rs`, `.wgsl`, `.toml`, and `.html` workspace files, checking `line_count <= 280`, ranged `--8<--` bounds, `step_count == full_in_build`, and unique file ownership across Tutorials `1..=13`. In `verify.rs`, `materialize_stage` copies cumulative crates from `ALL_CRATE_DIRS`, emitting the Stage `04` pass/shader subset of `crates/render` before Stage `05` adds GPU picking and running a standalone `trunk build` at Stage `13` (see `/laika_viewer_stages`).
 

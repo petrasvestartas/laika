@@ -108,7 +108,7 @@ pub use laika_viewer_stage as stage;
 
 ## Core code walkthrough
 
-Read-only excerpts; you type each full file in **Build**.
+Each idea links to the **Build** step that holds its code.
 
 ### Declarative Stage YAML decks, `/laika_viewer_math*` skills, and `FastMCP` deck verification (`examples/stage/force-density-materialization/03-net.yaml:6:29`)
 
@@ -131,17 +131,13 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 
 ![OpenType MATH fraction and radical metrics, swash Euclidean halo dilation, and 4-layer node-rim arrowhead pullback](../screenshots/tutorials/explain-13-stage.png)
 
-```rust
---8<-- "laika_viewer/crates/stage/src/tex_frac_delim.rs:7:76"
-```
+Code: [Step 13 · `tex_frac_delim.rs`](#step-13-cratesstagesrctex_frac_delimrs), lines 7–76.
 
 - **Fractions (`Ctx::frac`):** Centres rule thickness `t = c.rule * fsc` on `axis = c.axis * fsc` and shifts numerator/denominator baselines to `(u, v)` with clear ink gaps `(g_n, g_d)`.
 - **Radicals and delimiters (`Ctx::sqrt`, `Ctx::stretch_v`):** Typesets radicands in `st.cramp()` under the vinculum and stretches tall fences through `MathVariants` optical glyphs before overlapping `extender` pieces by `min_connector_overlap`.
 - **Scripts and `mu` spacing (`Ctx::scripts`, `Ctx::list`):** Stacks display limits on `\sum` and `\prod`, applies italic correction `bw + italic` on side superscripts, and inserts Knuth's `8 × 8` `mu` (`1/18 em`) inter-atom spaces.
 
-```rust
---8<-- "laika_viewer/crates/stage/src/paint_atlas.rs:27:65"
-```
+Code: [Step 53 · `paint_atlas.rs`](#step-53-cratesstagesrcpaint_atlasrs), lines 27–65.
 
 `paint_prims::prim` quantizes glyph heights (`1 px`, `2 px`, `4 px` steps) and caches unhinted `swash` masks as premultiplied RGBA, while `dilate_alpha` builds `LABEL_HALO = 4.5 px` Euclidean contour ramps `cov = clamp(R + 0.5 - d, 0, 1)` so 3D math labels remain legible over crossing cables.
 
@@ -149,13 +145,7 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 
 ![3-pass LCS token alignment and smooth(p) glyph interpolation](../screenshots/tutorials/explain-13-lcs-morph.png)
 
-```rust
---8<-- "laika_viewer/crates/stage/src/morph.rs:59:122"
-```
-
-```rust
---8<-- "laika_viewer/crates/stage/src/presentation.rs:160:184"
-```
+Code: [Step 41 · `morph.rs`](#step-41-cratesstagesrcmorphrs), lines 59–122; [Step 61 · `presentation.rs`](#step-61-cratesstagesrcpresentationrs), lines 160–184.
 
 - **Pass 1 (`map:`):** Pairs explicit selector groups (`M[r,c]`, `{part}`) first via `lcs` over `Shape::ident()`.
 - **Pass 2 (`{{part}}`):** Pairs shared normalized `{{...}}` spans in `src.parts` and `dst.parts` so multi-glyph algebraic blocks travel together across `=`.
@@ -166,9 +156,7 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 
 ![Schek 1974 3D Force Density cable net equilibrium and Block 2007 TNA parallel reciprocal diagrams](../screenshots/tutorials/explain-13-fd-tna.png)
 
-```rust
---8<-- "laika_viewer/crates/stage/src/net.rs:118:161"
-```
+Code: [Step 19 · `net.rs`](#step-19-cratesstagesrcnetrs), lines 118–161.
 
 - **Force Density (`net.rs`, `net_matrices.rs`):** Partitioning branch-node incidence `C` into free `C_N` and fixed `C_F` columns and prescribing `q_k = f_k / l_k` (`Q = diag(q)`) linearizes 3D equilibrium into `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F`. `Net::solve` solves `D_N x_N = b` across `[x, y, z]` via `eliminate`, and `net.matrix(name)` materializes all `15` matrices (`pattern = true` above `14 × 14`).
 - **Thrust Network Analysis (`deck_macros.rs`):** Closing the parallel reciprocal force diagram `Γ*` (`e*_k ∥ e_k`) enforces horizontal balance `∑_j F_H,ji = 0` with `F_H,ji = l*_H,ji / r`, linearizing vault heights `z_i` via `∑_j d_ji (z_i - z_j) = P_i · r` where `d_ji = l*_H,ji / l_H,ji`.
@@ -177,13 +165,7 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 
 ![16-direction × 2-ring compass label collision geometry and split=0.46 Lens affine lockstep](../screenshots/tutorials/explain-13-labels-lens.png)
 
-```rust
---8<-- "laika_viewer/crates/stage/src/labels.rs:63:135"
-```
-
-```rust
---8<-- "laika_viewer/crates/stage/src/spatial.rs:42:111"
-```
+Code: [Step 37 · `labels.rs`](#step-37-cratesstagesrclabelsrs), lines 63–135; [Step 60 · `spatial.rs`](#step-60-cratesstagesrcspatialrs), lines 42–111.
 
 `Stage::place_labels` scores `32` candidate boxes (`16` angles across `9 px` and `22 px` rings) against placed labels, Liang–Barsky `clip_len` cable chords, node discs, and slide borders, adding a `-15.0` bonus to `o.label_dir` for temporal stability. `Scene3::sync_camera` locks `doc.camera.orthographic = true` on the `split = 0.46` (`736 px`) left pane and returns the affine `Lens` `p_slide = A * p_world + b`.
 
