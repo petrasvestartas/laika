@@ -1,3 +1,5 @@
+//! Deterministic entity, layer, and validated `<area>.<thing>[.<variant>]` command IDs.
+
 use crate::error::{Error, Result};
 use core::fmt;
 use serde::{Deserialize, Serialize};
@@ -81,4 +83,26 @@ impl CommandId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+impl fmt::Display for CommandId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn command_id_enforces_dotted_lowercase_grammar() {
+        assert!(CommandId::parse("solid.box").is_ok());
+        assert!(CommandId::parse("view.display_mode.arctic").is_ok());
+        assert!(CommandId::parse("Box").is_err());
+        assert!(CommandId::parse("Solid.Box").is_err());
+        assert!(CommandId::parse("a.b.c.d").is_err());
+    }
+
 }

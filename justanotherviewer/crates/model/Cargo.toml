@@ -1,7 +1,7 @@
 # Declare the manifest with workspace lints and serde as its sole external dependency
 
 [package]
-name = "justanotherviewer"
+name = "justanotherviewer-model"
 
 #Inherited from the riit [workspace.package]
 version.workspace = true

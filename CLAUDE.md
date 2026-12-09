@@ -77,4 +77,5 @@ Each list below is explicit; a class missing from one silently runs no tests or 
 - `/new-class <name>`, `/port <class>`, `/sync <class>` — add, port, audit a geometry class (`templates` under `new-class/`)
 - `/build [class]`, `/ci`, `/test-rules`, `/recipe <desc>`, `/publish <what>` (asks first; R2 keeps no history)
 - `/step-format`, `/docstrings`, `/highlighting` — reference skills
+- Agent `laika-reviewer` (`.claude/agents/laika-reviewer.md`) — kernel parity, tests and house style review/fix
 - Path-scoped rules in `.claude/rules/` (viewer lesson rules load only when `laika_viewer/` is touched)

@@ -29,7 +29,7 @@ unreachable = "deny"
 
 # Versions declared once; members use `name.workspace = true`.
 [workspace.dependencies]
-laika-viewer-model = { path = "crates/model" }                 # Local crate.
+justanotherviewer-model = { path = "crates/model" }                 # Local crate.
 serde = { version = "1.0", features = ["derive"] }             # (De)serialization.
 getrandom = { version = "0.2", features = ["js"] }             # "js" lets it compile for WebAssembly.
 
@@ -49,7 +49,7 @@ crate-type = ["cdylib", "rlib"]   # cdylib: WebAssembly/.so; rlib: normal Rust l
 
 [dependencies]
 getrandom.workspace = true
-laika-viewer-model.workspace = true
+justanotherviewer-model.workspace = true
 
 # Debug builds: optimize dependencies (wgpu, egui) so the viewer stays fast; your code compiles quickly.
 [profile.dev.package."*"]
