@@ -1,3 +1,7 @@
+use crate::error::{Error, Result};
+use core::fmt;
+use serde::{Deserialize, Serialize};
+
 /// Non-zero 1-based monotonic identifier for a scene object inside Document
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct EntityId(
@@ -33,7 +37,7 @@ impl EntityId { // The functions that belongs Struct
 
 
 /// Stable identifier for a layer node ("LayerId(0)" is the default root layer)
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Seriliaze, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct LayerId(pub u32);
 
 impl LayerId {
@@ -41,7 +45,7 @@ impl LayerId {
 }
 
 /// Validated dotted lowercase command identifier (`<area>.<thing>[.<variant>]`, `AGENTS.md`).
-#[derive(Clone, Debug, PartialEq, Eq, PartialEq, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CommandId(String);
 
 
@@ -53,12 +57,28 @@ impl CommandId {
 
         // If the number of parts is not 2 or 3 reject it
         if !(2..=3).contains(&segs.len()){
-            return Err(Error::ininvalid(format!("command id `{raw}` must match <area>.<thing>[.<variant>]")));
+            return Err(Error::invalid(format!("command id `{raw}` must match <area>.<thing>[.<variant>]")));
         }
 
         for seg in segs {
-            
+            let mut chars = seg.chars();
+            let Some(first) = chars.next() else {
+                return Err(Error::invalid(format!("command id `{raw}` has an empty segment")));
+            };
+
+            if !first.is_ascii_lowercase(){
+                return Err(Error::invalid(format!("segment `{seg}` in `{raw}` must start with a-z")));
+            }
+
+            if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' ){
+                return Err(Error::invalid(format!("segment `{seg}` in `{raw}` may contain only a-z, 0-9, or '_'")));
+            }
         }
 
+        Ok(Self(raw.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
