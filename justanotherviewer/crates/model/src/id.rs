@@ -6,17 +6,15 @@ use serde::{Deserialize, Serialize};
 
 /// Non-zero 1-based monotonic identifier for a scene object inside Document
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct EntityId(
-    pub u64
-); // Declaration of data
-
+pub struct EntityId(pub u64); // Declaration of data
 
 // hidden ID image:     0 0 0 0 0
 //                      0 3 3 0 0     ← object 3
 //                      0 3 3 7 7     ← object 7
 //                      0 0 0 7 7
-impl EntityId { // The functions that belongs Struct
-    
+impl EntityId {
+    // The functions that belongs Struct
+
     /// ID -> GPU number
     /// Pack into a 1-based GPU pick slot (`0` means empty background pixel)
     pub fn to_pick_slot(self) -> u32 {
@@ -28,7 +26,7 @@ impl EntityId { // The functions that belongs Struct
     }
 
     ///  GPU number -> ID
-    pub fn from_pick_slot(slot: u32) -> Option<Self>{
+    pub fn from_pick_slot(slot: u32) -> Option<Self> {
         if slot == 0 {
             None
         } else {
@@ -36,7 +34,6 @@ impl EntityId { // The functions that belongs Struct
         }
     }
 }
-
 
 /// Stable identifier for a layer node ("LayerId(0)" is the default root layer)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -50,30 +47,36 @@ impl LayerId {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CommandId(String);
 
-
 // The format is <area>.<thing> or <area>.<thing>.<variant>.
 impl CommandId {
     pub fn parse(raw: &str) -> Result<Self> {
-
         let segs: Vec<&str> = raw.split('.').collect();
 
         // If the number of parts is not 2 or 3 reject it
-        if !(2..=3).contains(&segs.len()){
-            return Err(Error::invalid(format!("command id `{raw}` must match <area>.<thing>[.<variant>]")));
+        if !(2..=3).contains(&segs.len()) {
+            return Err(Error::invalid(format!(
+                "command id `{raw}` must match <area>.<thing>[.<variant>]"
+            )));
         }
 
         for seg in segs {
             let mut chars = seg.chars();
             let Some(first) = chars.next() else {
-                return Err(Error::invalid(format!("command id `{raw}` has an empty segment")));
+                return Err(Error::invalid(format!(
+                    "command id `{raw}` has an empty segment"
+                )));
             };
 
-            if !first.is_ascii_lowercase(){
-                return Err(Error::invalid(format!("segment `{seg}` in `{raw}` must start with a-z")));
+            if !first.is_ascii_lowercase() {
+                return Err(Error::invalid(format!(
+                    "segment `{seg}` in `{raw}` must start with a-z"
+                )));
             }
 
-            if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' ){
-                return Err(Error::invalid(format!("segment `{seg}` in `{raw}` may contain only a-z, 0-9, or '_'")));
+            if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+                return Err(Error::invalid(format!(
+                    "segment `{seg}` in `{raw}` may contain only a-z, 0-9, or '_'"
+                )));
             }
         }
 
@@ -104,5 +107,4 @@ mod tests {
         assert!(CommandId::parse("Solid.Box").is_err());
         assert!(CommandId::parse("a.b.c.d").is_err());
     }
-
 }

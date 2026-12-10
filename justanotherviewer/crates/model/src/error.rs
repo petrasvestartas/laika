@@ -38,7 +38,10 @@ impl Error {
     }
 
     pub fn non_finite(name: &str) -> Self {
-        Self::new(ErrorKind::NonFiniteNumber, format!("{name} must be a finite real number"))
+        Self::new(
+            ErrorKind::NonFiniteNumber,
+            format!("{name} must be a finite real number"),
+        )
     }
 
     pub fn out_of_bounds(message: impl Into<String>) -> Self {
@@ -46,7 +49,10 @@ impl Error {
     }
 
     pub fn iteration_cap(context: &str, cap: usize) -> Self {
-        Self::new(ErrorKind::IterationCapReached, format!("{context} stopped after reaching cap of {cap} iterations"))
+        Self::new(
+            ErrorKind::IterationCapReached,
+            format!("{context} stopped after reaching cap of {cap} iterations"),
+        )
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
@@ -62,7 +68,10 @@ impl Error {
     }
 
     pub fn not_supported(feature: &str) -> Self {
-        Self::new(ErrorKind::NotSupportedYet, format!("{feature}: not supported yet"))
+        Self::new(
+            ErrorKind::NotSupportedYet,
+            format!("{feature}: not supported yet"),
+        )
     }
 }
 
