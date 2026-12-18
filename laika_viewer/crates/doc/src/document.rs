@@ -3,6 +3,7 @@
 
 use crate::cache::BatchCache;
 use crate::clip_doc::is_clipping_plane_name;
+use crate::dirty::RowDirty;
 use crate::display::{DisplaySettings, GizmoSettings};
 use crate::layer::Layer;
 use crate::selection::SelectionState;
@@ -77,6 +78,7 @@ pub struct Document {
     pub(crate) guid_index: HashMap<String, usize>,
     pub(crate) batch_cache: RefCell<BatchCache>,
     pub(crate) world_rows: RefCell<WorldRows>,
+    pub(crate) row_dirty: RefCell<RowDirty>,
 }
 
 impl Default for Document {
@@ -111,16 +113,19 @@ impl Document {
             guid_index: HashMap::new(),
             batch_cache: RefCell::new(BatchCache::default()),
             world_rows: RefCell::new(WorldRows::default()),
+            row_dirty: RefCell::new(RowDirty::default()),
         }
     }
 
     pub fn bump_revision(&mut self) {
-        self.revision = self.revision.wrapping_add(1).max(1);
+        self.bump_instance_revision();
         self.geom_revision = self.geom_revision.wrapping_add(1).max(1);
     }
 
-    /// Advance `revision` without invalidating cached local geometry (`Xform` & selection edits).
+    /// Advance `revision` without invalidating cached local geometry after a row edit no
+    /// `touch_rows` list describes: the next refresh rewrites every row.
     pub fn bump_instance_revision(&mut self) {
+        self.row_dirty.get_mut().all = true;
         self.revision = self.revision.wrapping_add(1).max(1);
     }
 

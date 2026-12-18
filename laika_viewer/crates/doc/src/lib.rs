@@ -15,11 +15,17 @@ pub mod bounds;
 pub(crate) mod cache;
 pub mod clip_doc;
 pub mod control_net;
+pub mod dirty;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod dirty_bench;
+#[cfg(test)]
+mod dirty_tests;
 pub mod display;
 pub mod document;
 pub mod ext;
 pub mod layer;
 pub mod ray_pick;
+pub mod refresh;
 pub mod selection;
 pub mod session_load;
 pub mod sync;
@@ -31,6 +37,7 @@ pub use clip_doc::{
     world_clip_equation,
 };
 pub use control_net::{ControlId, ControlNet};
+pub use dirty::RowChange;
 pub use display::{
     DisplaySettings, GizmoSettings, MAX_CLIP_PLANES, SNAP_ALL, SNAP_CENTER, SNAP_END, SNAP_MID,
     SNAP_NEAR, SNAP_PERP, SNAP_VERTEX,

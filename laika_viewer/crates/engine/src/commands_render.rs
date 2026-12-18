@@ -4,7 +4,7 @@
 use crate::commands_clip::out;
 use crate::commands_edit::target_ids;
 use crate::spec::{CommandOutput, ParamSpec};
-use laika_viewer_doc::Document;
+use laika_viewer_doc::{Document, RowChange};
 use laika_viewer_model::{Error, Result, ensure_finite};
 use serde_json::{Value, json};
 
@@ -150,7 +150,7 @@ pub fn cmd_edit_color(doc: &mut Document, args: &Value) -> Result<CommandOutput>
     } else {
         Some(parse_rgba8(raw)?)
     };
-    let mut updated = 0_usize;
+    let mut changed = Vec::new();
     for id in targets {
         if doc.record(id).is_some_and(|r| doc.is_layer_locked(r.layer)) {
             continue;
@@ -161,11 +161,12 @@ pub fn cmd_edit_color(doc: &mut Document, args: &Value) -> Result<CommandOutput>
             } else {
                 rec.face_color = rgba;
             }
-            updated += 1;
+            changed.push(id);
         }
     }
+    let updated = changed.len();
     if updated > 0 {
-        doc.bump_instance_revision();
+        doc.touch_entities(RowChange::Colour, &changed);
     }
     let kind = if edge { "edge" } else { "face" };
     out(

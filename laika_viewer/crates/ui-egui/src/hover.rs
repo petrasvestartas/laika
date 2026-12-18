@@ -28,14 +28,14 @@ impl HoverState {
         gpu: &SceneGpu,
     ) {
         self.active_osnap = None;
-        if doc.selection.hovered.take().is_some() {
-            doc.refresh_packet_flags(pkt);
-            gpu.write_instances(rd, &pkt.instances);
+        if let Some(id) = doc.selection.hovered.take() {
+            let rows = doc.refresh_packet_flags(pkt, &[id]);
+            gpu.write_instance_rows(rd, &pkt.instances, &rows);
         }
     }
 }
 
-/// Apply a harvested GPU hover pick to `doc.selection.hovered` and update `InstanceRow` flags.
+/// Apply a harvested GPU hover pick to `doc.selection.hovered` and rewrite the two rows it changes.
 pub fn apply_harvested_hover(
     doc: &mut Document,
     pkt: &mut ScenePacket,
@@ -49,9 +49,10 @@ pub fn apply_harvested_hover(
     if next == doc.selection.hovered {
         return false;
     }
-    doc.selection.hovered = next;
-    doc.refresh_packet_flags(pkt);
-    gpu.write_instances(rd, &pkt.instances);
+    let prev = std::mem::replace(&mut doc.selection.hovered, next);
+    let ids: Vec<EntityId> = prev.into_iter().chain(next).collect();
+    let rows = doc.refresh_packet_flags(pkt, &ids);
+    gpu.write_instance_rows(rd, &pkt.instances, &rows);
     true
 }
 

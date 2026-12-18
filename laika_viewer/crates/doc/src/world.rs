@@ -1,10 +1,9 @@
-//! Per-row world transforms cached against `Session::revision` (`WorldRows`), undo-free drag
-//! previews that keep the cache exact, and `InstanceRef` rows resolved to their definitions.
+//! Per-row world transforms cached against `Session::revision` (`WorldRows`) and `InstanceRef`
+//! rows resolved to their definitions.
 
 use crate::bounds::geometry_kind_label;
 use crate::document::Document;
 use laika_rs::{Geometry, InstanceRef, Session, TreeNode, Xform};
-use laika_viewer_model::EntityId;
 use std::cell::{Ref, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -12,10 +11,10 @@ use std::rc::Rc;
 /// World transform of every record row, exact while its `key` matches the document.
 #[derive(Default)]
 pub(crate) struct WorldRows {
-    key: (u64, u64, usize),
-    parent: Vec<Xform>,
+    pub key: (u64, u64, usize),
+    pub parent: Vec<Xform>,
     pub world: Vec<Xform>,
-    leaf: Vec<bool>,
+    pub leaf: Vec<bool>,
     pub visible: Vec<bool>,
 }
 
@@ -68,9 +67,9 @@ pub(crate) fn mat_mul(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
     out
 }
 
-type Node = Rc<RefCell<TreeNode>>;
+pub(crate) type Node = Rc<RefCell<TreeNode>>;
 
-fn node_world(
+pub(crate) fn node_world(
     session: &Session,
     node: &Node,
     memo: &mut HashMap<usize, Xform>,
@@ -94,7 +93,7 @@ fn node_world(
 }
 
 impl Document {
-    fn world_key(&self) -> (u64, u64, usize) {
+    pub(crate) fn world_key(&self) -> (u64, u64, usize) {
         (
             self.geom_revision,
             self.session.revision,
@@ -141,47 +140,6 @@ impl Document {
             *rows = fresh;
         }
         self.world_rows.borrow()
-    }
-
-    /// Set a row's LOCAL transform (undo-recorded when `record`); a moved leaf keeps `WorldRows` exact.
-    pub(crate) fn put_local_xform(&mut self, row: usize, m: [f64; 16], record: bool) {
-        let key = self.world_key();
-        let Some(rec) = self.records.get(row) else {
-            return;
-        };
-        let rows = self.world_rows.get_mut();
-        let mut exact = rows.key == key && rows.leaf.get(row) == Some(&true);
-        if let (true, Some(w), Some(p)) = (exact, rows.world.get_mut(row), rows.parent.get(row)) {
-            w.m = mat_mul(&p.m, &m);
-        } else {
-            exact = false;
-        }
-        match (record, self.session.xforms.get_mut(&rec.guid)) {
-            (false, Some(slot)) => {
-                slot.m = m;
-                self.session.revision += 1;
-                self.session.bvh_cache_dirty = true;
-            }
-            _ => self.session.set_xform(&rec.guid, Xform::from_matrix(m)),
-        }
-        if exact {
-            rows.key.1 = self.session.revision;
-        }
-    }
-
-    /// Set each entity's LOCAL transform to `delta * base`; `record: false` is an undo-free drag preview.
-    pub fn place_xforms<'a>(
-        &mut self,
-        delta: &Xform,
-        bases: impl IntoIterator<Item = (EntityId, &'a Xform)>,
-        record: bool,
-    ) {
-        for (id, base) in bases {
-            if let Some(row) = self.row_of(id) {
-                self.put_local_xform(row, mat_mul(&delta.m, &base.m), record);
-            }
-        }
-        self.bump_instance_revision();
     }
 }
 

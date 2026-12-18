@@ -80,7 +80,7 @@ impl BoxSelectState {
         let found = select_entities_in_box(doc, pkt, vp_rect, sel_rect, mode);
         let hits = found.len();
         let total = apply_selection_set(&mut doc.selection, &found, shift, ctrl);
-        doc.bump_instance_revision();
+        doc.touch_flags();
         let verb = if mode == BoxMode::Window {
             "inside window"
         } else {

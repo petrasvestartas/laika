@@ -19,3 +19,7 @@ laika-viewer-mesh.workspace = true
 laika-viewer-render.workspace = true
 laika_rs.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+bytemuck.workspace = true
+wgpu.workspace = true

@@ -1,15 +1,11 @@
-//! `Session` tree-to-layer loader for objects and instances (`load_session`), zero-tessellation
-//! row updater (`refresh_packet_instances`), and GPU section-plane integration tests.
+//! `Session` tree-to-layer loader for objects and instances (`load_session`) and GPU
+//! section-plane integration tests.
 
 use crate::document::{Document, EntityRecord};
 use crate::world::{row_guids, row_label};
-use laika_rs::{Geometry, Session, Xform};
-use laika_viewer_mesh::{
-    FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED,
-    split_world_xform,
-};
+use laika_rs::{Geometry, Session};
 use laika_viewer_model::{EntityId, LayerId, Rgba8};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 impl Document {
     /// Replace `self.session` from an imported `laika_rs::Session` and index all live objects.
@@ -104,92 +100,12 @@ impl Document {
         self.sync_clipping_planes();
         self.bump_revision();
     }
-
-    /// Update `pkt.instances`, `pkt.world_translations_mm`, and `pkt.solid_min_z_mm` in `O(records)`.
-    pub fn refresh_packet_instances(&self, pkt: &mut laika_viewer_render::ScenePacket) -> bool {
-        let n = self.records.len();
-        if pkt.instances.len() != n
-            || pkt.world_translations_mm.len() != n
-            || pkt.local_bounds.len() != n
-        {
-            return false;
-        }
-        let world = self.world_rows();
-        let vis_layers = self.layer_visibility_map();
-        let sel_set: HashSet<_> = self.selection.selected.iter().copied().collect();
-        let mut solid_min_z: Option<f64> = None;
-        for (row, rec) in self.records.iter().enumerate() {
-            let (Some(raw_xf), Some(&vis)) = (world.world.get(row), world.visible.get(row)) else {
-                return false;
-            };
-            let lo_orig = pkt.local_origins_mm.get(row).copied().unwrap_or([0.0; 3]);
-            let (model, wt) = if lo_orig == [0.0; 3] {
-                split_world_xform(raw_xf)
-            } else {
-                split_world_xform(
-                    &(raw_xf * &Xform::translation(lo_orig[0], lo_orig[1], lo_orig[2])),
-                )
-            };
-            (pkt.instances[row].model, pkt.world_translations_mm[row]) = (model, wt);
-            let prev_flags = pkt.instances[row].flags;
-            let was_hidden = (prev_flags & FLAG_HIDDEN) != 0;
-            let now_hidden =
-                !vis_layers.get(&rec.layer).copied().unwrap_or(true) || !vis || !rec.visible;
-            let is_trans_row = rec.alpha.is_some_and(|a| {
-                let c = a.clamp(0.0, 1.0);
-                c > 0.001 && c < 0.999
-            });
-            if pkt.has_translucent && is_trans_row && was_hidden != now_hidden {
-                return false;
-            }
-            let mut flags = prev_flags
-                & !(FLAG_SELECTED
-                    | FLAG_HOVERED
-                    | FLAG_HIDDEN
-                    | FLAG_FACE_OVERRIDE
-                    | FLAG_EDGE_OVERRIDE);
-            if now_hidden {
-                flags |= FLAG_HIDDEN;
-            }
-            if sel_set.contains(&rec.id) {
-                flags |= FLAG_SELECTED;
-            } else if self.selection.hovered == Some(rec.id) {
-                flags |= FLAG_HOVERED;
-            }
-            if let Some([r, g, b, a]) = rec.face_color {
-                flags |= FLAG_FACE_OVERRIDE;
-                pkt.instances[row].tint_rgba = [r, g, b, a].map(|v| f32::from(v) / 255.0);
-            } else {
-                pkt.instances[row].tint_rgba = [1.0; 4];
-            }
-            if let Some([r, g, b, _]) = rec.edge_color {
-                flags |= FLAG_EDGE_OVERRIDE;
-                let [rf, gf, bf] = [r, g, b].map(|v| f32::from(v) / 255.0);
-                pkt.instances[row].reserved[1] = rf;
-                pkt.instances[row].reserved[2] = gf;
-                pkt.instances[row].reserved[3] = bf;
-            } else {
-                pkt.instances[row].reserved[1] = 0.0;
-                pkt.instances[row].reserved[2] = 0.0;
-                pkt.instances[row].reserved[3] = 0.0;
-            }
-            pkt.instances[row].flags = flags;
-            if (flags & FLAG_HIDDEN) == 0
-                && pkt.solid_rows.get(row).copied().unwrap_or(false)
-                && let Some((lo, _)) = pkt.row_world_bounds(row)
-            {
-                solid_min_z = Some(solid_min_z.map_or(lo[2], |cur| cur.min(lo[2])));
-            }
-        }
-        (pkt.solid_min_z_mm, pkt.revision) = (solid_min_z, self.revision);
-        true
-    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use laika_rs::{BRep, Primitives};
+    use laika_rs::{BRep, Primitives, Xform};
     use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_rgba8};
     use std::path::{Path, PathBuf};
 

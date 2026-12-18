@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `40` modules (`68` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, and compute point rasterizer parity, LOD and benchmark tests.
+Complete all `42` modules (`70` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, and dirty-row upload tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -16,7 +16,7 @@ Complete all `40` modules (`68` files) of `laika-viewer-render` with a cropped `
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **18 files** in `crates/render/`:
+Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **19 files** in `crates/render/`:
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/shaders/nurbs_pick.wgsl`
@@ -36,10 +36,11 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 16. `crates/render/src/points_lod_tests.rs`
 17. `crates/render/src/points_cs_bench.rs`
 18. `crates/render/src/lib.rs`
+19. `crates/render/src/tests_dirty_rows.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 18 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `40`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 18 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `42`-module crate root.
 
 ## Core code walkthrough
 
@@ -305,10 +306,18 @@ Times splats against `u64` and `u32` compute rasterization, LOD off and on, on a
 
 ### Step 18 · `crates/render/src/lib.rs`
 
-Declares all `40` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Declares all `42` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
+```
+
+### Step 19 · `crates/render/src/tests_dirty_rows.rs`
+
+Reads the instance and translation buffers back after range uploads and whole uploads and requires identical bytes, renders `ShadedEdges` and `Realistic` drag frames both ways and requires identical pixels, and counts shadow passes: a selection keeps the cached shadow map, a move redraws it.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/tests_dirty_rows.rs"
 ```
 
 ## Run and observe
@@ -338,6 +347,12 @@ cargo xtest -p laika-viewer-render -- occlusion --nocapture
 
 ```sh
 cargo xtest -p laika-viewer-render -- tests_realistic --nocapture
+```
+
+`range_writes_leave_the_same_buffers_as_whole_uploads` applies `40` random row edits, reads both buffers back after each and covers direct range writes, staged range copies and the whole-buffer fallback; `drag_frames_match_whole_uploads_pixel_for_pixel` and `a_selection_keeps_the_shadow_map_and_a_move_redraws_it` check the frames and the `ShadowKey`:
+
+```sh
+cargo xtest -p laika-viewer-render -- dirty --nocapture
 ```
 
 The compute point tests render the same clouds with splats, the `u64` path and the forced `u32` WebGPU fallback and require identical pixels; the LOD tests read back the batch and node counters. The benchmark is ignored by default and takes the point counts (millions) and the adapter from the environment:
@@ -370,4 +385,4 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 ## Validation
 
-Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic` and compute point tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.
+Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic`, compute point and dirty-row tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.

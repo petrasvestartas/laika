@@ -24,7 +24,7 @@ pub fn cmd_gumball_align(doc: &mut Document, args: &Value) -> Result<CommandOutp
         other => return Err(Error::invalid(format!("unknown gumball mode `{other}`"))),
     };
     doc.gizmo.align = align;
-    doc.bump_instance_revision();
+    doc.touch_flags();
     let label = format!("{align:?}");
     Ok(CommandOutput::ok(
         "gumball.align",
@@ -36,7 +36,7 @@ pub fn cmd_gumball_align(doc: &mut Document, args: &Value) -> Result<CommandOutp
 pub fn cmd_gumball_pivot(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let pt = req_vec3(args, "point")?;
     doc.gizmo.custom_pivot_mm = Some(pt);
-    doc.bump_instance_revision();
+    doc.touch_flags();
     Ok(CommandOutput::ok(
         "gumball.pivot",
         format!(
@@ -49,7 +49,7 @@ pub fn cmd_gumball_pivot(doc: &mut Document, args: &Value) -> Result<CommandOutp
 
 pub fn cmd_gumball_reset(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
     doc.gizmo = GizmoSettings::default();
-    doc.bump_instance_revision();
+    doc.touch_flags();
     Ok(CommandOutput::ok(
         "gumball.reset",
         "Gumball reset to World centroid",

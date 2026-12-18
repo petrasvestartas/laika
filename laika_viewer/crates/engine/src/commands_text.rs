@@ -56,7 +56,7 @@ pub fn cmd_view_names(doc: &mut Document, args: &Value) -> Result<CommandOutput>
         .and_then(Value::as_bool)
         .unwrap_or(!doc.display.view_names);
     doc.display.view_names = next;
-    doc.bump_instance_revision();
+    doc.touch_flags();
     let _ = P_OPT_BOOL;
     let msg = if next {
         "View Names On"

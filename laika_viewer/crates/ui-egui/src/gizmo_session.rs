@@ -69,7 +69,6 @@ impl GizmoDragSession {
         {
             doc.gizmo.custom_pivot_mm = Some(xform_point3(&delta, p));
         }
-        doc.bump_instance_revision();
         true
     }
 
@@ -91,7 +90,6 @@ impl GizmoDragSession {
         } else {
             self.place(doc, &Xform::identity(), false);
             doc.gizmo.custom_pivot_mm = self.initial_custom_pivot;
-            doc.bump_instance_revision();
         }
     }
 }

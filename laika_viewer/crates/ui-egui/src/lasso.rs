@@ -98,7 +98,7 @@ impl LassoState {
             let count = found.len();
             let total = apply_selection_set(&mut doc.selection, &found, shift, ctrl);
             doc.selection.lasso_armed = false;
-            doc.bump_instance_revision();
+            doc.touch_flags();
             return Some(format!("{count} inside lasso · {total} selected"));
         }
         None

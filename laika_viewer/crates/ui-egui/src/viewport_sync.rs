@@ -1,5 +1,5 @@
 //! Offscreen `ViewportTarget` attachment allocation (`alloc_targets`), dirty-frame
-//! `frame_signature`, `O(records)` `sync_packet`, passive Stage `draw_passive_rect`, and
+//! `frame_signature`, changed-row `sync_packet`, passive Stage `draw_passive_rect`, and
 //! asynchronous `Rg32Uint` `harvest_pick`.
 
 use crate::controls::apply_click_pick;
@@ -113,25 +113,14 @@ impl ViewportTarget {
         if doc.revision == self.cached_revision {
             return false;
         }
-        let want_ao = doc.display.uses_ao();
         if doc.geom_revision == self.cached_geom_revision
             && self.cached_geom_revision != 0
             && doc.refresh_packet_instances(&mut self.cached_packet)
         {
-            (self.composer.ssao.ambient, self.composer.ssao.footprint) = if want_ao {
-                self.cached_packet.ambient_and_footprint()
-            } else {
-                ([0.0; 3], [0.0; 3])
-            };
             self.cached_revision = doc.revision;
             return true;
         }
         if let Ok((pkt, _, _)) = doc.build_scene_packet() {
-            (self.composer.ssao.ambient, self.composer.ssao.footprint) = if want_ao {
-                pkt.ambient_and_footprint()
-            } else {
-                ([0.0; 3], [0.0; 3])
-            };
             (
                 self.cached_packet,
                 self.cached_revision,
@@ -194,11 +183,7 @@ impl ViewportTarget {
                 {
                     state.push_log(m);
                 }
-                doc.refresh_packet_flags(&mut self.cached_packet);
-                self.composer
-                    .gpu
-                    .write_instances(&self.rd, &self.cached_packet.instances);
-                doc.bump_instance_revision();
+                doc.touch_flags();
             }
         }
     }

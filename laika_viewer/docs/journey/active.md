@@ -1,6 +1,6 @@
 # 13-Stage Cumulative Architecture Course
 
-`laika_viewer` compiles in `13` additive stages (`Stage 01`–`Stage 13`, `289` workspace files) along the acyclic `L0`–`L6` dependency graph.
+`laika_viewer` compiles in `13` additive stages (`Stage 01`–`Stage 13`, `295` workspace files) along the acyclic `L0`–`L6` dependency graph.
 
 ![Laika Viewer L0-L6 modular architecture, FrameComposer WebGPU passes, Document state, and end-user / FastMCP surfaces](../screenshots/tutorials/explain-00-architecture.png)
 
@@ -11,9 +11,9 @@
 | `01` | `L0` | `crates/model` | `7` | [Workspace, SI units, IDs & tokens](tutorial-one-model.md) | `Result<T>`, `Metres` ↔ `Millimetres`, `CommandId`, `ThemeTokens` |
 | `02` | `L1` | `crates/geometry` | `10` | [Reverse-Z camera, CPlane, OSnap & Gumball](tutorial-two-geometry.md) | `OrbitCamera`, Reverse-Z, `CPlane`, 7-tier `OSnap`, 13-handle `Gizmo` |
 | `03` | `L1` | `crates/mesh` | `18` | [Octahedral normals, GPU NURBS & Potree spacing](tutorial-three-mesh.md) | `oct32`/`oct16×2`, `NurbsGpuTable`, `fast_geometry_bounds`, `PointCloud` |
-| `04` | `L1` | `crates/render` | `50` | [Reverse-Z passes, WGSL NURBS, EDL, grid & GTAO](tutorial-four-render.md) | `FrameComposer`, Hi-Z `OcclusionPass`, `NurbsGpuPass`, `oct16×2` seams, `fs_edl`, compute points + GPU LOD, `Realistic` PBR + IBL, `24`-tap GTAO |
-| `05` | `L1` | `crates/render` | `18` | [Cropped sub-frustum GPU picking & sheets](tutorial-five-picking.md) | `19×19` `crop_clip` `Rg32Uint`, `nurbs_pick.wgsl`, `AsyncPicker`, sheets |
-| `06` | `L3` | `crates/doc` | `16` | [Document, `BatchCache`, ray pick & `Transaction` Undo](tutorial-six-document.md) | `256 MiB` shape-keyed `BatchCache`, world rows, instances, `O(1)` `id_index`, `RowSpan` `ray_pick_packet`, undo |
+| `04` | `L1` | `crates/render` | `51` | [Reverse-Z passes, WGSL NURBS, EDL, grid & GTAO](tutorial-four-render.md) | `FrameComposer`, Hi-Z `OcclusionPass`, `NurbsGpuPass`, `oct16×2` seams, `fs_edl`, compute points + GPU LOD, `Realistic` PBR + IBL, `24`-tap GTAO, dirty-row uploads |
+| `05` | `L1` | `crates/render` | `19` | [Cropped sub-frustum GPU picking & sheets](tutorial-five-picking.md) | `19×19` `crop_clip` `Rg32Uint`, `nurbs_pick.wgsl`, `AsyncPicker`, sheets |
+| `06` | `L3` | `crates/doc` | `20` | [Document, `BatchCache`, ray pick & `Transaction` Undo](tutorial-six-document.md) | `256 MiB` shape-keyed `BatchCache`, world rows, dirty-row refresh, instances, `O(1)` `id_index`, `RowSpan` `ray_pick_packet`, undo |
 | `07` | `L4` | `crates/io` | `12` | [Untrusted-input gates, Potree 2.0 & `.laika`](tutorial-seven-formats.md) | `512 MiB` gate, `FormatDriver`, `potree_meta.rs`, `octree.bin`, `.ply`/`.xyz` |
 | `08` | `L5` | `crates/engine` | `30` | [114 dotted `<area>.<thing>` engine commands](tutorial-eight-commands.md) | `18`-domain `114` commands, NURBS surfacing, quadrature, `save_canonical_laika` |
 | `09` | `L6` + `app` | `ui-egui` + `laika-viewer` | `35` | [Interactive `egui` workbench & 3D gestures](tutorial-nine-ui.md) | `Command:` dock, `LayerRollup` tree, `GizmoDragSession`, touch Gumball |
@@ -34,7 +34,7 @@
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
 ```
 
-`verify-stages` checks the `280`-line file cap, single-owner `--8<--` coverage across `289` files, acyclic `L0`–`L6` dependencies, `cargo clippy -- -D warnings`, `cargo test`, `wasm32` compilation, and Stage `13` `trunk build`.
+`verify-stages` checks the `280`-line file cap, single-owner `--8<--` coverage across `295` files, acyclic `L0`–`L6` dependencies, `cargo clippy -- -D warnings`, `cargo test`, `wasm32` compilation, and Stage `13` `trunk build`.
 
 ## Launch
 

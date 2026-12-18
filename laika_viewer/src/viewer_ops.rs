@@ -157,19 +157,20 @@ impl Viewer {
 
     pub fn set_color(&mut self, ids: &[EntityId], rgba: Rgba8) -> usize {
         self.doc.snapshot_for_undo();
-        let mut n = 0_usize;
+        let mut done = Vec::new();
         for &id in ids {
             if !self.doc.is_entity_locked(id)
                 && let Some(rec) = self.doc.record_mut(id)
             {
                 rec.face_color = Some([rgba.r, rgba.g, rgba.b, rgba.a]);
-                n += 1;
+                done.push(id);
             }
         }
-        if n > 0 {
-            self.doc.bump_instance_revision();
+        if !done.is_empty() {
+            self.doc
+                .touch_entities(laika_viewer_doc::RowChange::Colour, &done);
         }
-        n
+        done.len()
     }
 
     pub fn set_view(&mut self, preset: impl Into<ViewPreset>) -> Result<()> {

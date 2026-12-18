@@ -120,12 +120,12 @@ impl FrameComposer {
                 self.ssao.ambient = [0.0; 3];
                 self.ao_revision = 0;
             } else if self.ao_doc_id != pkt.doc_id
-                || self.ao_revision != pkt.revision
+                || self.ao_revision != pkt.placement_key()
                 || pkt.revision == 0
             {
                 (self.ssao.ambient, self.ssao.footprint) = pkt.ambient_and_footprint();
                 self.ao_doc_id = pkt.doc_id;
-                self.ao_revision = pkt.revision;
+                self.ao_revision = pkt.placement_key();
             }
             let anc = self.gpu.rebase.anchor_mm;
             self.ssao

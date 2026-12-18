@@ -1366,12 +1366,14 @@ dependencies = [
 name = "laika-viewer-doc"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "laika-viewer-geometry",
  "laika-viewer-mesh",
  "laika-viewer-model",
  "laika-viewer-render",
  "laika_rs",
  "serde",
+ "wgpu",
 ]
 
 [[package]]

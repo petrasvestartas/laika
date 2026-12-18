@@ -182,7 +182,7 @@ One box per `≤ 3072`-index chunk limits what the pyramid can hide: a large chu
 
 ## Realistic display style
 
-`Realistic` ([Tutorial 4](journey/tutorial-four-render.md)) adds three costs to `Shaded`: a one-off image-based-lighting bake (`43` small passes on the first `Realistic` frame, never repeated), a heavier `fs_pbr` fragment (`9` comparison taps plus three filtered texture reads per pixel), and the GTAO pass it shares with `Arctic`. The `2048²` key-light shadow map is cached: it is redrawn only when the packet revision, geometry revision, scene bounds, anchor, light direction or clip planes change, so orbiting, panning and zooming draw no shadow casters at all. Its light frustum is fitted to the scene box, not the camera, so a cached map never shimmers.
+`Realistic` ([Tutorial 4](journey/tutorial-four-render.md)) adds three costs to `Shaded`: a one-off image-based-lighting bake (`43` small passes on the first `Realistic` frame, never repeated), a heavier `fs_pbr` fragment (`9` comparison taps plus three filtered texture reads per pixel), and the GTAO pass it shares with `Arctic`. The `2048²` key-light shadow map is cached: it is redrawn only when the placement revision (a row moved or changed visibility), geometry revision, scene bounds, anchor, light direction or clip planes change, so orbiting, panning, zooming, selecting, hovering and recolouring draw no shadow casters at all. Its light frustum is fitted to the scene box, not the camera, so a cached map never shimmers.
 
 Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, timestamp queries around `FrameComposer::encode_cad_frame`, median of 50 orbit frames; ranges span three runs while the GPU clock moved):
 
@@ -192,7 +192,7 @@ Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, timestamp q
 | `40,000` bricks, running bond, `40` courses (`0.48M` triangles) | 0.21–0.29 ms | 0.39–0.55 ms | 0.88–1.24 ms | 1.44–1.96 ms |
 | `400` Stanford bunnies (`2.0M` triangles) | 0.44–0.57 ms | 0.66–0.85 ms | 0.71–0.89 ms | 0.99–1.25 ms |
 
-The "edit every frame" column bumps the packet revision each frame, which forces the shadow pass: it draws every opaque triangle once more into a depth-only target, `0.3–0.6 ms` here. The shadow pass does not reuse the camera's culled chunks, because a caster outside the view can still throw a shadow into it; a light-space cull would change `cull.rs` and is not done. On the CPU an edit also recomputes the scene bounds over every visible row (about `7 ms` for `250,000` rows, on top of what `Arctic` already spends on its floor footprint). The brick wall costs the most per pixel because it covers much of the screen with lit, shadowed faces; scenes with fewer covered pixels stay close to `Arctic`.
+The "edit every frame" column bumps the packet revision each frame, which forces the shadow pass: it draws every opaque triangle once more into a depth-only target, `0.3–0.6 ms` here. The shadow pass does not reuse the camera's culled chunks, because a caster outside the view can still throw a shadow into it; a light-space cull would change `cull.rs` and is not done. On the CPU the scene bounds follow the changed rows only (see [Dirty instance rows](#dirty-instance-rows)); `Arctic` still recomputes its floor footprint over every visible row after a move. The brick wall costs the most per pixel because it covers much of the screen with lit, shadowed faces; scenes with fewer covered pixels stay close to `Arctic`.
 
 ## Compute point rasterization
 
@@ -214,3 +214,30 @@ Whole-frame GPU time on a synthetic `200 m` terrain quadtree (`16,384`-point Mor
 | same | `50M` | default | 518.1 ms | 230.4 ms | — | 20.4 ms | — |
 
 With LOD on, `2.75M` points (`168` nodes) are selected in this view at every cloud size, so frame time stops growing with the cloud. The `u64` path runs at about half the `u32` cost, because the fallback projects every point twice. Without LOD, the RTX 4080 runs `7–16×` faster than splats on the `u64` path and `4–9×` faster on the `u32` path. The Intel iGPU's `u32` path runs `2–3×` faster than splats. On the Intel adapter the `100M` run was killed by its `10 GiB` memory cap: the integrated GPU's buffers live in system memory, so this row was not measured. Reproduce with `LAIKA_BENCH_POINTS=10,50,100 cargo xtest -p laika-viewer-render -- points_benchmark --ignored --nocapture` (`LAIKA_BENCH_ADAPTER=intel` selects the iGPU). `PointRaster::mode` or `LAIKA_POINT_RASTER=splat|compute64|compute32` forces a path. The compute path keeps a packed `12 B` position copy per point in addition to the `32 B` marker (`1.2 GB` extra for `100M` points), and a `w × h × 8 B` pixel buffer (`16.6 MB` at `1920×1080`).
+
+## Dirty instance rows
+
+A drag, a click or a layer toggle changes a few of the scene's instance rows, yet each of them used to rewrite every `112 B` `InstanceRow` and `16 B` translation on the CPU and upload all of them (`12.2 MiB` per frame at `100,000` rows). Edits now mark the rows they change ([Tutorial 6](journey/tutorial-six-document.md), `dirty.rs`): `place_xforms` and `place_node_xform` mark a moved row together with every row below it in the session tree and keep the cached world rows exact; `touch_rows` and `touch_entities` mark hidden and recoloured rows; selection, hover and layer lamps are compared with the state the packet last showed, so a click needs only `touch_flags()`. `refresh_packet_instances` (`refresh.rs`) rewrites only the marked rows and hands their coalesced `[start, end)` ranges to `SceneGpu::upload`, which writes those byte ranges of the instance and translation buffers ([Tutorial 4](journey/tutorial-four-render.md), `dirty_rows.rs`): up to `4` ranges with one `write_buffer` each, more through one staging write and one GPU copy per range.
+
+Everything else refreshes the whole packet as before: undo and redo, `Session` edits made outside the tracked calls, structure and geometry changes, `bump_instance_revision()`, a packet that did not come from the previous refresh, and more dirty rows than `max(rows / 8, 64)`. That cap is measured: a scattered dirty row costs about `0.5 µs` (`1,000` rows in `0.52 ms`) against `70 ns` per row of the whole pass, so the whole pass wins beyond about one row in eight. On the GPU a range costs about as much as `64` rows (`~1.6 µs` against `~19 ns`), so ranges closer than `64` rows are joined and the whole buffer is written once the ranges' rows plus `64` per range reach the row count. A translucent row that changes visibility still rebuilds the packet, because the translucent index range is sorted.
+
+The solid scene box and `solid_min_z_mm` live in a binary tree of `8`-row boxes (`SolidBlocks`): a changed row re-reduces its leaf and `log₂` of the leaf count parents, and the root equals one pass over every row, also when a moved row shrinks the box. `ScenePacket::placement_revision` advances only when a row moved or changed visibility; the `Realistic` scene bounds, the shadow-map key and the `Arctic` footprint are keyed by it, so selection, hover and colour edits keep the cached shadow map. GPU occlusion history still resets only on a geometry upload.
+
+Median of 30 frames on a local RTX 4080 Laptop GPU (Vulkan, Linux, one-triangle instance rows in groups and layers of `10,000`, `CARGO_PROFILE_DEV_OPT_LEVEL=2`). CPU is the edit plus `refresh_packet_instances`; upload is `SceneGpu::upload` until the queue is idle; bytes are the instance and translation bytes written (before: every row on every change); a drag frame is edit, refresh, upload and `encode_cad_frame` at `1920×1080`, submitted and waited for:
+
+| Rows | Edit | CPU before | CPU after | Upload before | Upload after | Bytes before | Bytes after |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `100,000` | drag one object | 7.08 ms | 0.002 ms | 2.02 ms | 0.04 ms | 12.2 MiB | 128 B |
+| same | drag a selection of `1,000` | 7.63 ms | 0.81 ms | 2.08 ms | 1.58 ms | 12.2 MiB | 125 KiB |
+| same | select / deselect one | 7.73 ms | 0.002 ms | 2.02 ms | 0.04 ms | 12.2 MiB | 128 B |
+| same | hide / show a `10,000`-row layer | 5.99 ms | 1.19 ms | 2.01 ms | 0.49 ms | 12.2 MiB | 1.2 MiB |
+| same | move a group of `10,000` children | 122.9 ms | 4.47 ms | 4.23 ms | 0.58 ms | 12.2 MiB | 1.2 MiB |
+| same | drag frame, `Shaded` / `Realistic` | 19.9 / 31.6 ms | 1.01 / 5.83 ms | | | | |
+| `1,000,000` | drag one object | 66.9 ms | 0.03 ms | 37.1 ms | 0.29 ms | 122 MiB | 128 B |
+| same | drag a selection of `1,000` | 61.0 ms | 1.32 ms | 37.0 ms | 2.74 ms | 122 MiB | 125 KiB |
+| same | select / deselect one | 76.5 ms | 0.01 ms | 37.9 ms | 0.11 ms | 122 MiB | 128 B |
+| same | hide / show a `10,000`-row layer | 71.9 ms | 9.05 ms | 73.9 ms | 1.90 ms | 122 MiB | 1.2 MiB |
+| same | move a group of `10,000` children | 1,639 ms | 6.85 ms | 81.6 ms | 1.90 ms | 122 MiB | 1.2 MiB |
+| same | drag frame, `Shaded` / `Realistic` | 191 / 299 ms | 5.73 / 79.3 ms | | | | |
+
+"Before" is `origin/main` at `ac241d00` running the same benchmark with `bump_instance_revision()` in place of the new marking calls (its group move sets the group transform with `Session::set_xform`, which made the next refresh recompute every world row). The `Realistic` drag frame at `1,000,000` rows is the shadow map: a moved row must redraw it, and the depth-only pass draws every opaque row. Hiding a layer still scans every record for the layer's rows (`9 ms` at `1,000,000`). Reproduce with `CARGO_PROFILE_DEV_OPT_LEVEL=2 LAIKA_BENCH_ROWS=100,1000 cargo xtest -p laika-viewer-doc -- rows_benchmark --ignored --nocapture`.

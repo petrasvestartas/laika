@@ -127,13 +127,13 @@ fn materialize_stage(
                 root.join("crates/render/Cargo.toml"),
                 dir.join("crates/render/Cargo.toml"),
             )?;
-            for f in "clip.rs composer.rs cull.rs device.rs edl.rs env_map.rs gizmo_gpu.rs hzb.rs nurbs_pass.rs occlusion.rs occlusion_mode.rs packet.rs pass_util.rs pipelines.rs points_cs.rs points_cs_data.rs points_cs_gpu.rs points_cs_pipes.rs realistic.rs scene_draw.rs scene_gpu.rs shaders.rs shadow_map.rs ssao.rs widget_mesh.rs".split_whitespace() {
+            for f in "clip.rs composer.rs cull.rs device.rs dirty_rows.rs edl.rs env_map.rs gizmo_gpu.rs hzb.rs nurbs_pass.rs occlusion.rs occlusion_mode.rs packet.rs pass_util.rs pipelines.rs points_cs.rs points_cs_data.rs points_cs_gpu.rs points_cs_pipes.rs realistic.rs scene_draw.rs scene_gpu.rs shaders.rs shadow_map.rs ssao.rs widget_mesh.rs".split_whitespace() {
                 copy_file(root.join("crates/render/src").join(f), r_dir.join(f))?;
             }
             for f in "common.wgsl ribbon_aa.wgsl clip.wgsl cull.wgsl hzb.wgsl occlusion.wgsl mesh.wgsl ribbon.wgsl point.wgsl grid.wgsl gizmo.wgsl ssao.wgsl nurbs_surf.wgsl nurbs_curve.wgsl ibl.wgsl shadow.wgsl pbr.wgsl points_box.wgsl points_raster.wgsl points_cs64.wgsl points_cs32.wgsl points_lod.wgsl points_compact.wgsl points_resolve.wgsl".split_whitespace() {
                 copy_file(root.join("crates/render/src/shaders").join(f), r_dir.join("shaders").join(f))?;
             }
-            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod composer;\npub mod cull;\npub mod device;\npub mod edl;\npub mod env_map;\npub mod gizmo_gpu;\npub mod hzb;\npub mod nurbs_pass;\npub mod occlusion;\npub mod occlusion_mode;\npub mod packet;\npub(crate) mod pass_util;\npub mod pipelines;\npub mod points_cs;\npub(crate) mod points_cs_data;\npub(crate) mod points_cs_gpu;\npub mod points_cs_pipes;\npub mod realistic;\npub mod scene_draw;\npub mod scene_gpu;\npub mod shaders;\npub mod shadow_map;\npub mod ssao;\npub mod widget_mesh;\n";
+            let stub = "#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]\npub mod clip;\npub mod composer;\npub mod cull;\npub mod device;\npub mod dirty_rows;\npub mod edl;\npub mod env_map;\npub mod gizmo_gpu;\npub mod hzb;\npub mod nurbs_pass;\npub mod occlusion;\npub mod occlusion_mode;\npub mod packet;\npub(crate) mod pass_util;\npub mod pipelines;\npub mod points_cs;\npub(crate) mod points_cs_data;\npub(crate) mod points_cs_gpu;\npub mod points_cs_pipes;\npub mod realistic;\npub mod scene_draw;\npub mod scene_gpu;\npub mod shaders;\npub mod shadow_map;\npub mod ssao;\npub mod widget_mesh;\n";
             std::fs::write(r_dir.join("lib.rs"), stub).map_err(|e| e.to_string())?;
         } else {
             copy_tree(&root.join(rel), &dir.join(rel))?;

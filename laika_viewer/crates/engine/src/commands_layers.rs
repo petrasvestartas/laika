@@ -163,7 +163,7 @@ pub fn cmd_layer_rename(doc: &mut Document, args: &Value) -> Result<CommandOutpu
         return Err(Error::invalid("layer `name` cannot be empty"));
     }
     doc.layer_mut(id).ok_or_else(|| missing(id))?.name = name.to_owned();
-    doc.bump_instance_revision();
+    doc.touch_flags();
     out(
         "layer.rename",
         format!("Renamed to `{name}`"),
@@ -197,7 +197,7 @@ pub fn cmd_layer_set_visible(doc: &mut Document, args: &Value) -> Result<Command
     l.visible = next;
     let msg = format!("{} {}", l.name, if next { "shown" } else { "hidden" });
     doc.sync_clipping_planes();
-    doc.bump_instance_revision();
+    doc.touch_flags();
     out(
         "layer.set_visible",
         msg,
@@ -224,7 +224,7 @@ pub fn cmd_layer_set_locked(doc: &mut Document, args: &Value) -> Result<CommandO
             .collect();
         doc.selection.selected.retain(|s| !ids.contains(s));
     }
-    doc.bump_instance_revision();
+    doc.touch_flags();
     out("layer.set_locked", msg, json!({ "layer_id": id.0 }))
 }
 
@@ -251,7 +251,7 @@ pub fn cmd_layer_set_current(doc: &mut Document, args: &Value) -> Result<Command
     let msg = format!("Current layer: {}", l.name);
     doc.active_layer = id;
     doc.sync_clipping_planes();
-    doc.bump_instance_revision();
+    doc.touch_flags();
     out("layer.set_current", msg, json!({ "layer_id": id.0 }))
 }
 

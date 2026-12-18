@@ -125,7 +125,7 @@ impl Viewer {
             .layer(id)
             .ok_or_else(|| Error::not_found(format!("LayerId({}) not found", id.0)))?;
         self.doc.active_layer = id;
-        self.doc.bump_instance_revision();
+        self.doc.touch_flags();
         Ok(())
     }
 

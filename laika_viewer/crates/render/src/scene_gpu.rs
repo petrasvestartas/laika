@@ -3,6 +3,7 @@
 
 use crate::cull::CullPass;
 use crate::device::{FrameUniform, RenderDevice};
+use crate::dirty_rows::ROW_USAGE;
 use crate::nurbs_pass::NurbsGpuPass;
 use crate::occlusion::OcclusionPass;
 use crate::packet::GizmoOverlayGpu;
@@ -45,13 +46,16 @@ pub struct SceneGpu {
     pub(crate) opaque_index_count: u32,
     pub(crate) stroke_count: u32,
     pub(crate) marker_count: u32,
-    doc_id: u64,
-    revision: u64,
+    pub(crate) doc_id: u64,
+    pub(crate) revision: u64,
     geom_revision: u64,
     pub(crate) pixels_per_point: f32,
     pub(crate) has_cloud: bool,
-    world_translations_mm: Vec<[f64; 3]>,
+    pub(crate) world_translations_mm: Vec<[f64; 3]>,
     pub solid_min_z_mm: Option<f64>,
+    /// Instance and translation bytes the last `upload` wrote.
+    pub row_upload_bytes: u64,
+    pub(crate) row_staging: Option<wgpu::Buffer>,
     pub rebase: AnchorRebase,
 }
 
@@ -82,7 +86,7 @@ impl SceneGpu {
             bind_group_layouts: &[Some(&bind_layout), Some(&depth_bgl)],
             immediate_size: 0,
         });
-        let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let ssbo = ROW_USAGE;
         let ubo_u = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         let frame_buf = upload_or_dummy(dev, "frame-ubo", &[FrameUniform::zeroed()], ubo_u, 304);
         let instance_buf =
@@ -162,6 +166,8 @@ impl SceneGpu {
             has_cloud: false,
             world_translations_mm: Vec::new(),
             solid_min_z_mm: None,
+            row_upload_bytes: 0,
+            row_staging: None,
             rebase: AnchorRebase::default(),
         }
     }
@@ -173,17 +179,19 @@ impl SceneGpu {
             || pkt.geom_revision != self.geom_revision
             || (pkt.geom_revision == 0 && inst_changed);
         let anchor_changed = self.rebase.update(camera_target_mm);
-        let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let ssbo = ROW_USAGE;
         let (vbo, ibo) = (wgpu::BufferUsages::VERTEX, ibo_usage());
         let mut rebind = false;
-
-        if geom_changed {
-            let dummy = [InstanceRow::default()];
-            let rows = if pkt.instances.is_empty() {
-                dummy.as_slice()
-            } else {
-                pkt.instances.as_slice()
-            };
+        let rows_only = inst_changed && !geom_changed && !anchor_changed;
+        let rows_done = rows_only && self.write_dirty_rows(rd, pkt);
+        let dummy = [InstanceRow::default()];
+        let rows = if pkt.instances.is_empty() {
+            dummy.as_slice()
+        } else {
+            pkt.instances.as_slice()
+        };
+        let all_rows = geom_changed || (inst_changed && !rows_done && !pkt.instances.is_empty());
+        if all_rows {
             rebind |= write_or_grow_buf(
                 rd,
                 &mut self.instance_buf,
@@ -192,6 +200,12 @@ impl SceneGpu {
                 ssbo,
                 112,
             );
+        }
+        if !rows_done {
+            self.row_upload_bytes = u64::from(all_rows) * 112 * rows.len() as u64;
+        }
+
+        if geom_changed {
             write_or_grow_buf(rd, &mut self.vertex_buf, "mesh-vbo", &pkt.vertices, vbo, 24);
             write_or_grow_buf(rd, &mut self.index_buf, "mesh-ibo", &pkt.indices, ibo, 16);
             sync_vbo_chunks(rd, &mut self.stroke_chunks, "stroke-vbo", &pkt.strokes, 48);
@@ -210,29 +224,22 @@ impl SceneGpu {
             self.has_cloud =
                 pkt.has_point_cloud || pkt.markers.first().is_some_and(|m| m.radius_px < 0.0);
             (self.geom_revision, self.doc_id) = (pkt.geom_revision, pkt.doc_id);
-        } else if inst_changed && !pkt.instances.is_empty() {
-            let rows = pkt.instances.as_slice();
-            rebind |= write_or_grow_buf(
-                rd,
-                &mut self.instance_buf,
-                "instances-ssbo",
-                rows,
-                ssbo,
-                112,
-            );
         }
 
         if geom_changed || inst_changed {
             (self.revision, self.solid_min_z_mm) = (pkt.revision, pkt.solid_min_z_mm);
-            self.world_translations_mm
-                .clone_from(&pkt.world_translations_mm);
         }
-        if geom_changed || inst_changed || anchor_changed {
+        if !rows_done && (geom_changed || inst_changed || anchor_changed) {
+            if geom_changed || inst_changed {
+                self.world_translations_mm
+                    .clone_from(&pkt.world_translations_mm);
+            }
             let reb = if self.world_translations_mm.is_empty() {
                 vec![[0.0_f32; 4]]
             } else {
                 self.rebase.rebase_translations(&self.world_translations_mm)
             };
+            self.row_upload_bytes += 16 * reb.len() as u64;
             rebind |= write_or_grow_buf(
                 rd,
                 &mut self.translation_buf,

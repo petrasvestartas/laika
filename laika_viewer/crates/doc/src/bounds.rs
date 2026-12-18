@@ -11,7 +11,7 @@ use laika_viewer_geometry::{
 use laika_viewer_mesh::{FLAG_HOVERED, FLAG_SELECTED, fast_geometry_bounds};
 use laika_viewer_model::{EntityId, LayerId};
 use laika_viewer_render::ScenePacket;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 impl Document {
     pub fn is_layer_visible(&self, id: LayerId) -> bool {
@@ -52,20 +52,26 @@ impl Document {
         false
     }
 
-    /// Refresh `FLAG_SELECTED` and `FLAG_HOVERED` on `pkt.instances` in `O(instances)`.
-    pub fn refresh_packet_flags(&self, pkt: &mut ScenePacket) {
-        let sel_set: HashSet<EntityId> = self.selection.selected.iter().copied().collect();
-        for inst in &mut pkt.instances {
-            let Some(id) = EntityId::from_pick_slot(inst.entity_slot) else {
+    /// Refresh `FLAG_SELECTED` and `FLAG_HOVERED` on the rows drawing `ids`; returns those rows.
+    pub fn refresh_packet_flags(&self, pkt: &mut ScenePacket, ids: &[EntityId]) -> Vec<usize> {
+        let mut rows = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let Some((row, inst)) = self
+                .row_of(id)
+                .and_then(|r| Some((r, pkt.instances.get_mut(r)?)))
+                .filter(|(_, inst)| inst.entity_slot == id.to_pick_slot())
+            else {
                 continue;
             };
             inst.flags &= !(FLAG_SELECTED | FLAG_HOVERED);
-            if sel_set.contains(&id) {
+            if self.selection.contains(id) {
                 inst.flags |= FLAG_SELECTED;
             } else if self.selection.hovered == Some(id) {
                 inst.flags |= FLAG_HOVERED;
             }
+            rows.push(row);
         }
+        rows
     }
 
     /// World `AABB` of selected entities, or whole-scene `AABB` (`0` tessellations / `0` throwaway packets).
@@ -201,7 +207,7 @@ impl Document {
                 self.sync_clipping_planes();
                 self.bump_revision();
             } else {
-                self.bump_instance_revision();
+                self.touch_rows(crate::dirty::RowChange::Placement, []);
             }
         }
         moved

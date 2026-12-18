@@ -14,6 +14,7 @@ pub const KEY_LIGHT_DIR: [f64; 3] = [-0.5507, -0.1502, 0.8211];
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowKey {
     pub doc_id: u64,
+    /// `ScenePacket::placement_key`: a selection or colour edit does not move a caster.
     pub revision: u64,
     pub geom_revision: u64,
     pub anchor_mm: [f64; 3],

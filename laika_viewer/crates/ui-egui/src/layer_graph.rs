@@ -5,6 +5,7 @@ use crate::layer_actions::LayerAction;
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Align2, ScrollArea, Sense, Shape, TextStyle};
+use laika_viewer_doc::RowChange;
 use laika_viewer_model::EntityId;
 use serde_json::json;
 use std::collections::HashSet;
@@ -138,13 +139,13 @@ impl LaikaWorkbench {
                     self.doc.selection.sub_target,
                     self.doc.selection.active_sub_id,
                 ) = (None, None);
-                self.doc.bump_instance_revision();
+                self.doc.touch_flags();
             }
             LayerAction::ToggleObjectVis(eid) => {
                 if let Some(rec) = self.doc.record_mut(eid) {
                     rec.visible = !rec.visible;
                     self.doc.sync_clipping_planes();
-                    self.doc.bump_instance_revision();
+                    self.doc.touch_entities(RowChange::Visibility, &[eid]);
                 }
             }
             LayerAction::ToggleObjectLock(eid) => {
@@ -153,7 +154,7 @@ impl LaikaWorkbench {
                     if rec.locked {
                         self.doc.selection.selected.retain(|&s| s != eid);
                     }
-                    self.doc.bump_instance_revision();
+                    self.doc.touch_flags();
                 }
             }
             LayerAction::SetLayerColor { lid, edge, rgb } => {
@@ -164,12 +165,14 @@ impl LaikaWorkbench {
                 if edge {
                     let sub = self.doc.descendant_layers(lid);
                     let val = rgb.map(|[r, g, b]| [r, g, b, 255]);
-                    for rec in &mut self.doc.records {
+                    let mut rows = Vec::new();
+                    for (row, rec) in self.doc.records.iter_mut().enumerate() {
                         if sub.contains(&rec.layer) {
                             rec.edge_color = val;
+                            rows.push(row);
                         }
                     }
-                    self.doc.bump_instance_revision();
+                    self.doc.touch_rows(RowChange::Colour, rows);
                 } else {
                     self.invoke(
                         "layer.set_color",
@@ -185,7 +188,7 @@ impl LaikaWorkbench {
                     } else {
                         rec.face_color = val;
                     }
-                    self.doc.bump_instance_revision();
+                    self.doc.touch_entities(RowChange::Colour, &[eid]);
                 }
             }
             LayerAction::ChangeObjectLayer(lid) => {
@@ -227,7 +230,7 @@ impl LaikaWorkbench {
             LayerAction::SelectPair(a, b) => {
                 self.doc.selection.clear();
                 self.doc.selection.selected.extend([a, b]);
-                self.doc.bump_instance_revision();
+                self.doc.touch_flags();
             }
             LayerAction::StartRename(lid, cur) => {
                 self.layers_ui.renaming = Some((lid, cur, false));

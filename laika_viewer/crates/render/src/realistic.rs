@@ -144,8 +144,9 @@ impl RealisticPass {
         }
     }
 
-    /// Bake the IBL once, refresh the scene bounds on a packet revision, write the uniform and
-    /// redraw the shadow map only when its `ShadowKey` changed. Call after `SceneGpu::upload`.
+    /// Bake the IBL once, refresh the scene bounds when a row moves or changes visibility, write
+    /// the uniform and redraw the shadow map only when its `ShadowKey` changed. Selection, hover
+    /// and colour edits keep both. Call after `SceneGpu::upload`.
     pub fn prepare(
         &mut self,
         rd: &RenderDevice,
@@ -155,7 +156,7 @@ impl RealisticPass {
         opts: &RenderOptions,
     ) {
         self.env.encode_bake_once(enc);
-        let rev = [pkt.doc_id, pkt.revision, pkt.geom_revision];
+        let rev = [pkt.doc_id, pkt.placement_key(), pkt.geom_revision];
         let bounds = match self.bounds {
             Some((r, b)) if r == rev && pkt.revision != 0 => b,
             _ => {
@@ -189,7 +190,7 @@ impl RealisticPass {
         rd.queue.write_buffer(&self.ubo, 0, bytemuck::bytes_of(&u));
         let key = ShadowKey {
             doc_id: pkt.doc_id,
-            revision: pkt.revision,
+            revision: pkt.placement_key(),
             geom_revision: pkt.geom_revision,
             anchor_mm: anc,
             bounds,

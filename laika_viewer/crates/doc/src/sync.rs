@@ -266,6 +266,7 @@ impl Document {
         }
         packet.nurbs.finish_translucent_surfaces(trans_surfs);
         packet.solid_min_z_mm = solid_min_z;
+        self.finish_rebuild(&mut packet);
         Ok((packet, scene_bounds, snaps))
     }
 }

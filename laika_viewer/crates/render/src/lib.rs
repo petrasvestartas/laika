@@ -14,6 +14,7 @@ pub mod cull;
 mod cull_tests;
 pub mod device;
 pub mod diagram;
+pub mod dirty_rows;
 pub mod edl;
 pub mod env_map;
 pub mod gizmo_gpu;
@@ -50,6 +51,8 @@ pub mod shaders;
 pub mod shadow_map;
 pub mod snapshot;
 pub mod ssao;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_dirty_rows;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_realistic;
 pub mod visuals;

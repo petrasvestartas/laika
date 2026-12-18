@@ -113,7 +113,7 @@ pub use laika_viewer_ui_egui as ui;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:36:127`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:14:106`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:36:127`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:15:107`)
 
 ![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
@@ -139,15 +139,15 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 14–106 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 13 · `layer_graph.rs`](#step-13-cratesui-eguisrclayer_graphrs).
+    Read-only excerpt: lines 15–107 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 13 · `layer_graph.rs`](#step-13-cratesui-eguisrclayer_graphrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:14:106"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:15:107"
 ```
 
 To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_layers_panel` caches `Rc<LayerRollup>` keyed by `self.doc.revision`, computing `vis_map`, `lock_map`, `sel_set`, and subtree `(total, selectable, selected)` `LayerStats` in one `O(N)` pass without cloning `EntityRecord`s. Inside each expanded layer, `draw_layer_object_rows` computes the visible `[first..last]` index window from `(clip - y0) / row_h`, allocates exact top (`first * row_h`) and bottom (`(len - last) * row_h`) spacer rects, and lays out widgets only for visible rows. `draw_graph_section` likewise caches `Rc<[(String, String)]>` by revision, uses `ScrollArea::show_rows`, and resolves edge endpoints in `O(1)` via `doc.record_by_guid`.
 
-### `RowSpan` CPU ray picking, GPU NURBS spans, `slide_plane`, and `OSnap` (`crates/ui-egui/src/picking.rs:6:45`, `crates/ui-egui/src/packet_cull.rs:83:102`, `crates/ui-egui/src/packet_cull.rs:148:211`, `crates/ui-egui/src/hover.rs:58:163`, `crates/ui-egui/src/object_drag.rs:220:260`)
+### `RowSpan` CPU ray picking, GPU NURBS spans, `slide_plane`, and `OSnap` (`crates/ui-egui/src/picking.rs:6:45`, `crates/ui-egui/src/packet_cull.rs:83:102`, `crates/ui-egui/src/packet_cull.rs:148:211`, `crates/ui-egui/src/hover.rs:59:164`, `crates/ui-egui/src/object_drag.rs:220:260`)
 
 ![3D Kay-Kajiya AABB slab culling, Möller-Trumbore ray-triangle hit, and horizon-safe slide_plane switch](../screenshots/tutorials/explain-09-ui.png)
 
@@ -173,10 +173,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 58–163 of `crates/ui-egui/src/hover.rs`. Type the full file in [Step 18 · `hover.rs`](#step-18-cratesui-eguisrchoverrs).
+    Read-only excerpt: lines 59–164 of `crates/ui-egui/src/hover.rs`. Type the full file in [Step 18 · `hover.rs`](#step-18-cratesui-eguisrchoverrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/hover.rs:58:163"
+--8<-- "laika_viewer/crates/ui-egui/src/hover.rs:59:164"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -238,15 +238,15 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 - **Boundary rows (`Window`, `Crossing`, `Lasso`):** Straddling rows test `RowSpan` vertices, markers, strokes, and `visit_nurbs_marquee` samples (`all_in` for left-to-right `Window`; Liang–Barsky `segment_intersects_rect` and `in_tri(ctr, a, b, c)` for right-to-left `Crossing`; dyadic-decimated `4,096`-vertex `point_in_polygon_even_odd` after AABB rejection in `LassoState`).
 - **`O(N)` selection updates (`apply_selection_set`):** Deduplicates `Shift`-added IDs and filters `Ctrl`-removed IDs in linear time with `HashSet<EntityId>`.
 
-### `GizmoDragSession`, mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/gizmo_session.rs:18:97`, `crates/ui-egui/src/touch.rs:106:154`)
+### `GizmoDragSession`, mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/gizmo_session.rs:18:95`, `crates/ui-egui/src/touch.rs:106:154`)
 
 ![8 px mouse vs 18 px mobile fingertip 3D Gumball hit cylinders, GizmoNumberBox, and 2-finger pinch cancellation](../screenshots/tutorials/explain-09-touch-gumball.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 18–97 of `crates/ui-egui/src/gizmo_session.rs`. Type the full file in [Step 22 · `gizmo_session.rs`](#step-22-cratesui-eguisrcgizmo_sessionrs).
+    Read-only excerpt: lines 18–95 of `crates/ui-egui/src/gizmo_session.rs`. Type the full file in [Step 22 · `gizmo_session.rs`](#step-22-cratesui-eguisrcgizmo_sessionrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs:18:97"
+--8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs:18:95"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -256,11 +256,11 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs:106:154"
 ```
 
-- **Drift-free single-undo drags (`GizmoDragSession`):** Captures `initial_xforms` on `begin`, opens one undo snapshot and records the first `update`, then applies `delta * base` through undo-free `Document::place_xforms` previews (no per-frame history ops, cached world rows stay exact), records the final pose in `finish` on release so redo replays the whole drag, and restores the pre-drag state on `Esc` or `cancel`. Direct object drags (`object_drag.rs`) preview the same way and record one `transform_entities` step on release.
+- **Drift-free single-undo drags (`GizmoDragSession`):** Captures `initial_xforms` on `begin`, opens one undo snapshot and records the first `update`, then applies `delta * base` through undo-free `Document::place_xforms` previews (no per-frame history ops, cached world rows stay exact, and only the moved rows and their session subtrees are marked for the next refresh and upload), records the final pose in `finish` on release so redo replays the whole drag, and restores the pre-drag state on `Esc` or `cancel`. Direct object drags (`object_drag.rs`) preview the same way and record one `transform_entities` step on release.
 - **Dual hit apertures and `GizmoNumberBox`:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit; releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap` to open `GizmoNumberBox`.
 - **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, calling `GizmoDragSession::cancel` before entering 2-finger pan and zoom.
 
-### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:47:86`, `crates/ui-egui/src/viewport.rs:142:177`, `crates/ui-egui/src/viewport_sync.rs:112:168`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:101:115`, `crates/ui-egui/src/workbench.rs:211:262`, `apps/laika-viewer/src/main.rs:39:93`)
+### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:47:86`, `crates/ui-egui/src/viewport.rs:142:177`, `crates/ui-egui/src/viewport_sync.rs:112:157`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:101:115`, `crates/ui-egui/src/workbench.rs:211:262`, `apps/laika-viewer/src/main.rs:39:93`)
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 47–86 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 28 · `viewport.rs`](#step-28-cratesui-eguisrcviewportrs).
@@ -277,10 +277,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 112–168 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 26 · `viewport_sync.rs`](#step-26-cratesui-eguisrcviewport_syncrs).
+    Read-only excerpt: lines 112–157 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 26 · `viewport_sync.rs`](#step-26-cratesui-eguisrcviewport_syncrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:112:168"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:112:157"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -311,7 +311,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs:39:93"
 ```
 
-`ViewportTarget::new` constructs `FrameComposer` and wires both `composer.gpu.bind_group_layout()` and `composer.gpu.nurbs_bind_group_layout()` into `AsyncPicker::new`. When `frame_signature` changes or a pick is queued, `encode_and_submit` delegates the Reverse-Z CAD pass pipeline to `self.composer.encode_cad_frame` and appends `self.picker.encode_if_pending` in one `wgpu::CommandEncoder`. In `viewport_sync.rs`, `sync_packet` updates `InstanceRow` matrices in place whenever `geom_revision` is unchanged and exposes `draw_passive_rect` for Stage's left 3D pane. `StageIntegration` (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`) lets `LaikaWorkbench` host Stage decks, intercept `Stage <deck>` commands, and surface `Stage` option chips without coupling `ui-egui` to `laika-viewer-stage`, while `entity_label_anchor_mm` reads `p.row_world_bounds(row)` in `O(1)`. `apps/laika-viewer/src/main.rs` parses scene paths alongside `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and 4-frame `--capture <out.png>`.
+`ViewportTarget::new` constructs `FrameComposer` and wires both `composer.gpu.bind_group_layout()` and `composer.gpu.nurbs_bind_group_layout()` into `AsyncPicker::new`. When `frame_signature` changes or a pick is queued, `encode_and_submit` delegates the Reverse-Z CAD pass pipeline to `self.composer.encode_cad_frame` and appends `self.picker.encode_if_pending` in one `wgpu::CommandEncoder`. In `viewport_sync.rs`, `sync_packet` updates the changed `InstanceRow`s in place whenever `geom_revision` is unchanged (a click only calls `doc.touch_flags()`: the refresh finds the selection change itself, and `SceneGpu::upload` writes only those rows) and exposes `draw_passive_rect` for Stage's left 3D pane. `StageIntegration` (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`) lets `LaikaWorkbench` host Stage decks, intercept `Stage <deck>` commands, and surface `Stage` option chips without coupling `ui-egui` to `laika-viewer-stage`, while `entity_label_anchor_mm` reads `p.row_world_bounds(row)` in `O(1)`. `apps/laika-viewer/src/main.rs` parses scene paths alongside `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and 4-frame `--capture <out.png>`.
 
 ## Build
 

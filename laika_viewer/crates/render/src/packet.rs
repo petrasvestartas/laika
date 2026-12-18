@@ -1,6 +1,7 @@
-//! CPU-to-GPU scene batch (`ScenePacket`), per-row primitive spans (`RowSpan`),
-//! single-pass `ambient_and_footprint`, and `GizmoDrawState`.
+//! CPU-to-GPU scene batch (`ScenePacket`), per-row primitive spans (`RowSpan`), changed-row
+//! ranges, single-pass `ambient_and_footprint`, and `GizmoDrawState`.
 
+use crate::dirty_rows::{Box3, SolidBlocks};
 pub(crate) use crate::gizmo_gpu::GizmoOverlayGpu;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
 use laika_viewer_mesh::{
@@ -45,6 +46,13 @@ pub struct ScenePacket {
     pub doc_id: u64,
     pub revision: u64,
     pub geom_revision: u64,
+    /// Revision of the last change to a row's placement or visibility (`0`: use `revision`);
+    /// selection, hover and colour edits leave it, so shadows and scene bounds stay cached.
+    pub placement_revision: u64,
+    /// Rows changed since `dirty_base` as `[start, end)` ranges; `dirty_base == 0` means all rows.
+    pub dirty_rows: Vec<[u32; 2]>,
+    pub dirty_base: u64,
+    pub solid_blocks: SolidBlocks,
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u32>,
     pub opaque_index_count: u32,
@@ -84,15 +92,27 @@ impl ScenePacket {
         (lo[0] <= hi[0]).then_some((lo, hi))
     }
 
+    /// World box of `row` when it is a shown solid, else `None`.
+    pub fn visible_solid_box(&self, row: usize) -> Option<Box3> {
+        let flags = self.instances.get(row)?.flags;
+        (*self.solid_rows.get(row)? && flags & (FLAG_HIDDEN | FLAG_CLIPPING_PLANE) == 0)
+            .then(|| self.row_world_bounds(row))?
+    }
+
+    /// `placement_revision`, or `revision` for a packet that does not track placements.
+    pub fn placement_key(&self) -> u64 {
+        if self.placement_revision == 0 {
+            self.revision
+        } else {
+            self.placement_revision
+        }
+    }
+
     fn visible_solid_boxes(&self) -> Vec<([f64; 3], [f64; 3])> {
         let count = self.instances.len();
         if self.local_bounds.len() == count && self.solid_rows.len() == count {
             return (0..count)
-                .filter(|&r| {
-                    self.solid_rows[r]
-                        && (self.instances[r].flags & (FLAG_HIDDEN | FLAG_CLIPPING_PLANE)) == 0
-                })
-                .filter_map(|r| self.row_world_bounds(r))
+                .filter_map(|r| self.visible_solid_box(r))
                 .collect();
         }
         let mut boxes = vec![([f64::MAX; 3], [f64::MIN; 3]); count];
@@ -156,6 +176,9 @@ impl ScenePacket {
 
     /// World `AABB` (`mm`) of the visible solid rows, or `None` when no solid is shown.
     pub fn solid_bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        if self.solid_blocks.matches(self) {
+            return self.solid_blocks.total();
+        }
         self.visible_solid_boxes()
             .into_iter()
             .reduce(|(a, b), (c, d)| {
