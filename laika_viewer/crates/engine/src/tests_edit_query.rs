@@ -251,3 +251,27 @@ fn selection_color_and_layer_toggles_preserve_geom_revision() {
         assert_eq!(doc.geom_revision, g0, "geom_revision bumped on `{cmd}`");
     }
 }
+
+#[test]
+fn hide_and_lock_of_40k_selected_objects_stay_linear() {
+    let mut doc = Document::new();
+    for i in 0..40_000 {
+        doc.add_point(Point::new(f64::from(i), 0.0, 0.0), "p");
+    }
+    let t = std::time::Instant::now();
+    for cmd in [
+        "select.all",
+        "select.hide",
+        "select.show",
+        "select.all",
+        "select.lock",
+    ] {
+        run_command_line(&mut doc, cmd).unwrap();
+    }
+    assert!(doc.records.iter().all(|r| r.visible && r.locked));
+    let secs = t.elapsed().as_secs_f64();
+    assert!(
+        secs < 1.5,
+        "hide + lock of 40k objects took {secs:.2} s (quadratic scan)"
+    );
+}

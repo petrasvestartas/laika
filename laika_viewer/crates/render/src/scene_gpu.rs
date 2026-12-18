@@ -1,6 +1,7 @@
 //! `SceneGpu`: capacity-reusing `wgpu` geometry buffers, shader NURBS (`NurbsGpuPass`),
 //! cached bind groups, and Reverse-Z studio pipelines.
 
+use crate::cull::CullPass;
 use crate::device::{FrameUniform, RenderDevice};
 use crate::nurbs_pass::NurbsGpuPass;
 use crate::packet::GizmoOverlayGpu;
@@ -26,6 +27,7 @@ pub struct SceneGpu {
     pub(crate) stroke_chunks: Vec<(wgpu::Buffer, u32)>,
     pub(crate) marker_chunks: Vec<(wgpu::Buffer, u32)>,
     pub(crate) nurbs: NurbsGpuPass,
+    pub cull: CullPass,
     pub(crate) bind_layout: wgpu::BindGroupLayout,
     pub(crate) depth_bgl: wgpu::BindGroupLayout,
     pub(crate) bind_group: wgpu::BindGroup,
@@ -128,7 +130,8 @@ impl SceneGpu {
             instance_buf,
             translation_buf,
             vertex_buf: empty_buf(dev, "mesh-vbo", vbo, 24),
-            index_buf: empty_buf(dev, "mesh-ibo", wgpu::BufferUsages::INDEX, 16),
+            index_buf: empty_buf(dev, "mesh-ibo", ibo_usage(), 16),
+            cull: CullPass::new(dev),
             stroke_chunks: vec![(empty_buf(dev, "stroke-vbo", vbo, 48), 0)],
             marker_chunks: vec![(empty_buf(dev, "marker-vbo", vbo, 32), 0)],
             nurbs: NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt),
@@ -166,7 +169,7 @@ impl SceneGpu {
             || (pkt.geom_revision == 0 && inst_changed);
         let anchor_changed = self.rebase.update(camera_target_mm);
         let ssbo = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        let (vbo, ibo) = (wgpu::BufferUsages::VERTEX, wgpu::BufferUsages::INDEX);
+        let (vbo, ibo) = (wgpu::BufferUsages::VERTEX, ibo_usage());
         let mut rebind = false;
 
         if geom_changed {
@@ -243,5 +246,21 @@ impl SceneGpu {
                 &self.translation_buf,
             );
         }
+        let bufs = [
+            &self.frame_buf,
+            &self.instance_buf,
+            &self.translation_buf,
+            &self.index_buf,
+        ];
+        if geom_changed {
+            self.cull.upload(rd, pkt, self.opaque_index_count, bufs);
+        } else if rebind {
+            self.cull.rebind(&rd.device, bufs);
+        }
     }
+}
+
+/// The cull pass reads the index buffer as storage to compact it.
+fn ibo_usage() -> wgpu::BufferUsages {
+    wgpu::BufferUsages::INDEX | wgpu::BufferUsages::STORAGE
 }

@@ -103,7 +103,26 @@ impl SceneGpu {
             &self.translucent_pipe
         };
         let (total, opaque) = (self.index_count, self.opaque_index_count);
-        if total > 0 {
+        if total > 0 && self.cull.active() {
+            // The cull pass zeroes one pair: compacted survivors, or the full buffer when most survive.
+            let args = &self.cull.args_buf;
+            pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
+            for (ibo, at) in [(&self.cull.out_buf, 0), (&self.index_buf, 40)] {
+                pass.set_index_buffer(ibo.slice(..), wgpu::IndexFormat::Uint32);
+                if opaque > 0 {
+                    pass.set_pipeline(if xray || opacity < 0.999 {
+                        trans_pipe
+                    } else {
+                        &self.mesh_pipe
+                    });
+                    pass.draw_indexed_indirect(args, at);
+                }
+                if total > opaque {
+                    pass.set_pipeline(trans_pipe);
+                    pass.draw_indexed_indirect(args, at + 20);
+                }
+            }
+        } else if total > 0 {
             pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
             pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             if opaque > 0 {

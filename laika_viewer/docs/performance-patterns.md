@@ -136,3 +136,26 @@ The actual `wood/examples/templates_vault_4_dome.cpp` output is a second fixture
 The dome entered tier 1 at frame 4, about 156 ms after its first slow frame. The floor reached tier 1 at frame 3 and tier 2 at frame 6. An earlier dome run without the retry interval repeatedly returned to exact visibility and had a 37.2 ms median despite 12.4 ms temporary frames. These separate runs show why cheap-frame timing alone should not immediately restore the expensive navigation path. They are local observations, include GPU readback and temporarily trade ink visibility detail for responsiveness; they do not establish Lenovo or browser frame rates. The actual Chrome checks verify queued input, full-quality restoration and idle for both fixtures.
 
 The final default Firefox 157 configuration separately passes the same full-floor wheel and orbit checks, full-quality restoration and idle. As in Chrome’s policy regression, the test advances the timing clock to exercise temporary tiers; it does not measure Firefox frame rates.
+
+## GPU frustum culling
+
+`CullPass` ([Tutorial 4](journey/tutorial-four-render.md)) tests `≤ 3072`-index triangle chunks against the view frustum on the GPU. A two-level scan keeps the per-chunk cost flat up to `10⁶` chunks. The scan pass then picks, on the GPU, between drawing the compacted survivors and drawing the original index buffer: compaction costs about `42` drawn indices per visible chunk plus a third of a drawn index per copied index, so it only runs while that stays below the indices it culls. Scenes whose chunks average under `32` indices are not culled at all.
+
+Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, `Shaded`, timestamp queries, median of 50 frames; ranges span repeated runs):
+
+| Scene | View | Culling off | Culling on |
+| --- | --- | ---: | ---: |
+| `250,000` box rows (`9.0M` indices) | close, `864` indices drawn | 0.52–0.58 ms | 0.08–0.11 ms |
+| same | `25%` visible, compacted | 0.56 ms | 0.41 ms |
+| same | `55%` visible, full buffer | 0.60 ms | 0.65 ms |
+| same | whole scene, full buffer | 0.54–0.61 ms | 0.59–0.68 ms |
+| `100,489` box rows (`3.6M` indices) | close / whole | 0.22 / 0.26 ms | 0.07 / 0.31 ms |
+| `1,024` rows × `256` boxes (`9.4M` indices, `3,072` chunks) | close, `1.6%` drawn | 0.48–0.54 ms | 0.10–0.11 ms |
+| same | `62%` visible, compacted | 0.64 ms | 0.55 ms |
+| same | whole scene, full buffer | 0.49–0.56 ms | 0.52–0.60 ms |
+| `10⁶` rows × `12` triangles (`36M` indices) | close / whole | 0.85 / 1.32 ms | 0.54 / 1.80–2.07 ms |
+| `10⁶` one-triangle rows | any | 0.51–0.53 ms | same (not culled) |
+
+Before the two-level scan and the full-buffer fallback, the `250,000`-row scene took 0.68–0.91 ms close up and 1.39 ms whole, and the dense scene 0.88 ms whole.
+
+Culling pays most for close views and costs about `0.03–0.07 ms` when everything is visible. The exception is about `10⁶` rows whose instance and chunk data (`~160 MB`) exceed the L2 cache: `cs_cull` alone then takes `0.45 ms`, and only hierarchical culling over groups of rows would avoid reading every row. Compare a scene both ways with `SceneGpu::cull.enabled` (`FrameComposer::gpu.cull.enabled = false` draws the full index buffer directly); the picture is identical either way.

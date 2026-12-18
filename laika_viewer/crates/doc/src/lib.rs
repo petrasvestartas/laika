@@ -1,6 +1,6 @@
 //! L3 `laika-viewer-doc`: authoritative CAD `Document` uniting `laika_rs::Session`,
 //! hierarchical `Layer`s, `SelectionState`, `ControlNet`, `OrbitCamera`, `CPlane`,
-//! `DisplaySettings`, headless CPU ray picking (`ray_pick`), and `UndoStack`.
+//! `DisplaySettings`, headless CPU ray picking (`ray_pick`), `UndoStack`, and cached world rows.
 //!
 //! ```rust
 //! use laika_viewer_doc::Document;
@@ -24,6 +24,7 @@ pub mod selection;
 pub mod session_load;
 pub mod sync;
 pub mod undo;
+pub mod world;
 
 pub use clip_doc::{
     CLIPPING_PLANE_NAME, ClipMode, clip_plane_from_mode, is_clipping_plane_name,
@@ -39,3 +40,4 @@ pub use layer::Layer;
 pub use ray_pick::{ray_pick_packet, screen_ray_pick};
 pub use selection::{SelectionMode, SelectionState, SubTarget};
 pub use undo::MAX_UNDO_STEPS;
+pub use world::row_geometry;

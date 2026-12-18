@@ -8,6 +8,9 @@
 pub mod canvas;
 pub mod clip;
 pub mod composer;
+pub mod cull;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod cull_tests;
 pub mod device;
 pub mod diagram;
 pub mod edl;

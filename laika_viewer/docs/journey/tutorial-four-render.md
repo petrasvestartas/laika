@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `14` core modules and `11` WGSL shader files of `laika-viewer-render` (`26` files) orchestrated by `FrameComposer` for camera-rebased Reverse-Z solids, vertex-shader NURBS surfaces and curves, `128 MiB`-paged `TriangleStrip` Potree EDL splats, analytical pixel-square edge ribbons, multi-plane `R16Float` section caps, the `123`-line `CPlane` grid, `Arctic` GTAO, and the `4×` MSAA Gumball.
+Build the `15` core modules and `12` WGSL shader files of `laika-viewer-render` (`28` files) orchestrated by `FrameComposer` for GPU frustum-culled, camera-rebased Reverse-Z solids, vertex-shader NURBS surfaces and curves, `128 MiB`-paged `TriangleStrip` Potree EDL splats, analytical pixel-square edge ribbons, multi-plane `R16Float` section caps, the `123`-line `CPlane` grid, `Arctic` GTAO, and the `4×` MSAA Gumball.
 
 ![McNeel Rhino3D-style Arctic GTAO crease and floor contact shadows over a bicubic NURBS wave canopy, revolved NURBS vessel, cylindrical BRep columns, and finite CPlane grid](../screenshots/tutorials/t04.png)
 
@@ -10,9 +10,10 @@ Build the `14` core modules and `11` WGSL shader files of `laika-viewer-render` 
 
 ## How it works
 
-`RenderDevice` clamps buffer limits to `256 MiB` for native and browser WebGPU parity, `write_or_grow_buf` and `sync_vbo_chunks` update fitting GPU buffers in place (`≤ 128 MiB` per VBO chunk), and `FrameComposer::encode_cad_frame` records a 6-stage Reverse-Z frame graph over one color target and one `Depth32Float` attachment cleared to `0.0` (`CompareFunction::GreaterEqual`, `z_ndc = 1.0` near, `0.0` far):
+`RenderDevice` clamps buffer limits to `256 MiB` for native and browser WebGPU parity, `write_or_grow_buf` and `sync_vbo_chunks` update fitting GPU buffers in place (`≤ 128 MiB` per VBO chunk), and `FrameComposer::encode_cad_frame` records a compute cull stage and a 6-stage Reverse-Z frame graph over one color target and one `Depth32Float` attachment cleared to `0.0` (`CompareFunction::GreaterEqual`, `z_ndc = 1.0` near, `0.0` far):
 
-- **Stage 1 (`SceneGpu::draw_base_pass` + `NurbsGpuPass::draw_surfaces`):** Clears color and `Depth32Float` (`0.0`), draws the `123`-instance `CPlane` grid (`grid.wgsl`, `depth_write = false`), draws indexed `mesh.wgsl` opaque then translucent triangles, and evaluates rational NURBS surfaces directly in `nurbs_surf.wgsl` (`draw(0..6, 0..opaque_q)` then `opaque_q..total_q`).
+- **Stage 0 (`CullPass::encode`, compute):** Tests every `≤ 3072`-index triangle chunk against the camera frustum and scans the visible counts per `256`-chunk block (`cull.wgsl` `cs_cull`), scans the block sums and chooses between compacted and full-buffer `DrawIndexedIndirect` pairs (`cs_scan`), and compacts the surviving indices in draw order (`cs_compact`).
+- **Stage 1 (`SceneGpu::draw_base_pass` + `NurbsGpuPass::draw_surfaces`):** Clears color and `Depth32Float` (`0.0`), draws the `123`-instance `CPlane` grid (`grid.wgsl`, `depth_write = false`), draws the compacted `mesh.wgsl` opaque then translucent triangles with `draw_indexed_indirect`, and evaluates rational NURBS surfaces directly in `nurbs_surf.wgsl` (`draw(0..6, 0..opaque_q)` then `opaque_q..total_q`).
 - **Stage 2 (`SectionPass::encode_caps`):** Accumulates `-1/+1` closed-solid ray crossings per active clip plane (`0..6`) into offscreen `R16Float` `counts_tex` (`clip.wgsl` `vs_count`/`fs_count`), then resolves hatched caps (`fs_cap`) with `@builtin(frag_depth) = z_ndc` into `Depth32Float` before ambient occlusion runs.
 - **Stage 3 (`SsaoPass::encode`):** Detaches hardware depth so `ssao.wgsl` reads `Depth32Float` at `@group(0) @binding(0)`, evaluating DPR-scaled `R8Unorm` Jimenez GTAO (`z > 0`), `24`-tap (`8×3`) 3D floor contact shadows (`z ≤ 0`), bilateral `ping` → `pong` filtering, sky `discard`, and exterior (`zc ≤ 0`) silhouettes, shrinking `ping`/`pong` to `16×16` (`512 B`) via `release_if_idle` when inactive.
 - **Stage 4 (`EdlPass::encode` via `SectionPass::encode_points_edl`):** Draws `4`-vertex `TriangleStrip` (`0..4`) `MarkerDot` chunks directly into the main pass when Eye-Dome Lighting is off (`edl ≤ 10⁻⁴` or `!has_point_cloud()`, shrinking `cloud_*_tex` to `4×4`), or into isolated `cloud_color_tex` + `cloud_depth_tex` followed by scale-invariant logarithmic `fs_edl`.
@@ -23,7 +24,7 @@ Build the `14` core modules and `11` WGSL shader files of `laika-viewer-render` 
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **26 files** in `crates/render/`:
+Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **28 files** in `crates/render/`:
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
@@ -38,23 +39,25 @@ Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo
 11. `crates/render/src/shaders/clip.wgsl`
 12. `crates/render/src/shaders/ssao.wgsl`
 13. `crates/render/src/shaders/gizmo.wgsl`
-14. `crates/render/src/shaders.rs`
-15. `crates/render/src/pipelines.rs`
-16. `crates/render/src/pass_util.rs`
-17. `crates/render/src/nurbs_pass.rs`
-18. `crates/render/src/widget_mesh.rs`
-19. `crates/render/src/packet.rs`
-20. `crates/render/src/gizmo_gpu.rs`
-21. `crates/render/src/scene_gpu.rs`
-22. `crates/render/src/scene_draw.rs`
-23. `crates/render/src/edl.rs`
-24. `crates/render/src/clip.rs`
-25. `crates/render/src/ssao.rs`
-26. `crates/render/src/composer.rs`
+14. `crates/render/src/shaders/cull.wgsl`
+15. `crates/render/src/shaders.rs`
+16. `crates/render/src/pipelines.rs`
+17. `crates/render/src/pass_util.rs`
+18. `crates/render/src/nurbs_pass.rs`
+19. `crates/render/src/widget_mesh.rs`
+20. `crates/render/src/packet.rs`
+21. `crates/render/src/gizmo_gpu.rs`
+22. `crates/render/src/cull.rs`
+23. `crates/render/src/scene_gpu.rs`
+24. `crates/render/src/scene_draw.rs`
+25. `crates/render/src/edl.rs`
+26. `crates/render/src/clip.rs`
+27. `crates/render/src/ssao.rs`
+28. `crates/render/src/composer.rs`
 
 ### Append-only checkpoint slice (`Stage 04`)
 
-Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 14-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `21` modules), and re-export `render` from `src/lib.rs`:
+Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 15-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `22` modules), and re-export `render` from `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in root Cargo.toml:
@@ -70,10 +73,11 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 21 modules in Tutorial 5 Step 10):
+// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 22 modules in Tutorial 5 Step 11):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod clip;
 pub mod composer;
+pub mod cull;
 pub mod device;
 pub mod edl;
 pub mod gizmo_gpu;
@@ -97,7 +101,7 @@ pub use laika_viewer_render as render;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:112:216`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:48:74`, `crates/render/src/composer.rs:13:118`)
+### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:112:216`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:48:74`, `crates/render/src/composer.rs:13:121`)
 
 Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumball drags while headless CLI snapshots render the exact same passes once. `FrameComposer` unifies `SceneGpu`, `SectionPass`, and `SsaoPass` behind a single `encode_cad_frame` entry point, while `write_or_grow_buf` and cached `BindGroup`s avoid per-frame GPU buffer or descriptor allocations whenever existing capacity suffices.
 
@@ -113,24 +117,24 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 - **`FrameUniform` (`19 × 16 B = 304 B`, `@group(0) @binding(0)`):** Packs `(eye_mm - anc, style.code())` in `eye_rel`, `([0.4851, -0.3790, 0.7880], opacity)` in `light_dir`, `(vw, vh, grid_step_mm, major_every)` in `viewport_px`, `[lighting, backfaces, ±dpr, point_size]` in `view_flags` (negative `-dpr` hides surface edges while preserving `abs(dpr)`), and rebases up to `MAX_CLIP_PLANES = 6` half-spaces in `f64` via `dr = d + u · anc`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 11–41 of `crates/render/src/packet.rs`. Type the full file in [Step 19 · `packet.rs`](#step-19-cratesrendersrcpacketrs).
+    Read-only excerpt: lines 11–41 of `crates/render/src/packet.rs`. Type the full file in [Step 20 · `packet.rs`](#step-20-cratesrendersrcpacketrs).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/packet.rs:11:41"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 48–74 of `crates/render/src/pass_util.rs`. Type the full file in [Step 16 · `pass_util.rs`](#step-16-cratesrendersrcpass_utilrs).
+    Read-only excerpt: lines 48–74 of `crates/render/src/pass_util.rs`. Type the full file in [Step 17 · `pass_util.rs`](#step-17-cratesrendersrcpass_utilrs).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/pass_util.rs:48:74"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 13–118 of `crates/render/src/composer.rs`. Type the full file in [Step 26 · `composer.rs`](#step-26-cratesrendersrccomposerrs).
+    Read-only excerpt: lines 13–121 of `crates/render/src/composer.rs`. Type the full file in [Step 28 · `composer.rs`](#step-28-cratesrendersrccomposerrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/composer.rs:13:118"
+--8<-- "laika_viewer/crates/render/src/composer.rs:13:121"
 ```
 
 - **`RowSpan` & Arvo `O(1)` bounds (`packet.rs`):** `RowSpan` records per-instance `[start, end)` ranges across `vertices`, `indices`, `strokes`, `markers`, `nurbs_crv`, and `nurbs_srf` for `O(hit)` CPU marquee, lasso, and ray queries, while `row_world_bounds` transforms `local_bounds[row]` in `18` multiplications and `ambient_and_footprint` computes `[r_ao, r_gnd, floor]` plus the XY `footprint` circle in one `O(instances)` pass.
@@ -158,6 +162,40 @@ Every geometry, clipping, and picking shader reads the same `@group(0)` bindings
 
 - **Cofactor normal & mirrored winding:** Under non-uniform scaling or reflection, surface normals transform by the cofactor matrix `(c1 × c2) · nx + (c2 × c0) · ny + (c0 × c1) · nz` without matrix inversion. `eff_front = front != (in.mirrored != 0u)` (`det < 0`) restores outward orientation under mirror transforms and tints cut open-shell backfaces `55%` toward terracotta `vec3(0.76, 0.34, 0.28)`.
 
+### GPU frustum culling: `chunk_visible`, two-level scan, full-buffer fallback & order-preserving compaction (`crates/render/src/cull.rs:29:73`, `crates/render/src/shaders/cull.wgsl:47:72`, `96:179`)
+
+Without culling, every triangle of every instance runs the vertex shader each frame, so frame cost grows with the whole model even when the camera sees one corner of it. A CPU loop over instances would grow the same way and re-upload indices on every orbit frame; `CullPass` instead tests chunks on the GPU, reading the current `model` matrix and rebased translation so Gumball drags need no chunk rebuild.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 29–73 of `crates/render/src/cull.rs`. Type the full file in [Step 22 · `cull.rs`](#step-22-cratesrendersrccullrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/cull.rs:29:73"
+```
+
+- **Chunks (`build_chunks`):** Splits each `RowSpan` index range into `CHUNK_INDICES = 3072` (`1024` whole triangles) with local-space bounds, sorted by `first`. It returns `None`, and the base pass draws the full index buffer directly, when spans do not tile `indices`, a chunk would straddle the opaque/translucent split, or chunks average under `32` indices (testing a chunk reads about `180 B`, more than drawing a few triangles costs).
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 47–72 of `crates/render/src/shaders/cull.wgsl`. Type the full file in [Step 14 · `cull.wgsl`](#step-14-cratesrendersrcshaderscullwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/cull.wgsl:47:72"
+```
+
+- **Arvo box vs clip half-spaces (`chunk_visible`):** Transforms the box centre and half-extent `|M| · e` in `O(1)`, then rejects the chunk when it lies wholly outside one of the six planes read off the `view_proj` rows (`-w ≤ x, y ≤ w`, `0 ≤ z ≤ w`); the relative `10⁻⁴` slack keeps boxes touching a plane.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 96–179 of `crates/render/src/shaders/cull.wgsl`. Type the full file in [Step 14 · `cull.wgsl`](#step-14-cratesrendersrcshaderscullwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/cull.wgsl:96:179"
+```
+
+- **Two-level scan (`cs_cull`, `cs_scan`):** Each `256`-chunk workgroup scans its visible counts in workgroup memory (Hillis–Steele) and writes one block sum; a single workgroup then scans the `⌈n / 256⌉` block sums, so `10⁶` chunks cost each thread `16` serial sums instead of `3,907`. Visible chunk ids go to an unordered list with one global atomic per workgroup.
+- **Compact or draw everything (`cs_scan`):** Compaction pays only while its cost (about `42` drawn indices per visible chunk plus a third per copied index) stays below the indices it culls. Thread `0` writes counts into exactly one `DrawIndexedIndirect` pair: the compacted buffer (bytes `0`/`20`) or the original buffer with the same opaque/translucent ranges (bytes `40`/`60`), plus the compaction dispatch size (zero in the full-buffer case). The base pass issues both pairs; the zero pair draws nothing.
+- **Order-preserving compaction (`cs_compact`):** Each `256`-invocation workgroup copies `8` visible chunks to their scanned offsets, spreading their indices over all lanes, so surviving triangles keep their original order: translucent rows still blend after all opaque ones in the same sequence, and the culled picture is byte-identical to the unculled one.
+- **Limits:** Frustum only; boxes hidden behind nearer geometry still draw (occlusion / Hi-Z culling is future work). Every chunk's bounds and instance are read each frame, so a fully visible scene of about `10⁶` rows whose data exceeds the GPU's L2 cache pays roughly `0.5 ms` that only hierarchical culling avoids. Picking and section caps keep the full index buffer, and devices below the required compute limits, or index buffers above `max_storage_buffer_binding_size`, fall back to direct draws.
+
 ### WGSL vertex-shader NURBS evaluation & `128 MiB`-paged VBO chunks (`crates/render/src/pass_util.rs:76:109`, `crates/render/src/nurbs_pass.rs:117:202`, `crates/render/src/shaders/nurbs_surf.wgsl:95:166`)
 
 Large point clouds and dense line drawings can exceed WebGPU's `256 MiB` per-buffer binding limit, while smooth CAD surfaces evaluate most compactly from their control nets. `sync_vbo_chunks` pages large `VERTEX` arrays into `≤ 128 MiB` chunks, and `NurbsGpuPass` evaluates `NurbsGpuTable` span buffers directly in `nurbs_surf.wgsl` and `nurbs_curve.wgsl`.
@@ -165,14 +203,14 @@ Large point clouds and dense line drawings can exceed WebGPU's `256 MiB` per-buf
 ![GPU rational 4×4 NURBS surface and curve evaluation and 128 MiB paged VBO chunking](../screenshots/tutorials/explain-04-gpu-nurbs-eval.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 76–109 of `crates/render/src/pass_util.rs`. Type the full file in [Step 16 · `pass_util.rs`](#step-16-cratesrendersrcpass_utilrs).
+    Read-only excerpt: lines 76–109 of `crates/render/src/pass_util.rs`. Type the full file in [Step 17 · `pass_util.rs`](#step-17-cratesrendersrcpass_utilrs).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/pass_util.rs:76:109"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 117–202 of `crates/render/src/nurbs_pass.rs`. Type the full file in [Step 17 · `nurbs_pass.rs`](#step-17-cratesrendersrcnurbs_passrs).
+    Read-only excerpt: lines 117–202 of `crates/render/src/nurbs_pass.rs`. Type the full file in [Step 18 · `nurbs_pass.rs`](#step-18-cratesrendersrcnurbs_passrs).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/nurbs_pass.rs:117:202"
@@ -226,7 +264,7 @@ Unlit LiDAR and photogrammetry scans read as flat colour washes unless depth dis
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 182–220 of `crates/render/src/edl.rs`. Type the full file in [Step 23 · `edl.rs`](#step-23-cratesrendersrcedlrs).
+    Read-only excerpt: lines 182–220 of `crates/render/src/edl.rs`. Type the full file in [Step 25 · `edl.rs`](#step-25-cratesrendersrcedlrs).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/edl.rs:182:220"
@@ -292,7 +330,7 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 179–245 of `crates/render/src/ssao.rs`. Type the full file in [Step 25 · `ssao.rs`](#step-25-cratesrendersrcssaors).
+    Read-only excerpt: lines 179–245 of `crates/render/src/ssao.rs`. Type the full file in [Step 27 · `ssao.rs`](#step-27-cratesrendersrcssaors).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/ssao.rs:179:245"
@@ -301,7 +339,7 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 - **GTAO (`z > 0`), `24`-tap floor shadow (`z ≤ 0`) & `release_if_idle`:** `fs_ao` integrates `3` IGN-jittered cosine sectors (`gtao_arc`) on solids and marches `8` directions × `3` quadratic taps (`24` taps) inside the XY `footprint` circle on the floor (`0 < delta.z < 6 * r_gnd`); `fs_composite_y` `discard`s unoccluded sky and interior pixels (`alpha ≤ 0.002`), and `SsaoPass::release_if_idle` shrinks `ping_tex` / `pong_tex` to `16×16` (`512 B`) outside `Arctic`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 173–252 of `crates/render/src/widget_mesh.rs`. Type the full file in [Step 18 · `widget_mesh.rs`](#step-18-cratesrendersrcwidget_meshrs).
+    Read-only excerpt: lines 173–252 of `crates/render/src/widget_mesh.rs`. Type the full file in [Step 19 · `widget_mesh.rs`](#step-19-cratesrendersrcwidget_meshrs).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/widget_mesh.rs:173:252"
@@ -422,15 +460,23 @@ Projects CSS-pixel Gumball handles into the cropped `4× MSAA` sub-tile and comp
 --8<-- "laika_viewer/crates/render/src/shaders/gizmo.wgsl"
 ```
 
-### Step 14 · `crates/render/src/shaders.rs`
+### Step 14 · `crates/render/src/shaders/cull.wgsl`
 
-Composes all nine studio WGSL programs from `common.wgsl`, `ribbon_aa.wgsl`, and pass shaders via `concat!(include_str!(...))` and validates them under `naga`.
+Tests chunk boxes against the frustum, runs a two-level scan of visible counts, and compacts survivors in draw order unless drawing the full buffer is cheaper.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/cull.wgsl"
+```
+
+### Step 15 · `crates/render/src/shaders.rs`
+
+Composes all ten studio WGSL programs from `common.wgsl`, `ribbon_aa.wgsl`, and pass shaders via `concat!(include_str!(...))` and validates them under `naga`.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/shaders.rs"
 ```
 
-### Step 15 · `crates/render/src/pipelines.rs`
+### Step 16 · `crates/render/src/pipelines.rs`
 
 Builds vertex buffer layouts, dummy-safe GPU buffers, `GreaterEqual` Reverse-Z pipelines (`TriangleStrip` on `"point"`), `4× MSAA` gizmo pipelines, and `begin_cad_pass`.
 
@@ -438,7 +484,7 @@ Builds vertex buffer layouts, dummy-safe GPU buffers, `GreaterEqual` Reverse-Z p
 --8<-- "laika_viewer/crates/render/src/pipelines.rs"
 ```
 
-### Step 16 · `crates/render/src/pass_util.rs`
+### Step 17 · `crates/render/src/pass_util.rs`
 
 Provides 2D texture constructors, capacity-reusing `write_or_grow_buf` and `128 MiB` `sync_vbo_chunks` helpers, depth-detached color passes, and pipeline builders.
 
@@ -446,7 +492,7 @@ Provides 2D texture constructors, capacity-reusing `write_or_grow_buf` and `128 
 --8<-- "laika_viewer/crates/render/src/pass_util.rs"
 ```
 
-### Step 17 · `crates/render/src/nurbs_pass.rs`
+### Step 18 · `crates/render/src/nurbs_pass.rs`
 
 Implements `NurbsGpuPass` (`@group(1)` SSBOs and pipelines for GPU NURBS surfaces and curves) with `write_or_grow_buf` capacity reuse and `0xFF` trailing span fill.
 
@@ -454,7 +500,7 @@ Implements `NurbsGpuPass` (`@group(1)` SSBOs and pipelines for GPU NURBS surface
 --8<-- "laika_viewer/crates/render/src/nurbs_pass.rs"
 ```
 
-### Step 18 · `crates/render/src/widget_mesh.rs`
+### Step 19 · `crates/render/src/widget_mesh.rs`
 
 Lathes the `19,116`-vertex 13-handle Gumball mesh, computes `64 px`-aligned `2×` sub-tile bounds, and tests finiteness and handle coverage.
 
@@ -462,7 +508,7 @@ Lathes the `19,116`-vertex 13-handle Gumball mesh, computes `64 px`-aligned `2×
 --8<-- "laika_viewer/crates/render/src/widget_mesh.rs"
 ```
 
-### Step 19 · `crates/render/src/packet.rs`
+### Step 20 · `crates/render/src/packet.rs`
 
 Defines `RowSpan`, `ScenePacket`, Arvo `O(1)` `row_world_bounds`, single-pass `ambient_and_footprint`, and `GizmoDrawState`.
 
@@ -470,7 +516,7 @@ Defines `RowSpan`, `ScenePacket`, Arvo `O(1)` `row_world_bounds`, single-pass `a
 --8<-- "laika_viewer/crates/render/src/packet.rs"
 ```
 
-### Step 20 · `crates/render/src/gizmo_gpu.rs`
+### Step 21 · `crates/render/src/gizmo_gpu.rs`
 
 Manages monotonically grown `4× MSAA` Gumball tile textures (`GizmoOverlayGpu`) and records the sub-tile render and alpha-composite passes.
 
@@ -478,23 +524,31 @@ Manages monotonically grown `4× MSAA` Gumball tile textures (`GizmoOverlayGpu`)
 --8<-- "laika_viewer/crates/render/src/gizmo_gpu.rs"
 ```
 
-### Step 21 · `crates/render/src/scene_gpu.rs`
+### Step 22 · `crates/render/src/cull.rs`
 
-Owns `SceneGpu` buffers, paged stroke/marker chunks, `NurbsGpuPass`, and cached bind groups, syncing geometry vs instance revisions via `write_or_grow_buf`.
+Builds `≤ 3072`-index `CullChunk`s and `CullPass`, which dispatches the cull and scan kernels and the indirect compaction before the base pass.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/cull.rs"
+```
+
+### Step 23 · `crates/render/src/scene_gpu.rs`
+
+Owns `SceneGpu` buffers, paged stroke/marker chunks, `NurbsGpuPass`, `CullPass`, and cached bind groups, syncing geometry vs instance revisions via `write_or_grow_buf`.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/scene_gpu.rs"
 ```
 
-### Step 22 · `crates/render/src/scene_draw.rs`
+### Step 24 · `crates/render/src/scene_draw.rs`
 
-Implements `SceneGpu` frame-uniform preparation and the Reverse-Z base, opaque-triangle, `0..4` point-strip, `depth_bg`-cached `0..9` ribbon overlay, and gizmo draw methods.
+Implements `SceneGpu` frame-uniform preparation and the Reverse-Z base (indirect when culled), opaque-triangle, `0..4` point-strip, `depth_bg`-cached `0..9` ribbon overlay, and gizmo draw methods.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/scene_draw.rs"
 ```
 
-### Step 23 · `crates/render/src/edl.rs`
+### Step 25 · `crates/render/src/edl.rs`
 
 Defines the `80 B` `CapUniform` and `EdlPass` with cached `cloud_color_view` / `cloud_depth_view` bind groups and `release_if_idle` (`4×4`) bypass when EDL is inactive.
 
@@ -502,7 +556,7 @@ Defines the `80 B` `CapUniform` and `EdlPass` with cached `cloud_color_view` / `
 --8<-- "laika_viewer/crates/render/src/edl.rs"
 ```
 
-### Step 24 · `crates/render/src/clip.rs`
+### Step 26 · `crates/render/src/clip.rs`
 
 Implements `SectionPass` with six per-plane `CapUniform` slots, cached `count_bgs` / `cap_bgs` bind groups, lazy `R16Float` targets, and `EdlPass` delegation.
 
@@ -510,7 +564,7 @@ Implements `SectionPass` with six per-plane `CapUniform` slots, cached `count_bg
 --8<-- "laika_viewer/crates/render/src/clip.rs"
 ```
 
-### Step 25 · `crates/render/src/ssao.rs`
+### Step 27 · `crates/render/src/ssao.rs`
 
 Implements the `144 B` `SsaoUniform` and `SsaoPass` (`release_if_idle`), driving DPR-scaled `R8Unorm` ping-pong targets and cached bind groups across `fs_ao`, `fs_blur_x`, and `fs_composite_y`.
 
@@ -518,9 +572,9 @@ Implements the `144 B` `SsaoUniform` and `SsaoPass` (`release_if_idle`), driving
 --8<-- "laika_viewer/crates/render/src/ssao.rs"
 ```
 
-### Step 26 · `crates/render/src/composer.rs`
+### Step 28 · `crates/render/src/composer.rs`
 
-Defines `FrameComposer` uniting `SceneGpu`, `SectionPass`, and `SsaoPass` to orchestrate all six Reverse-Z studio passes with revision-cached `ambient_and_footprint`.
+Defines `FrameComposer` uniting `SceneGpu`, `SectionPass`, and `SsaoPass` to encode the cull dispatches and orchestrate all six Reverse-Z studio passes with revision-cached `ambient_and_footprint`.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/composer.rs"
@@ -543,7 +597,7 @@ Both Stage 04 tests (`all_studio_wgsl_shaders_parse_cleanly_under_naga` and `giz
 Predict how `sync_vbo_chunks` and `grid_pipe` behave on large clouds and `Arctic` floor shadows, then run each test filter:
 
 1. **`10M`-point `MarkerDot` upload (`pass_util.rs:95`):** How many `VERTEX` buffers does `sync_vbo_chunks` allocate for `10,000,000` `MarkerDot` records (`320,000,000 B`), and how many vertex shader invocations run per frame with `PrimitiveTopology::TriangleStrip`?
-2. **Grid `depth_write` vs floor shadows (`scene_gpu.rs:140`):** What happens in `ssao.wgsl` (`fs_ao` and `fs_blur_x`) if `grid_pipe` sets `depth_write = true`?
+2. **Grid `depth_write` vs floor shadows (`scene_gpu.rs:143`):** What happens in `ssao.wgsl` (`fs_ao` and `fs_blur_x`) if `grid_pipe` sets `depth_write = true`?
 
 ```sh
 cargo xtest -p laika-viewer-render -- all_studio_wgsl_shaders_parse_cleanly_under_naga --nocapture

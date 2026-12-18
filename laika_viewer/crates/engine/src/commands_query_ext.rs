@@ -9,6 +9,7 @@ use laika_viewer_doc::{
 };
 use laika_viewer_model::{EntityId, Error, Result, ensure_finite};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 pub const P_BY_NAME: &[ParamSpec] = &[ParamSpec::req("query", "rest", "Name substring")];
 pub const P_SMALL: &[ParamSpec] = &[ParamSpec::req(
@@ -115,7 +116,7 @@ pub fn cmd_select_lock(doc: &mut Document, args: &Value) -> Result<CommandOutput
     if !lock_on {
         return cmd_select_unlock(doc, args);
     }
-    let targets = target_ids(doc, args);
+    let targets: HashSet<EntityId> = target_ids(doc, args).into_iter().collect();
     if targets.is_empty() {
         return Err(Error::invalid("select object(s) to lock"));
     }

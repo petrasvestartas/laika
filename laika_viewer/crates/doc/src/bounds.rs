@@ -181,16 +181,19 @@ impl Document {
         let locked_layers = self.layer_lock_map();
         let (mut moved, mut had_clip) = (0, false);
         for &id in ids {
-            let Some(rec) = self.record(id) else {
+            let Some((row, rec)) = self
+                .row_of(id)
+                .and_then(|r| Some((r, self.records.get(r)?)))
+            else {
                 continue;
             };
             if rec.locked || locked_layers.get(&rec.layer).copied().unwrap_or(false) {
                 continue;
             }
-            let guid = rec.guid.clone();
             had_clip |= is_clipping_plane_name(&rec.name);
-            let current = self.session.xform(&guid);
-            self.session.set_xform(&guid, delta * &current);
+            let next = (self.session.xforms.get(&rec.guid))
+                .map_or(delta.m, |x| crate::world::mat_mul(&delta.m, &x.m));
+            self.put_local_xform(row, next, true);
             moved += 1;
         }
         if moved > 0 {
@@ -211,7 +214,7 @@ fn merge_guid_bounds(
     world_xforms: &HashMap<String, Xform>,
     guid: &str,
 ) {
-    let Some(geo) = session.get_object(guid) else {
+    let Some(geo) = crate::world::row_geometry(session, guid) else {
         return;
     };
     if !geo.is_visible() {

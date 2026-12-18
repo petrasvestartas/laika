@@ -147,7 +147,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 
 To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_layers_panel` caches `Rc<LayerRollup>` keyed by `self.doc.revision`, computing `vis_map`, `lock_map`, `sel_set`, and subtree `(total, selectable, selected)` `LayerStats` in one `O(N)` pass without cloning `EntityRecord`s. Inside each expanded layer, `draw_layer_object_rows` computes the visible `[first..last]` index window from `(clip - y0) / row_h`, allocates exact top (`first * row_h`) and bottom (`(len - last) * row_h`) spacer rects, and lays out widgets only for visible rows. `draw_graph_section` likewise caches `Rc<[(String, String)]>` by revision, uses `ScrollArea::show_rows`, and resolves edge endpoints in `O(1)` via `doc.record_by_guid`.
 
-### `RowSpan` CPU ray picking, GPU NURBS spans, `slide_plane`, and `OSnap` (`crates/ui-egui/src/picking.rs:6:45`, `crates/ui-egui/src/packet_cull.rs:83:102`, `crates/ui-egui/src/packet_cull.rs:148:211`, `crates/ui-egui/src/hover.rs:58:163`, `crates/ui-egui/src/object_drag.rs:222:262`)
+### `RowSpan` CPU ray picking, GPU NURBS spans, `slide_plane`, and `OSnap` (`crates/ui-egui/src/picking.rs:6:45`, `crates/ui-egui/src/packet_cull.rs:83:102`, `crates/ui-egui/src/packet_cull.rs:148:211`, `crates/ui-egui/src/hover.rs:58:163`, `crates/ui-egui/src/object_drag.rs:220:260`)
 
 ![3D Kay-Kajiya AABB slab culling, Möller-Trumbore ray-triangle hit, and horizon-safe slide_plane switch](../screenshots/tutorials/explain-09-ui.png)
 
@@ -180,10 +180,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 222–262 of `crates/ui-egui/src/object_drag.rs`. Type the full file in [Step 19 · `object_drag.rs`](#step-19-cratesui-eguisrcobject_dragrs).
+    Read-only excerpt: lines 220–260 of `crates/ui-egui/src/object_drag.rs`. Type the full file in [Step 19 · `object_drag.rs`](#step-19-cratesui-eguisrcobject_dragrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:222:262"
+--8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:220:260"
 ```
 
 `picking.rs` unprojects CSS pointer coordinates through `doc.camera.screen_ray_mm` (`pointer_ray`), projects camera-anchored world points (`project_world_to_viewport`), and re-exports `L3` `laika_viewer_doc::ray_pick` (`ray_pick_packet`, `ray_hits_aabb`, `ray_segment_hit`, `ray_triangle_t`). `slide_plane` keeps drags on `doc.cplane` when `|fwd · z| >= 0.18` (above `10.4°`) and switches to `WorldXZ` or `WorldYZ` near the horizon. During active drags, `collect_packet_snaps` rejects off-screen rows via `project_row_screen_aabb` (`48 px` guard band), `collect_ray_nearest` tests `Near` strokes and NURBS curve spans only on rows pierced by `ray_hits_aabb`, and `resolve_target` evaluates all 7 `SnapKind` tiers inside `12 px`.
@@ -238,15 +238,15 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 - **Boundary rows (`Window`, `Crossing`, `Lasso`):** Straddling rows test `RowSpan` vertices, markers, strokes, and `visit_nurbs_marquee` samples (`all_in` for left-to-right `Window`; Liang–Barsky `segment_intersects_rect` and `in_tri(ctr, a, b, c)` for right-to-left `Crossing`; dyadic-decimated `4,096`-vertex `point_in_polygon_even_odd` after AABB rejection in `LassoState`).
 - **`O(N)` selection updates (`apply_selection_set`):** Deduplicates `Shift`-added IDs and filters `Ctrl`-removed IDs in linear time with `HashSet<EntityId>`.
 
-### `GizmoDragSession`, mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/gizmo_session.rs:17:84`, `crates/ui-egui/src/touch.rs:106:154`)
+### `GizmoDragSession`, mouse vs touch Gumball, `GizmoNumberBox`, and pinch rollback (`crates/ui-egui/src/gizmo_session.rs:18:97`, `crates/ui-egui/src/touch.rs:106:154`)
 
 ![8 px mouse vs 18 px mobile fingertip 3D Gumball hit cylinders, GizmoNumberBox, and 2-finger pinch cancellation](../screenshots/tutorials/explain-09-touch-gumball.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 17–84 of `crates/ui-egui/src/gizmo_session.rs`. Type the full file in [Step 22 · `gizmo_session.rs`](#step-22-cratesui-eguisrcgizmo_sessionrs).
+    Read-only excerpt: lines 18–97 of `crates/ui-egui/src/gizmo_session.rs`. Type the full file in [Step 22 · `gizmo_session.rs`](#step-22-cratesui-eguisrcgizmo_sessionrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs:17:84"
+--8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs:18:97"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -256,7 +256,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs:106:154"
 ```
 
-- **Drift-free single-undo drags (`GizmoDragSession`):** Captures `initial_xforms` on `begin`, pushes a single undo snapshot on the first non-empty `update`, left-multiplies `&delta * base_xf` across unlocked targets via register `[f64; 3]` `xform_point3`, and restores the pre-drag state cleanly on `Esc` or `cancel`.
+- **Drift-free single-undo drags (`GizmoDragSession`):** Captures `initial_xforms` on `begin`, opens one undo snapshot and records the first `update`, then applies `delta * base` through undo-free `Document::place_xforms` previews (no per-frame history ops, cached world rows stay exact), records the final pose in `finish` on release so redo replays the whole drag, and restores the pre-drag state on `Esc` or `cancel`. Direct object drags (`object_drag.rs`) preview the same way and record one `transform_entities` step on release.
 - **Dual hit apertures and `GizmoNumberBox`:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit; releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap` to open `GizmoNumberBox`.
 - **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, calling `GizmoDragSession::cancel` before entering 2-finger pan and zoom.
 
@@ -485,7 +485,7 @@ Samples freehand `LassoState` polygons with dyadic decimation at `4_096` vertice
 
 ### Step 22 · `crates/ui-egui/src/gizmo_session.rs`
 
-Tracks pre-drag `Xform`s and custom pivots in `GizmoDragSession`, recording one undo snapshot per drag and restoring cleanly on `Esc` or pinch cancel.
+Tracks pre-drag `Xform`s and custom pivots in `GizmoDragSession`, previewing frames undo-free, recording one undo step per drag, and restoring on `Esc` or pinch cancel.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs"
@@ -509,7 +509,7 @@ Tracks multi-touch 3D Gumball drags, taps, 2-finger `GizmoCancel` pinch handoffs
 
 ### Step 25 · `crates/ui-egui/src/viewport_input.rs`
 
-Sequences touch, Gumball, `Lasso`, `CPlane` drag, marquee, orbit/zoom, and async click picking inside `ViewportTarget::handle_input`.
+Sequences touch, Gumball (`finish` on release), `Lasso`, `CPlane` drag, marquee, orbit/zoom, and async click picking inside `ViewportTarget::handle_input`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"

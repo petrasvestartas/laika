@@ -7,6 +7,7 @@ use crate::display::{DisplaySettings, GizmoSettings};
 use crate::layer::Layer;
 use crate::selection::SelectionState;
 use crate::undo::UndoEntry;
+use crate::world::WorldRows;
 use laika_rs::{
     BRep, Element, Line, Mesh, NurbsCurve, NurbsSurface, Plane, Point, PointCloud, Polyline,
     Session,
@@ -75,6 +76,7 @@ pub struct Document {
     pub(crate) id_index: HashMap<EntityId, usize>,
     pub(crate) guid_index: HashMap<String, usize>,
     pub(crate) batch_cache: RefCell<BatchCache>,
+    pub(crate) world_rows: RefCell<WorldRows>,
 }
 
 impl Default for Document {
@@ -108,6 +110,7 @@ impl Document {
             id_index: HashMap::new(),
             guid_index: HashMap::new(),
             batch_cache: RefCell::new(BatchCache::default()),
+            world_rows: RefCell::new(WorldRows::default()),
         }
     }
 

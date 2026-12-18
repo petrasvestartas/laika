@@ -3,6 +3,7 @@
 
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{Gizmo, GizmoDrag, GizmoHandle, RayMm, laika_rs::Xform};
+use laika_viewer_model::EntityId;
 
 #[inline]
 pub(crate) fn xform_point3(xf: &Xform, [x, y, z]: [f64; 3]) -> [f64; 3] {
@@ -14,10 +15,12 @@ pub(crate) fn xform_point3(xf: &Xform, [x, y, z]: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-/// Active Gumball drag capturing pre-drag entity transforms so N frames record 1 undo step without drift.
+/// Active Gumball drag from pre-drag transforms: the first and final poses are undo-recorded, the
+/// frames between are undo-free previews, so one undo step replays a whole drag.
 pub struct GizmoDragSession {
     pub drag: GizmoDrag,
-    pub initial_xforms: Vec<(String, Xform)>,
+    pub initial_xforms: Vec<(EntityId, Xform)>,
+    pub last_delta: Option<Xform>,
     pub initial_custom_pivot: Option<[f64; 3]>,
     pub undo_pushed: bool,
 }
@@ -31,17 +34,18 @@ impl GizmoDragSession {
         vh: f64,
     ) -> Option<Self> {
         let drag = gizmo.begin_drag(handle, ray, gizmo.mm_per_px(&doc.camera, vh))?;
-        let initial_xforms: Vec<(String, Xform)> = doc
+        let initial_xforms: Vec<(EntityId, Xform)> = doc
             .selection
             .selected
             .iter()
             .filter_map(|&id| doc.record(id))
             .filter(|rec| !doc.is_layer_locked(rec.layer))
-            .map(|rec| (rec.guid.clone(), doc.session.xform(&rec.guid)))
+            .map(|rec| (rec.id, doc.session.xform(&rec.guid)))
             .collect();
         (!initial_xforms.is_empty()).then_some(Self {
             drag,
             initial_xforms,
+            last_delta: None,
             initial_custom_pivot: doc.gizmo.custom_pivot_mm,
             undo_pushed: false,
         })
@@ -53,11 +57,10 @@ impl GizmoDragSession {
         };
         if !self.undo_pushed {
             doc.snapshot_for_undo();
-            self.undo_pushed = true;
         }
-        for (guid, base_xf) in &self.initial_xforms {
-            doc.session.set_xform(guid, &delta * base_xf);
-        }
+        self.place(doc, &delta, !self.undo_pushed);
+        self.undo_pushed = true;
+        self.last_delta = Some(delta.clone());
         if let Some(p) = self.initial_custom_pivot
             && matches!(
                 self.drag.handle,
@@ -70,13 +73,23 @@ impl GizmoDragSession {
         true
     }
 
+    fn place(&self, doc: &mut Document, delta: &Xform, record: bool) {
+        let bases = self.initial_xforms.iter().map(|(id, xf)| (*id, xf));
+        doc.place_xforms(delta, bases, record);
+    }
+
+    /// Record the final pose so redo replays the whole drag, not only its first frame.
+    pub fn finish(self, doc: &mut Document) {
+        if let Some(delta) = &self.last_delta {
+            self.place(doc, delta, true);
+        }
+    }
+
     pub fn cancel(self, doc: &mut Document) {
         if self.undo_pushed {
             let _ = doc.cancel_last_undo();
         } else {
-            for (guid, base_xf) in self.initial_xforms {
-                doc.session.set_xform(&guid, base_xf);
-            }
+            self.place(doc, &Xform::identity(), false);
             doc.gizmo.custom_pivot_mm = self.initial_custom_pivot;
             doc.bump_instance_revision();
         }
@@ -110,7 +123,12 @@ mod tests {
             ));
         }
         assert!((doc.active_gizmo().unwrap().origin_mm[0] - 50.0).abs() < 1e-6);
+        s.finish(&mut doc);
         assert!(doc.undo().unwrap() && doc.active_gizmo().unwrap().origin_mm[0].abs() < 1e-6);
+        assert!(
+            doc.redo().unwrap() && (doc.active_gizmo().unwrap().origin_mm[0] - 50.0).abs() < 1e-6
+        );
+        assert!(doc.undo().unwrap());
         assert!(!doc.undo().unwrap());
         let (g2, ty) = (
             doc.active_gizmo().unwrap(),

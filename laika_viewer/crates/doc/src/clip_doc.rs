@@ -124,7 +124,6 @@ pub fn world_clip_equation(pln: &Plane, place: &Xform) -> Option<[f64; 4]> {
 impl Document {
     /// Recompute `display.clip_planes` from all visible `"Clipping Plane"` entities in world space.
     pub fn sync_clipping_planes(&mut self) {
-        let world_xforms = self.session.world_xforms();
         let mut planes = [[0.0; 4]; MAX_CLIP_PLANES];
         let mut count = 0_usize;
         for rec in &self.records {
@@ -133,15 +132,10 @@ impl Document {
             }
             if let Some(Geometry::Plane(pln)) = self.session.get_object(&rec.guid)
                 && (is_clipping_plane_name(&rec.name) || is_clipping_plane_name(&pln.name))
+                && let Some(eq) = world_clip_equation(pln, &self.world_xform(&rec.guid))
             {
-                let xf = world_xforms
-                    .get(&rec.guid)
-                    .cloned()
-                    .unwrap_or_else(Xform::identity);
-                if let Some(eq) = world_clip_equation(pln, &xf) {
-                    planes[count] = eq;
-                    count += 1;
-                }
+                planes[count] = eq;
+                count += 1;
             }
         }
         self.display.clip_planes = planes;

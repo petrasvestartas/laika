@@ -67,8 +67,7 @@ impl Document {
         out
     }
 
-    /// Update `layer.color` and clear per-node `laika_rs::TreeNode` colour overrides on its objects
-    /// so imported `.pb` solids immediately reflect the chosen swatch colour.
+    /// Set `layer.color` and clear its objects' `TreeNode` colours so imported solids show the swatch.
     pub fn set_layer_color_and_sync(&mut self, id: LayerId, color: Rgba8) -> Result<()> {
         let sub = self.descendant_layers(id);
         let Some(layer) = self.layer_mut(id) else {
@@ -106,19 +105,17 @@ impl Document {
             .and_then(|l| l.parent)
             .unwrap_or(LayerId::DEFAULT);
         let doomed = self.descendant_layers(id);
-        let doomed_entities: Vec<EntityId> = self
-            .records
-            .iter()
-            .filter(|r| doomed.contains(&r.layer))
-            .map(|r| r.id)
-            .collect();
-        for eid in doomed_entities {
-            if let Some(pos) = self.records.iter().position(|r| r.id == eid) {
-                let rec = self.records.remove(pos);
-                self.session.remove_object(&rec.guid);
-                self.selection.selected.retain(|&s| s != eid);
+        let session = &mut self.session;
+        self.records.retain(|r| {
+            let doomed_rec = doomed.contains(&r.layer);
+            if doomed_rec {
+                session.remove_object(&r.guid);
             }
-        }
+            !doomed_rec
+        });
+        self.rebuild_record_index();
+        let id_map = &self.id_index;
+        self.selection.selected.retain(|s| id_map.contains_key(s));
         let before = self.layers.len();
         self.layers.retain(|l| !doomed.contains(&l.id));
         if doomed.contains(&self.active_layer) {
@@ -178,15 +175,14 @@ impl Document {
             let Some(&(_, dst_layer)) = id_map.iter().find(|&&(k, _)| k == rec.layer) else {
                 continue;
             };
-            let Some(mut geo_copy) = self.session.get_object(&rec.guid).cloned() else {
+            let Some(source) = self.session.get_object(&rec.guid).cloned() else {
                 continue;
             };
             let new_eid = EntityId(self.next_entity);
             self.next_entity += 1;
             let new_guid = format!("{}-copy-{}", rec.guid, new_eid.0);
-            geo_copy.set_guid(&new_guid);
             let xf = self.session.world_xform(&rec.guid);
-            insert_geometry_copy(&mut self.session, geo_copy);
+            insert_geometry_copy(self, &source, &new_guid);
             self.session.set_xform(&new_guid, xf);
             self.records.push(EntityRecord {
                 id: new_eid,
@@ -205,13 +201,17 @@ impl Document {
         }
         let new_root = id_map.first().map_or(id, |&(_, v)| v);
         self.active_layer = new_root;
+        self.rebuild_record_index();
         self.bump_revision();
         Ok(new_root)
     }
 }
 
-fn insert_geometry_copy(session: &mut laika_rs::Session, geo: laika_rs::Geometry) {
+/// Add `source` under `guid`, drawn from `source`'s cached batches.
+fn insert_geometry_copy(doc: &mut Document, source: &laika_rs::Geometry, guid: &str) {
     use laika_rs::Geometry as G;
+    let (mut geo, session) = (source.clone(), &mut doc.session);
+    geo.set_guid(guid);
     match geo {
         G::Point(g) => _ = session.add_point((*g).clone(), None),
         G::Line(g) => _ = session.add_line((*g).clone(), None),
@@ -224,6 +224,9 @@ fn insert_geometry_copy(session: &mut laika_rs::Session, geo: laika_rs::Geometry
         G::NurbsSurface(g) => _ = session.add_nurbssurface((*g).clone(), None),
         G::BRep(g) => _ = session.add_brep((*g).clone(), None),
         G::Element(g) => _ = session.add_element((*g).clone(), None),
+    }
+    if let Some(copy) = doc.session.get_object(guid) {
+        doc.batch_cache.get_mut().share(source, copy);
     }
 }
 
@@ -252,5 +255,26 @@ mod tests {
         assert_eq!(doc.records.len(), 2);
         assert!(doc.delete_layer_tree(dup).unwrap() >= 2);
         assert_eq!(doc.records.len(), 1);
+    }
+
+    #[test]
+    fn layer_delete_and_duplicate_keep_o1_record_indexes_exact() {
+        let exact = |doc: &Document| {
+            doc.records.iter().enumerate().all(|(i, r)| {
+                doc.id_index.get(&r.id) == Some(&i) && doc.guid_index.get(&r.guid) == Some(&i)
+            })
+        };
+        let mut doc = Document::new();
+        let a = doc.create_layer("A", Rgba8::rgb(1, 2, 3), None);
+        let b = doc.create_layer("B", Rgba8::rgb(4, 5, 6), None);
+        for (layer, x) in [(a, 0.0), (b, 1.0), (b, 2.0)] {
+            doc.active_layer = layer;
+            doc.add_point(laika_rs::Point::new(x, 0.0, 0.0), "p");
+        }
+        doc.duplicate_layer(b).unwrap();
+        assert!(exact(&doc), "copies missing from indexes");
+        doc.delete_layer_tree(a).unwrap();
+        assert_eq!(doc.records.len(), 4);
+        assert!(exact(&doc), "shifted rows stale in indexes");
     }
 }

@@ -1,9 +1,10 @@
-//! `Document` -> `ScenePacket` synchronization: `Rc`-cached geometry extraction (`BatchCache`),
+//! `Document` -> `ScenePacket` synchronization: shape-cached geometry extraction (`BatchCache`),
 //! `RowSpan` per-entity ranges, GPU NURBS table assembly, and opaque/translucent partitioning.
 
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
 use crate::ext::xform_pt;
+use crate::world::{instance_rgba, row_geometry};
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
@@ -49,13 +50,17 @@ impl Document {
             self.theme.surface_clay.to_f32_array(),
             self.theme.edge_ink.to_f32_array(),
         );
-        let world_xforms = self.session.world_xforms();
+        let world = self.world_rows();
         let mut cache = self.batch_cache.borrow_mut();
+        cache.begin_pass();
         let limits = ExtractLimits::default();
 
         for (row_idx, rec) in self.records.iter().enumerate() {
             let row = row_idx as u32;
-            let Some(geo) = self.session.get_object(&rec.guid) else {
+            let (Some(geo), Some(raw_xf)) = (
+                row_geometry(&self.session, &rec.guid),
+                world.world.get(row_idx).cloned(),
+            ) else {
                 packet.local_bounds.push(None);
                 packet.local_origins_mm.push([0.0; 3]);
                 packet.solid_rows.push(false);
@@ -68,22 +73,14 @@ impl Document {
                 packet.world_translations_mm.push([0.0; 3]);
                 continue;
             };
-            let raw_xf = world_xforms
-                .get(&rec.guid)
-                .cloned()
-                .unwrap_or_else(Xform::identity);
-            let node_rgba = self
-                .session
-                .get_node(&rec.guid)
-                .and_then(|n| {
-                    n.borrow().color.clone().or_else(|| {
-                        n.borrow()
-                            .ancestors()
-                            .into_iter()
-                            .find_map(|a| a.borrow().color.clone())
-                    })
-                })
-                .map(|c| [c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)));
+            let node_rgba = instance_rgba(&self.session, &rec.guid).or_else(|| {
+                let n = self.session.get_node(&rec.guid)?;
+                let c = n.borrow().color.clone().or_else(|| {
+                    let up = n.borrow().ancestors();
+                    up.into_iter().find_map(|a| a.borrow().color.clone())
+                })?;
+                Some([c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
+            });
             let layer_rgba = node_rgba.unwrap_or_else(|| {
                 layer_colors
                     .get(&rec.layer)
@@ -123,7 +120,7 @@ impl Document {
                 flags |= FLAG_CLOSED_SOLID;
             }
             if !vis_layers.get(&rec.layer).copied().unwrap_or(true)
-                || !geo.is_visible()
+                || !world.visible.get(row_idx).copied().unwrap_or(false)
                 || !rec.visible
             {
                 flags |= FLAG_HIDDEN;

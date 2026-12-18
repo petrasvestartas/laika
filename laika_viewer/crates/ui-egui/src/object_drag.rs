@@ -12,11 +12,18 @@ use laika_viewer_model::EntityId;
 use laika_viewer_render::ScenePacket;
 
 struct MovingObjects {
-    initials: Vec<(EntityId, String, Xform)>,
+    initials: Vec<(EntityId, Xform)>,
     base_mm: [f64; 3],
     target_mm: [f64; 3],
     plane: CPlane,
     snaps: Vec<SnapCandidate>,
+}
+
+impl MovingObjects {
+    /// Undo-free preview of `delta` applied to every pre-drag transform.
+    fn place(&self, doc: &mut Document, delta: &Xform) {
+        doc.place_xforms(delta, self.initials.iter().map(|(id, xf)| (*id, xf)), false);
+    }
 }
 
 struct MovingControl {
@@ -42,10 +49,7 @@ impl ObjectDragState {
 
     pub fn cancel(&mut self, doc: &mut Document) {
         if let Some(m) = self.moving.take() {
-            for (_, guid, xf) in m.initials {
-                doc.session.set_xform(&guid, xf);
-            }
-            doc.bump_instance_revision();
+            m.place(doc, &Xform::identity());
         }
         (self.control, self.active_snap) = (None, None);
     }
@@ -110,7 +114,7 @@ impl ObjectDragState {
             .iter()
             .filter_map(|&id| {
                 let rec = doc.record(id).filter(|r| !doc.is_layer_locked(r.layer))?;
-                Some((id, rec.guid.clone(), doc.session.xform(&rec.guid)))
+                Some((id, doc.session.xform(&rec.guid)))
             })
             .collect();
         let Some(gizmo) = doc.active_gizmo_with_packet(pkt) else {
@@ -179,11 +183,8 @@ impl ObjectDragState {
             tgt[1] - m.base_mm[1],
             tgt[2] - m.base_mm[2],
         );
-        for (_, guid, init_xf) in &m.initials {
-            doc.session.set_xform(guid, &d * init_xf);
-        }
+        m.place(doc, &d);
         self.active_snap = snap;
-        doc.bump_instance_revision();
         true
     }
 
@@ -195,15 +196,12 @@ impl ObjectDragState {
         }
         let m = self.moving.take()?;
         let [dx, dy, dz] = [0, 1, 2].map(|i| m.target_mm[i] - m.base_mm[i]);
-        for (_, guid, init_xf) in &m.initials {
-            doc.session.set_xform(guid, init_xf.clone());
-        }
+        m.place(doc, &Xform::identity());
         if dx.abs() + dy.abs() + dz.abs() <= 1.0e-6 {
-            doc.bump_instance_revision();
             return None;
         }
         doc.snapshot_for_undo();
-        let ids: Vec<EntityId> = m.initials.iter().map(|(id, _, _)| *id).collect();
+        let ids: Vec<EntityId> = m.initials.iter().map(|(id, _)| *id).collect();
         let moved = doc.transform_entities(&ids, &Xform::translation(dx, dy, dz));
         Some(format!(
             "Dragged {moved} object(s) by [{dx:.1}, {dy:.1}, {dz:.1}] mm"

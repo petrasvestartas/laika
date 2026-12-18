@@ -1,8 +1,8 @@
-//! `Session` tree-to-layer loader (`load_session`), zero-tessellation instance updater
-//! (`refresh_packet_instances`), and GPU section-plane integration tests.
+//! `Session` tree-to-layer loader for objects and instances (`load_session`), zero-tessellation
+//! row updater (`refresh_packet_instances`), and GPU section-plane integration tests.
 
-use crate::bounds::geometry_kind_label;
 use crate::document::{Document, EntityRecord};
+use crate::world::{row_guids, row_label};
 use laika_rs::{Geometry, Session, Xform};
 use laika_viewer_mesh::{
     FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED,
@@ -24,7 +24,7 @@ impl Document {
             .layer(layer)
             .map_or(Rgba8::rgb(212, 212, 208), |l| l.color);
         let mut group_layers: HashMap<String, LayerId> = HashMap::new();
-        for guid in self.session.order() {
+        for guid in row_guids(&self.session) {
             let mut path: Vec<(String, Option<Rgba8>)> = Vec::new();
             if let Some(node) = self.session.get_node(&guid) {
                 for group in node.borrow().ancestors().iter().rev().skip(1) {
@@ -76,11 +76,9 @@ impl Document {
                     }
                 };
             }
-            if let Some(geo) = self.session.get_object(&guid) {
+            if let Some((kind, raw_name, visible)) = row_label(&self.session, &guid) {
                 let id = EntityId(self.next_entity);
                 self.next_entity += 1;
-                let kind = geometry_kind_label(geo).to_owned();
-                let raw_name = geo.name();
                 let name = if raw_name.is_empty() || raw_name.starts_with("my_") {
                     format!("{kind}_{}", id.0)
                 } else {
@@ -90,9 +88,9 @@ impl Document {
                     id,
                     guid,
                     name,
-                    kind,
+                    kind: kind.to_owned(),
                     layer: object_layer,
-                    visible: geo.is_visible(),
+                    visible,
                     locked: false,
                     face_color: None,
                     edge_color: None,
@@ -116,29 +114,25 @@ impl Document {
         {
             return false;
         }
-        let world_xforms = self.session.world_xforms();
+        let world = self.world_rows();
         let vis_layers = self.layer_visibility_map();
         let sel_set: HashSet<_> = self.selection.selected.iter().copied().collect();
         let mut solid_min_z: Option<f64> = None;
         for (row, rec) in self.records.iter().enumerate() {
-            let raw_xf = world_xforms
-                .get(&rec.guid)
-                .cloned()
-                .unwrap_or_else(Xform::identity);
-            let lo_orig = pkt.local_origins_mm.get(row).copied().unwrap_or([0.0; 3]);
-            let xf = if lo_orig == [0.0; 3] {
-                raw_xf
-            } else {
-                &raw_xf * &Xform::translation(lo_orig[0], lo_orig[1], lo_orig[2])
+            let (Some(raw_xf), Some(&vis)) = (world.world.get(row), world.visible.get(row)) else {
+                return false;
             };
-            let (model, wt) = split_world_xform(&xf);
+            let lo_orig = pkt.local_origins_mm.get(row).copied().unwrap_or([0.0; 3]);
+            let (model, wt) = if lo_orig == [0.0; 3] {
+                split_world_xform(raw_xf)
+            } else {
+                split_world_xform(
+                    &(raw_xf * &Xform::translation(lo_orig[0], lo_orig[1], lo_orig[2])),
+                )
+            };
             (pkt.instances[row].model, pkt.world_translations_mm[row]) = (model, wt);
             let prev_flags = pkt.instances[row].flags;
             let was_hidden = (prev_flags & FLAG_HIDDEN) != 0;
-            let vis = self
-                .session
-                .get_object(&rec.guid)
-                .is_some_and(Geometry::is_visible);
             let now_hidden =
                 !vis_layers.get(&rec.layer).copied().unwrap_or(true) || !vis || !rec.visible;
             let is_trans_row = rec.alpha.is_some_and(|a| {

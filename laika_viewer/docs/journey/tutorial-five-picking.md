@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `21` modules (`36` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), and CPU vector technical sheets.
+Complete all `22` modules (`37` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-culling tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -16,7 +16,7 @@ Complete all `21` modules (`36` files) of `laika-viewer-render` with a cropped `
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **10 files** in `crates/render/`:
+Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **11 files** in `crates/render/`:
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/shaders/nurbs_pick.wgsl`
@@ -27,11 +27,12 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 7. `crates/render/src/canvas.rs`
 8. `crates/render/src/visuals.rs`
 9. `crates/render/src/diagram.rs`
-10. `crates/render/src/lib.rs`
+10. `crates/render/src/cull_tests.rs`
+11. `crates/render/src/lib.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 10 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `21`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 11 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `22`-module crate root.
 
 ## Core code walkthrough
 
@@ -231,9 +232,17 @@ Renders `1440 × 560` 3-card `TechnicalSheet` PNGs and `1280 × 720` split 3D/2D
 --8<-- "laika_viewer/crates/render/src/diagram.rs"
 ```
 
-### Step 10 · `crates/render/src/lib.rs`
+### Step 10 · `crates/render/src/cull_tests.rs`
 
-Declares all `21` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Renders a `20×20` box field with and without `CullPass`, asserting identical pixels, compacted close-up and full-buffer whole-field draws, and an in-order `90,000`-row multi-block scan.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/cull_tests.rs"
+```
+
+### Step 11 · `crates/render/src/lib.rs`
+
+Declares all `22` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
@@ -248,6 +257,12 @@ cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-
 cargo xtest -p laika-viewer-render -- --nocapture
 cargo check -p laika-viewer-render --target wasm32-unknown-unknown
 ls -lh target/tutorial-05-pick.png
+```
+
+`chunks_tile_the_index_buffer_in_draw_order_and_stop_at_the_opaque_split` checks CPU chunking, `gpu_culling_draws_fewer_indices_and_leaves_the_picture_unchanged` compares culled and unculled frames byte for byte and reads back both indirect draw pairs, and `multi_block_scan_compacts_rows_in_order_across_scan_slices` checks compacted order across `352` scan blocks:
+
+```sh
+cargo xtest -p laika-viewer-render -- cull --nocapture
 ```
 
 Inspect `target/tutorial-05-pick.png` to verify `Arctic` GTAO creases, 3D floor contact shadows beneath the `[0, 0, 110]` `BRep` cube, and analytical `ribbon.wgsl` edges.
@@ -273,4 +288,4 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 ## Validation
 
-Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, four passing shader, gizmo, decode, and `Arctic` PNG + `Rg32Uint` pick tests from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.
+Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, seven passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, and culling tests from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.

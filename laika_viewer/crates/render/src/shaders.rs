@@ -21,6 +21,10 @@ pub const CLIP_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/clip.wgsl"),
 );
+pub const CULL_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/cull.wgsl"),
+);
 pub const NURBS_SURF_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/nurbs_surf.wgsl"),
@@ -45,6 +49,7 @@ mod tests {
             ("gizmo.wgsl", GIZMO_WGSL),
             ("ssao.wgsl", SSAO_WGSL),
             ("clip.wgsl", CLIP_WGSL),
+            ("cull.wgsl", CULL_WGSL),
             ("nurbs_surf.wgsl", NURBS_SURF_WGSL),
             ("nurbs_curve.wgsl", NURBS_CURVE_WGSL),
         ] {

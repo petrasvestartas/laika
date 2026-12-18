@@ -1,4 +1,4 @@
-//! Bounded `64 MiB` `Rc`-keyed `DisplayBatch` cache (`BatchCache`) and `O(1)` entity/GUID
+//! Bounded `256 MiB` shape-keyed `DisplayBatch` cache (`BatchCache`) and `O(1)` entity/GUID
 //! lookup & batch deletion methods on `Document`.
 
 use crate::clip_doc::is_clipping_plane_name;
@@ -9,34 +9,102 @@ use laika_viewer_model::{EntityId, Result};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-const MAX_CACHE_ENTRIES: usize = 65_536;
-const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_SHAPES: usize = 1 << 20;
+const MAX_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct CacheKey {
-    tag: u8,
-    ptr: usize,
+struct BatchKey {
+    shape: u64,
     layer_rgba: u32,
     edge_rgba: u32,
     interactions: bool,
 }
 
-struct CacheVal {
-    _pin: Geometry,
-    batch: Rc<DisplayBatch>,
-    bytes: usize,
+/// `pin` keeps the keyed `Rc` alive, so a freed address can never alias other geometry.
+struct Shape {
+    pin: Geometry,
+    id: u64,
 }
 
+struct Cached {
+    batch: Rc<DisplayBatch>,
+    bytes: usize,
+    pass: u64,
+}
+
+/// Geometry `Rc` -> shape id -> `DisplayBatch`: copies and instances share one shape, so one tessellation.
 #[derive(Default)]
 pub(crate) struct BatchCache {
-    map: HashMap<CacheKey, CacheVal>,
+    shapes: HashMap<(u8, usize), Shape>,
+    batches: HashMap<BatchKey, Cached>,
+    next_shape: u64,
     total_bytes: usize,
+    pass: u64,
+    credit: usize,
 }
 
 impl BatchCache {
     pub fn clear(&mut self) {
-        self.map.clear();
-        self.total_bytes = 0;
+        *self = Self::default();
+    }
+
+    #[cfg(test)]
+    pub fn batch_count(&self) -> usize {
+        self.batches.len()
+    }
+
+    /// Start a packet build; batches unused for a whole build become evictable.
+    pub fn begin_pass(&mut self) {
+        self.pass += 1;
+    }
+
+    /// Draw `copy` with the batches of `source` (same shape, new guid); a temporary `source` is skipped.
+    pub fn share(&mut self, source: &Geometry, copy: &Geometry) {
+        let (Some((src, refs)), Some((dst, _))) = (cacheable(source), cacheable(copy)) else {
+            return;
+        };
+        if (refs > 1 || self.shapes.contains_key(&src))
+            && let Some(id) = self.shape(src, source, None)
+        {
+            self.shape(dst, copy, Some(id));
+        }
+    }
+
+    /// Shape id of `geo`, registered as `reuse` (else a fresh id) when first seen.
+    fn shape(&mut self, key: (u8, usize), geo: &Geometry, reuse: Option<u64>) -> Option<u64> {
+        if let Some(s) = self.shapes.get(&key) {
+            return Some(s.id);
+        }
+        if !self.room(|c| c.shapes.len() < MAX_SHAPES) {
+            return None;
+        }
+        self.next_shape += 1;
+        let (pin, id) = (geo.clone(), reuse.unwrap_or(self.next_shape));
+        self.shapes.insert(key, Shape { pin, id });
+        Some(id)
+    }
+
+    /// Whether `fits` holds, after an amortised sweep of dead shapes and batches idle for a full build.
+    fn room(&mut self, fits: impl Fn(&Self) -> bool) -> bool {
+        if fits(self) {
+            return true;
+        }
+        if self.credit > 0 {
+            self.credit -= 1;
+            return false;
+        }
+        self.shapes
+            .retain(|_, s| cacheable(&s.pin).is_some_and(|(_, refs)| refs > 1));
+        let live: HashSet<u64> = self.shapes.values().map(|s| s.id).collect();
+        let (pass, mut freed) = (self.pass, 0);
+        self.batches.retain(|k, c| {
+            let keep = live.contains(&k.shape) && c.pass + 1 >= pass;
+            freed += if keep { 0 } else { c.bytes };
+            keep
+        });
+        self.total_bytes = self.total_bytes.saturating_sub(freed);
+        self.credit = self.batches.len() / 2 + 64;
+        fits(self)
     }
 
     pub fn get_or_extract(
@@ -47,17 +115,16 @@ impl BatchCache {
         interactions: bool,
         limits: ExtractLimits,
     ) -> Result<Rc<DisplayBatch>> {
-        let Some((tag, ptr)) = cacheable_ptr(geo) else {
-            return extract_geometry(geo, 0, layer_rgba, edge_rgba, limits).map(Rc::new);
-        };
-        let key = CacheKey {
-            tag,
-            ptr,
-            layer_rgba: pack_rgba8(layer_rgba),
-            edge_rgba: pack_rgba8(edge_rgba),
-            interactions,
-        };
-        if let Some(hit) = self.map.get(&key) {
+        let key = cacheable(geo)
+            .and_then(|(k, _)| self.shape(k, geo, None))
+            .map(|shape| BatchKey {
+                shape,
+                layer_rgba: pack_rgba8(layer_rgba),
+                edge_rgba: pack_rgba8(edge_rgba),
+                interactions,
+            });
+        if let Some(hit) = key.and_then(|k| self.batches.get_mut(&k)) {
+            hit.pass = self.pass;
             return Ok(Rc::clone(&hit.batch));
         }
         let draw_geo;
@@ -71,38 +138,31 @@ impl BatchCache {
         };
         let batch = Rc::new(extract_geometry(target, 0, layer_rgba, edge_rgba, limits)?);
         let bytes = estimate_batch_bytes(&batch);
-        if bytes <= 8 * 1024 * 1024 {
-            while self.map.len() >= MAX_CACHE_ENTRIES || self.total_bytes + bytes > MAX_CACHE_BYTES
-            {
-                let Some(evict) = self.map.keys().next().copied() else {
-                    break;
-                };
-                if let Some(old) = self.map.remove(&evict) {
-                    self.total_bytes = self.total_bytes.saturating_sub(old.bytes);
-                }
-            }
+        if let Some(key) = key
+            && bytes <= 8 * 1024 * 1024
+            && self.room(|c| c.total_bytes + bytes <= MAX_CACHE_BYTES)
+        {
             self.total_bytes += bytes;
-            self.map.insert(
-                key,
-                CacheVal {
-                    _pin: geo.clone(),
-                    batch: Rc::clone(&batch),
-                    bytes,
-                },
-            );
+            let pass = self.pass;
+            let batch = Rc::clone(&batch);
+            self.batches.insert(key, Cached { batch, bytes, pass });
         }
         Ok(batch)
     }
 }
 
-fn cacheable_ptr(geo: &Geometry) -> Option<(u8, usize)> {
+/// `((kind tag, Rc address), strong count)` of a cacheable geometry.
+fn cacheable(geo: &Geometry) -> Option<((u8, usize), usize)> {
+    fn id<T>(tag: u8, r: &Rc<T>) -> Option<((u8, usize), usize)> {
+        Some(((tag, Rc::as_ptr(r) as usize), Rc::strong_count(r)))
+    }
     match geo {
-        Geometry::BRep(r) => Some((1, Rc::as_ptr(r) as usize)),
-        Geometry::Element(r) => Some((2, Rc::as_ptr(r) as usize)),
-        Geometry::Mesh(r) if r.vertex.len() <= 250_000 => Some((3, Rc::as_ptr(r) as usize)),
-        Geometry::NurbsCurve(r) => Some((4, Rc::as_ptr(r) as usize)),
-        Geometry::NurbsSurface(r) => Some((5, Rc::as_ptr(r) as usize)),
-        Geometry::Polyline(r) if r.coords.len() <= 150_000 => Some((6, Rc::as_ptr(r) as usize)),
+        Geometry::BRep(r) => id(1, r),
+        Geometry::Element(r) => id(2, r),
+        Geometry::Mesh(r) if r.vertex.len() <= 250_000 => id(3, r),
+        Geometry::NurbsCurve(r) => id(4, r),
+        Geometry::NurbsSurface(r) => id(5, r),
+        Geometry::Polyline(r) if r.coords.len() <= 150_000 => id(6, r),
         _ => None,
     }
 }

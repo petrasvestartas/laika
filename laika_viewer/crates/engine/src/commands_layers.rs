@@ -216,7 +216,7 @@ pub fn cmd_layer_set_locked(doc: &mut Document, args: &Value) -> Result<CommandO
     };
     if next {
         let sub = doc.descendant_layers(id);
-        let ids: Vec<_> = doc
+        let ids: std::collections::HashSet<_> = doc
             .records
             .iter()
             .filter(|r| sub.contains(&r.layer))

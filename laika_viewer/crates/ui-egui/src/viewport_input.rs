@@ -93,7 +93,9 @@ impl ViewportTarget {
                     }
                 }
                 TouchAction::GizmoEnd => {
-                    self.gizmo_drag = None;
+                    if let Some(drag) = self.gizmo_drag.take() {
+                        drag.finish(doc);
+                    }
                     if state.gizmo_number_box.is_none() {
                         state.active_gizmo_handle = None;
                     }
@@ -121,7 +123,10 @@ impl ViewportTarget {
                 return;
             }
             if resp.drag_stopped() {
-                (self.gizmo_drag, self.drag_cancelled) = (None, false);
+                if let Some(drag) = self.gizmo_drag.take() {
+                    drag.finish(doc);
+                }
+                self.drag_cancelled = false;
                 if state.gizmo_number_box.is_none() {
                     state.active_gizmo_handle = None;
                 }

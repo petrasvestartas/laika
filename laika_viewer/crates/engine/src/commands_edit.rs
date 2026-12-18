@@ -7,6 +7,7 @@ use laika_viewer_doc::{Document, SelectionMode};
 use laika_viewer_geometry::Gizmo;
 use laika_viewer_model::{EntityId, Error, Result, ensure_finite};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 pub const P_MOVE: &[ParamSpec] = &[ParamSpec::req("delta", "vec3", "Translation [dx,dy,dz] mm")];
 pub const P_ROTATE: &[ParamSpec] = &[
@@ -119,7 +120,7 @@ pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput
 }
 
 pub fn cmd_select_hide(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let targets = target_ids(doc, args);
+    let targets: HashSet<EntityId> = target_ids(doc, args).into_iter().collect();
     let mut hidden = 0_usize;
     for rec in &mut doc.records {
         if targets.contains(&rec.id) && rec.visible {

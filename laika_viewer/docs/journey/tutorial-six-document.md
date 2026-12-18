@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-doc` (`L3`, `15` files) to pair `laika_rs::Session` geometry with `O(1)` `id_index` / `guid_index` lookup tables, a `64 MiB` `Rc`-pinned `BatchCache`, two-tier `geom_revision` / `revision` tracking, hierarchical `Layer` lamps and locks, `ControlNet` cage editing, five-mode `ClipMode` half-spaces, `L3` headless CPU ray picking, and a `Transaction`-backed `UndoStack`.
+Build `laika-viewer-doc` (`L3`, `16` files) to pair `laika_rs::Session` objects and instances with `O(1)` `id_index` / `guid_index` lookup tables, a `256 MiB` shape-keyed `BatchCache`, cached per-row world transforms, two-tier `geom_revision` / `revision` tracking, hierarchical `Layer` lamps and locks, `ControlNet` cage editing, five-mode `ClipMode` half-spaces, `L3` headless CPU ray picking, and a `Transaction`-backed `UndoStack`.
 
 ![Horizontal Z = 595 mm section plane slicing the multi-layer showcase pavilion and tinting interior cut faces](../screenshots/tutorials/t06.png)
 
@@ -10,14 +10,14 @@ Build `laika-viewer-doc` (`L3`, `15` files) to pair `laika_rs::Session` geometry
 
 `Document` owns the pure-CPU CAD state above `laika_rs::Session` without windowing or UI dependencies:
 
-- **Lookup tables, `BatchCache` & two-revision tracking (`document.rs`, `cache.rs`):** Every `Session` object registers under a 1-based `EntityId` with `O(1)` `id_index` and `guid_index` maps and a `64 MiB` (`≤ 65,536`-entry) `Rc`-pinned `BatchCache` (`_pin: Geometry` preventing `Rc::as_ptr` ABA collisions). `bump_revision()` advances both `geom_revision` and `revision` when geometry or clipping changes, while `bump_instance_revision()` advances only `revision` during transforms, visibility toggles, and selection changes.
+- **Lookup tables, `BatchCache` & two-revision tracking (`document.rs`, `cache.rs`):** Every `Session` object and `InstanceRef` registers under a 1-based `EntityId` with `O(1)` `id_index` and `guid_index` maps. `BatchCache` maps each pinned geometry `Rc` to a shape id and each shape to its `DisplayBatch` (`256 MiB`), so copies and instances of one shape tessellate once. `bump_revision()` advances both `geom_revision` and `revision` when geometry or clipping changes, while `bump_instance_revision()` advances only `revision` during transforms, visibility toggles, and selection changes.
 - **Incremental `UndoStack` & `O(tree_depth)` `world_xform` (`undo.rs`, `ext.rs`):** `UndoPayload::{Open, Tx(Transaction), Wholesale}` combines `laika_rs::History` `Transaction` deltas with `Rc<[EntityRecord]>`, `Rc<[Layer]>`, and `Rc<[GraphEdge]>` structural sharing (`MAX_UNDO_STEPS = 64`, `MAX_UNDO_BYTES = 256 MiB`), `run_atomic` rolls back failed commands via `cancel_last_undo()`, and `world_xform` walks `session.get_node(guid)` ancestors in `O(tree_depth)`.
-- **Packet sync, fast bounds & `L3` CPU ray picking (`session_load.rs`, `sync.rs`, `bounds.rs`, `ray_pick.rs`):** `load_session` mirrors `TreeNode` groups into `Layer`s, `build_scene_packet` merges cached batches, `NurbsGpuTable` spans, and per-entity `RowSpan` slices, `refresh_packet_instances` updates transforms in `O(records)`, `selection_or_scene_bounds` and `active_gizmo_with_packet` frame cameras and Gumballs from control-hull bounds, and `ray_pick_packet` intersects `RowSpan` triangles, strokes, markers, and NURBS spans on the CPU.
+- **World rows, packet sync, fast bounds & `L3` CPU ray picking (`world.rs`, `session_load.rs`, `sync.rs`, `bounds.rs`, `ray_pick.rs`):** `load_session` mirrors `TreeNode` groups into `Layer`s and adds one row per object and per instance, `WorldRows` caches every row's world transform against `Session::revision`, `build_scene_packet` merges cached batches, `NurbsGpuTable` spans, and per-entity `RowSpan` slices, `refresh_packet_instances` rewrites transforms and flags in `O(records)` without string lookups, `selection_or_scene_bounds` and `active_gizmo_with_packet` frame cameras and Gumballs from control-hull bounds, and `ray_pick_packet` intersects `RowSpan` triangles, strokes, markers, and NURBS spans on the CPU.
 - **Layers, control cages & clipping planes (`layer.rs`, `selection.rs`, `control_net.rs`, `display.rs`, `clip_doc.rs`):** Ancestor lamps mask descendant visibility non-destructively across `32`-hop layer trees, `control_net` and `move_control_point` inspect and edit local CVs through `world_xform.inverse()`, and `sync_clipping_planes` packs up to `6` five-mode `ClipMode` half-spaces into `DisplaySettings`.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **15 files** in `crates/doc/`:
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **16 files** in `crates/doc/`:
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`
@@ -34,6 +34,7 @@ Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mes
 13. `crates/doc/src/bounds.rs`
 14. `crates/doc/src/clip_doc.rs`
 15. `crates/doc/src/ray_pick.rs`
+16. `crates/doc/src/world.rs`
 
 ### Append-only checkpoint slice (`Stage 06`)
 
@@ -59,34 +60,34 @@ pub use laika_viewer_doc as doc;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `64 MiB` `Rc`-pinned `BatchCache`, `O(tree_depth)` `world_xform` & two-revision sync (`crates/doc/src/cache.rs:15:96`, `crates/doc/src/ext.rs:20:68`, `crates/doc/src/session_load.rs:110:192`, `crates/doc/src/bounds.rs:116:153`)
+### Shape-keyed `BatchCache`, `O(tree_depth)` `world_xform` & two-revision sync (`crates/doc/src/cache.rs:15:152`, `crates/doc/src/ext.rs:20:69`, `crates/doc/src/session_load.rs:108:186`, `crates/doc/src/bounds.rs:116:153`)
 
-Dragging a 3D Gumball handle or toggling selection moves existing `Session` objects in world space without altering their local `BRep`, `Mesh`, or NURBS definitions. Separating `geom_revision` from `revision` lets `Document` cache local `DisplayBatch`es by `Rc` pointer and refresh per-instance matrices in `O(records)`.
+Dragging a 3D Gumball handle or toggling selection moves existing `Session` objects in world space without altering their local `BRep`, `Mesh`, or NURBS definitions. Separating `geom_revision` from `revision` lets `Document` cache local `DisplayBatch`es per shape and refresh per-row matrices in `O(records)`.
 
 ![split_world_xform 3×3 f32 + f64 decomposition and Arvo O(1) affine AABB drag sync](../screenshots/tutorials/explain-06-document.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 15–96 of `crates/doc/src/cache.rs`. Type the full file in [Step 3 · `cache.rs`](#step-3-cratesdocsrccachers).
+    Read-only excerpt: lines 15–152 of `crates/doc/src/cache.rs`. Type the full file in [Step 3 · `cache.rs`](#step-3-cratesdocsrccachers).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/cache.rs:15:96"
+--8<-- "laika_viewer/crates/doc/src/cache.rs:15:152"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 20–68 of `crates/doc/src/ext.rs`. Type the full file in [Step 12 · `ext.rs`](#step-12-cratesdocsrcextrs).
+    Read-only excerpt: lines 20–69 of `crates/doc/src/ext.rs`. Type the full file in [Step 12 · `ext.rs`](#step-12-cratesdocsrcextrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/ext.rs:20:68"
+--8<-- "laika_viewer/crates/doc/src/ext.rs:20:69"
 ```
 
-- **ABA-safe `Rc` caching (`BatchCache`):** Keys cached `DisplayBatch`es (`≤ 8 MiB` per entry, `64 MiB` / `65,536`-entry ceiling) by `(tag, Rc::as_ptr(r) as usize, layer_rgba, edge_rgba, interactions)` while keeping `_pin: Geometry` inside `CacheVal` so a freed allocation's address cannot be reused behind a live cache key.
+- **Shape-keyed caching (`BatchCache`):** `shapes` maps `(tag, Rc::as_ptr)` to a shape id and keeps `pin: Geometry` so a freed address cannot alias new geometry; `batches` keys `DisplayBatch`es (`≤ 8 MiB` each, `256 MiB` total) by `(shape, layer_rgba, edge_rgba, interactions)`. `add_geometry` and `duplicate_layer` give a copy its source's shape (`share`), and an instance row draws its definition's `Rc`, so `N` placements of one shape tessellate once. A full cache does not evict in a scan: an amortised `room` sweep drops only shapes nothing else holds and batches unused for a whole build, and a batch that still does not fit is drawn uncached.
 - **`O(tree_depth)` `world_xform` (`ext.rs`):** Single-entity queries (`control_net`, `move_control_point`, `active_gizmo`, `entity_world_bounds`) walk `session.get_node(guid)` parent links up to `64` levels directly from `session.xforms`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 110–192 of `crates/doc/src/session_load.rs`. Type the full file in [Step 9 · `session_load.rs`](#step-9-cratesdocsrcsession_loadrs).
+    Read-only excerpt: lines 108–186 of `crates/doc/src/session_load.rs`. Type the full file in [Step 9 · `session_load.rs`](#step-9-cratesdocsrcsession_loadrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/session_load.rs:110:192"
+--8<-- "laika_viewer/crates/doc/src/session_load.rs:108:186"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -96,7 +97,29 @@ Dragging a 3D Gumball handle or toggling selection moves existing `Session` obje
 --8<-- "laika_viewer/crates/doc/src/bounds.rs:116:153"
 ```
 
-- **Instance-only revision updates:** `transform_entities` (`bounds.rs`) calls `bump_instance_revision()` whenever no clipping plane moves, allowing `refresh_packet_instances` to update `pkt.instances`, `world_translations_mm`, and Arvo `solid_min_z_mm` in `O(records)` while `SceneGpu::upload` rewrites only `instance_buf` and `translation_buf`. `active_gizmo_with_packet` resolves `World`, `Object`, and `CPlane` Gumball frames in `O(selected)` from `pkt.row_world_bounds`.
+- **Instance-only revision updates:** `transform_entities` (`bounds.rs`) calls `bump_instance_revision()` whenever no clipping plane moves, allowing `refresh_packet_instances` to update `pkt.instances`, `world_translations_mm`, and Arvo `solid_min_z_mm` from `WorldRows` in `O(records)` while `SceneGpu::upload` rewrites only `instance_buf` and `translation_buf`. `active_gizmo_with_packet` resolves `World`, `Object`, and `CPlane` Gumball frames in `O(selected)` from `pkt.row_world_bounds`.
+
+### Cached world rows, undo-free drag previews & session instances (`crates/doc/src/world.rs:12:28`, `crates/doc/src/world.rs:146:186`)
+
+A transform-only refresh runs every drag frame, so it must not rebuild a guid-keyed world-transform map for the whole session: at `100,000` rows that map alone costs about `95 ms`. `WorldRows` keeps one world `Xform` per record row, keyed by `(geom_revision, Session::revision, rows)`.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 12–28 of `crates/doc/src/world.rs`. Type the full file in [Step 16 · `world.rs`](#step-16-cratesdocsrcworldrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/world.rs:12:28"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 146–186 of `crates/doc/src/world.rs`. Type the full file in [Step 16 · `world.rs`](#step-16-cratesdocsrcworldrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/world.rs:146:186"
+```
+
+- **Exact incremental updates:** `put_local_xform` writes a row's LOCAL matrix in place and, when the row is a tree leaf, its world matrix as `parent * local`, then re-stamps the key with the new `Session::revision`. Any other `Session` edit (undo, a command calling `set_xform`, a moved group) leaves the key stale, and the next `world_rows()` recomputes every row in one memoised tree pass.
+- **Undo-free previews:** `place_xforms(delta, bases, false)` sets `delta * base` without recording a `History` op, so a Gumball drag records only its first and final pose. A `100,000`-object refresh reads cached matrices and takes about `3 ms`.
+- **Instances:** `row_guids` lists `Session::order()` objects and then `InstanceRef`s; `row_geometry` resolves an instance row to its definition, so the instance draws, picks, selects, and transforms like an object while its batch comes from the definition's single cached tessellation. Its world transform is its placement composed with its tree parents, and `FLAG_COLOR` / `FLAG_HIDDEN` override colour and visibility.
 
 ### `Transaction`-backed `UndoStack` & `Rc` structural sharing (`crates/doc/src/undo.rs:19:47`, `50:86`, `152:258`)
 
@@ -128,7 +151,7 @@ Most CAD commands mutate a handful of transforms, geometry pointers, or layer at
 - **Three-state `UndoPayload`:** `snapshot_for_undo` seals any open `Transaction` into `UndoPayload::Tx(tx)` (trimming oldest steps past `MAX_UNDO_STEPS = 64` or `MAX_UNDO_BYTES = 256 MiB`) and opens a fresh `Transaction::new("doc")` under `UndoPayload::Open`, whereas `load_session` and `adopt_loaded` park whole-scene replacements in `UndoPayload::Wholesale(Box<Session>)`.
 - **Transform `Ctrl+Z` & atomic rollback:** When every op in `tx.ops` has `kind() == "xform"` and `records`/`layers` match (`same_meta`), `apply_meta` calls `bump_instance_revision()` so `Ctrl+Z` and `Ctrl+Y` reuse cached GPU geometry buffers, while reconciling `session.graph` against `Rc<[GraphEdge]>`. Inside `run_atomic`, any `Err` calls `cancel_last_undo()` and restores `redo_stack`.
 
-### `ControlNet` cage editing & five-mode `ClipMode` half-spaces (`crates/doc/src/control_net.rs:93:172`, `crates/doc/src/clip_doc.rs:47:150`)
+### `ControlNet` cage editing & five-mode `ClipMode` half-spaces (`crates/doc/src/control_net.rs:93:172`, `crates/doc/src/clip_doc.rs:47:144`)
 
 `Controls` (`F10`) mode exposes the underlying control polygon of curves, surfaces, polylines, and meshes in world millimetres, while `ClipMode` constructs interactive `laika_rs::Plane` widgets whose world transforms drive GPU section planes.
 
@@ -142,24 +165,24 @@ Most CAD commands mutate a handful of transforms, geometry pointers, or layer at
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 47–150 of `crates/doc/src/clip_doc.rs`. Type the full file in [Step 14 · `clip_doc.rs`](#step-14-cratesdocsrcclip_docrs).
+    Read-only excerpt: lines 47–144 of `crates/doc/src/clip_doc.rs`. Type the full file in [Step 14 · `clip_doc.rs`](#step-14-cratesdocsrcclip_docrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/clip_doc.rs:47:150"
+--8<-- "laika_viewer/crates/doc/src/clip_doc.rs:47:144"
 ```
 
 - **Homogeneous control cages & inverse-transform edits (`control_net.rs`):** `control_net` projects 4D rational CVs `(wx, wy, wz, w)` via `euclid_4d` (`≤ 4,096` points) and connects curve/UV lattice links; `move_control_point` maps target world coordinates through `world_xform.inverse()` before replacing the local `Point`, `Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, or `Mesh` vertex in `edit_cv`.
 - **Kept-side half-spaces (`clip_doc.rs`):** `clip_plane_from_mode` (`Normal`, `ThreePoint`, `Xy`, `Yz`, `Zx`) and `world_clip_equation` orient `n = -unit(x × y)` (`n · p + d ≥ 0`) across up to `6` visible `"Clipping Plane"` entities.
 
-### `RowSpan` `ScenePacket` assembly & `L3` headless CPU ray picking (`crates/doc/src/sync.rs:19:266`, `crates/doc/src/ray_pick.rs:17:117`)
+### `RowSpan` `ScenePacket` assembly & `L3` headless CPU ray picking (`crates/doc/src/sync.rs:19:263`, `crates/doc/src/ray_pick.rs:17:117`)
 
 Interactive viewports pick via `Rg32Uint` GPU tiles ([Tutorial 5](tutorial-five-picking.md)), while headless CLI and MCP tools often query object hits without opening a GPU adapter. Storing exact per-entity `RowSpan` ranges inside `ScenePacket` lets `ray_pick.rs` intersect triangles, strokes, markers, and `NurbsGpuTable` spans directly on the CPU.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 19–266 of `crates/doc/src/sync.rs`. Type the full file in [Step 11 · `sync.rs`](#step-11-cratesdocsrcsyncrs).
+    Read-only excerpt: lines 19–263 of `crates/doc/src/sync.rs`. Type the full file in [Step 11 · `sync.rs`](#step-11-cratesdocsrcsyncrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/sync.rs:19:266"
+--8<-- "laika_viewer/crates/doc/src/sync.rs:19:263"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -169,7 +192,7 @@ Interactive viewports pick via `Rg32Uint` GPU tiles ([Tutorial 5](tutorial-five-
 --8<-- "laika_viewer/crates/doc/src/ray_pick.rs:17:117"
 ```
 
-- **`build_scene_packet` (`sync.rs`):** Pulls `Rc<DisplayBatch>` entries from `BatchCache`, resolves four-tier face colours (`rec.face_color` → `TreeNode`/ancestor group → `Layer.color` → `theme.surface_clay`), merges per-entity NURBS spans via `packet.nurbs.append_entity` + `finish_translucent_surfaces`, places translucent mesh indices after `opaque_index_count`, and records per-entity `RowSpan` `[start, end)` slices.
+- **`build_scene_packet` (`sync.rs`):** Pulls `Rc<DisplayBatch>` entries from `BatchCache` (an instance row uses its definition's), places them with `WorldRows`, resolves face colours (`rec.face_color` → instance `FLAG_COLOR` → `TreeNode`/ancestor group → `Layer.color` → `theme.surface_clay`), merges per-entity NURBS spans via `packet.nurbs.append_entity` + `finish_translucent_surfaces`, places translucent mesh indices after `opaque_index_count`, and records per-entity `RowSpan` `[start, end)` slices.
 - **`ray_pick_packet` & `screen_ray_pick` (`ray_pick.rs`):** Unprojects viewport pixels via `OrbitCamera::screen_ray_mm`, culls each visible row's `row_world_bounds` AABB (`ray_hits_aabb`), tests Möller–Trumbore triangles (`ray_triangle_t`), stroke/marker segments (`ray_segment_hit`), and sampled `NurbsGpuTable` curves/surfaces (`pick_nurbs_row`), and filters hits against active `clip_planes`.
 
 ## Build
@@ -184,7 +207,7 @@ Declares the `L3` `laika-viewer-doc` manifest linking `model`, `geometry`, `mesh
 
 ### Step 2 · `crates/doc/src/lib.rs`
 
-Exports all `13` `doc` submodules (`cache` `pub(crate)`) and re-exports the document, layer, selection, `ControlNet`, clipping, `ray_pick`, and snap bitmask types.
+Exports all `14` `doc` submodules (`cache` `pub(crate)`) and re-exports the document, layer, selection, `ControlNet`, clipping, `ray_pick`, and snap bitmask types.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/lib.rs"
@@ -192,7 +215,7 @@ Exports all `13` `doc` submodules (`cache` `pub(crate)`) and re-exports the docu
 
 ### Step 3 · `crates/doc/src/cache.rs`
 
-Implements the `64 MiB` `Rc`-pinned `BatchCache`, `O(1)` `id_index` / `guid_index` lookup methods (`row_of`, `record_by_guid`), `delete_entities`, and undo/redo unit tests.
+Implements the `256 MiB` shape-keyed `BatchCache` (shared by copies and instances), `O(1)` `id_index` / `guid_index` lookup methods (`row_of`, `record_by_guid`), `delete_entities`, and undo/redo unit tests.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/cache.rs"
@@ -240,7 +263,7 @@ Defines `Document` and `EntityRecord`, `O(1)` index maintenance in `register_obj
 
 ### Step 9 · `crates/doc/src/session_load.rs`
 
-Maps `TreeNode` hierarchies into `Layer`s in `load_session`, refreshes instance transforms in `O(records)` via `refresh_packet_instances`, and tests multi-layer section rendering.
+Maps `TreeNode` hierarchies into `Layer`s in `load_session` (objects and instances), refreshes row transforms in `O(records)` via `refresh_packet_instances`, and tests multi-layer section rendering.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/session_load.rs"
@@ -264,7 +287,7 @@ Assembles `ScenePacket`, per-entity `RowSpan` slices, `NurbsGpuTable` spans, wor
 
 ### Step 12 · `crates/doc/src/ext.rs`
 
-Provides `run_atomic` (`cancel_last_undo`), `O(tree_depth)` `world_xform`, `clear_transient`, `world_nurbs_curve`, GUID-refreshed `add_geometry`, `append_session`, and `adopt_loaded`.
+Provides `run_atomic` (`cancel_last_undo`), `O(tree_depth)` `world_xform`, `clear_transient`, `world_nurbs_curve`, GUID-refreshed, batch-sharing `add_geometry`, `append_session`, and `adopt_loaded`.
 
 ```rust
 --8<-- "laika_viewer/crates/doc/src/ext.rs"
@@ -294,9 +317,17 @@ Implements pure-CPU `L3` ray picking (`screen_ray_pick`, `ray_pick_packet`) over
 --8<-- "laika_viewer/crates/doc/src/ray_pick.rs"
 ```
 
+### Step 16 · `crates/doc/src/world.rs`
+
+Caches per-row world transforms (`WorldRows`), applies undo-free `place_xforms` previews, and resolves `InstanceRef` rows to their definitions.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/world.rs"
+```
+
 ## Run and observe
 
-Lint `laika-viewer-doc`, run its five unit tests and doctest, check `wasm32` compilation, and inspect `target/tutorial-06-section.png`:
+Lint `laika-viewer-doc`, run its eight unit tests and doctest, check `wasm32` compilation, and inspect `target/tutorial-06-section.png`:
 
 ```sh
 cargo clippy -p laika-viewer-doc --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -305,13 +336,13 @@ cargo check -p laika-viewer-doc --target wasm32-unknown-unknown
 ls -lh target/tutorial-06-section.png
 ```
 
-All five unit tests (`undo_and_redo_restore_exact_document_records_and_geometry`, `parent_lamp_hides_descendants_without_overwriting_child_lamp_state`, `headless_ray_and_screen_pick_resolve_solids_holes_and_curves`, `object_drawn_empty_adds_no_bounds`, and `section_plane_clips_multi_layer_brep_and_nurbs_document_to_png`) plus the `lib.rs` doc-test pass.
+All eight unit tests (`undo_and_redo_restore_exact_document_records_and_geometry`, `parent_lamp_hides_descendants_without_overwriting_child_lamp_state`, `layer_delete_and_duplicate_keep_o1_record_indexes_exact`, `headless_ray_and_screen_pick_resolve_solids_holes_and_curves`, `object_drawn_empty_adds_no_bounds`, `section_plane_clips_multi_layer_brep_and_nurbs_document_to_png`, `session_instances_draw_one_cached_batch_at_their_world_placement_and_pick`, and `previews_keep_world_rows_exact_and_copies_share_one_batch`) plus the `lib.rs` doc-test pass.
 
 ## Predict and try
 
 Predict how `geom_revision`, `layer` lamps, and `ray_pick_packet` behave across transform `undo()`, parent visibility edits, and perforated solids, then run the filters:
 
-1. **Transform-only `undo()` (`cache.rs:205:211`):** After `doc.snapshot_for_undo()` and `doc.transform_entities(&[id], &Xform::translation(50.0, 0.0, 0.0))`, does `doc.undo()` change `doc.geom_revision`?
+1. **Transform-only `undo()` (`cache.rs:265:269`):** After `doc.snapshot_for_undo()` and `doc.transform_entities(&[id], &Xform::translation(50.0, 0.0, 0.0))`, does `doc.undo()` change `doc.geom_revision`?
 2. **Perforated `BRep` hole ray (`ray_pick.rs:248:261`):** Shooting a vertical `-Z` ray from `[0.0, 0.0, 500.0]` through the axial hole of `BRep::create_block_with_hole(240.0, 240.0, 80.0, 60.0)` returns what `Option<EntityId>`?
 
 ```sh
@@ -325,11 +356,11 @@ cargo xtest -p laika-viewer-doc -- headless_ray_and_screen_pick_resolve_solids_h
 
 ## Question and answer
 
-**Why does `CacheVal` in `BatchCache` (`cache.rs`) store `_pin: Geometry` alongside `Rc<DisplayBatch>` when keying by `Rc::as_ptr(r) as usize`?**
+**Why does `Shape` in `BatchCache` (`cache.rs`) store `pin: Geometry` when keying shapes by `Rc::as_ptr(r) as usize`?**
 
 ??? tip "Answer"
-    Without holding an `Rc` clone inside `CacheVal`, deleting a geometry object could free its heap allocation and allow a newly created object to reuse the exact same memory address (an ABA collision), returning stale triangles for different geometry. Keeping `_pin: Geometry` guarantees the address stays unique for the lifetime of the cache entry.
+    Without holding an `Rc` clone inside `Shape`, deleting a geometry object could free its heap allocation and allow a newly created object to reuse the exact same memory address (an ABA collision), returning stale triangles for different geometry. Keeping `pin: Geometry` guarantees the address stays unique while the shape entry lives; the sweep drops an entry only when `pin` is the last reference.
 
 ## Validation
 
-`laika-viewer-doc` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, passes `BatchCache`, layer, bounds, `Transaction` undo/redo, CPU `ray_pick`, and headless section-cut tests, and imports zero UI, `io`, or `engine` crates (`L3`).
+`laika-viewer-doc` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, passes `BatchCache`, layer, bounds, `Transaction` undo/redo, CPU `ray_pick`, session-instance, world-row, and headless section-cut tests, and imports zero UI, `io`, or `engine` crates (`L3`). An instance row draws its definition only: per-instance `features` are not drawn, and geometry-editing commands (copy, explode, trim) skip instance rows.

@@ -55,6 +55,9 @@ impl FrameComposer {
         self.gpu.set_pixels_per_point(ppp);
         self.gpu
             .prepare_frame_opts(rd, cam, cp, size_px, opts, gizmo);
+        if opts.style.draws_solids() {
+            self.gpu.cull.encode(enc);
+        }
 
         let bg_f = if opts.style == DisplayStyle::Arctic {
             [0.949, 0.949, 0.941, 1.0]

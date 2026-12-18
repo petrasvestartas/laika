@@ -1,8 +1,9 @@
-//! Additive `Document` geometry-replacement, `O(tree_depth)` `world_xform`, transient
-//! reset (`clear_transient`), locking, grafting, and world-AABB helpers.
+//! Additive `Document` geometry-replacement, batch-sharing copies, `O(tree_depth)` `world_xform`,
+//! transient reset (`clear_transient`), locking, grafting, and world-AABB helpers.
 
 use crate::bounds::{fast_local_bounds, geometry_kind_label};
 use crate::document::{Document, EntityRecord};
+use crate::world::{row_geometry, row_guids, row_label};
 use laika_rs::{AABB, Geometry, NurbsCurve, Session, Xform};
 use laika_viewer_model::{EntityId, Error, LayerId, Result};
 
@@ -82,8 +83,7 @@ impl Document {
     /// World-space `AABB` of a single entity (`None` when missing or degenerate).
     pub fn entity_world_bounds(&self, id: EntityId) -> Option<AABB> {
         let rec = self.record(id)?;
-        let geo = self.session.get_object(&rec.guid)?;
-        let mut wb = fast_local_bounds(geo)?;
+        let mut wb = fast_local_bounds(row_geometry(&self.session, &rec.guid)?)?;
         wb.transform(&self.world_xform(&rec.guid));
         wb.is_valid().then_some(wb)
     }
@@ -158,6 +158,13 @@ impl Document {
             Geometry::OBB(_) => Err(Error::invalid("OBB cannot be added directly")),
         };
         self.active_layer = prev_layer;
+        if let Ok(&id) = res.as_ref()
+            && let Some(copy) = self
+                .record(id)
+                .and_then(|r| self.session.get_object(&r.guid))
+        {
+            self.batch_cache.borrow_mut().share(&geo, copy);
+        }
         res
     }
 
@@ -169,15 +176,13 @@ impl Document {
             .graft(&part, None)
             .map_err(|e| Error::io(format!("session graft failed: {e}")))?;
         let mut created = Vec::new();
-        for guid in self.session.order() {
+        for guid in row_guids(&self.session) {
             if existing.contains(&guid) {
                 continue;
             }
-            if let Some(geo) = self.session.get_object(&guid) {
+            if let Some((kind, raw_name, visible)) = row_label(&self.session, &guid) {
                 let id = EntityId(self.next_entity);
                 self.next_entity += 1;
-                let kind = geometry_kind_label(geo).to_owned();
-                let raw_name = geo.name();
                 let name = if raw_name.is_empty() || raw_name.starts_with("my_") {
                     format!("{kind}_{}", id.0)
                 } else {
@@ -190,9 +195,9 @@ impl Document {
                     id,
                     guid,
                     name,
-                    kind,
+                    kind: kind.to_owned(),
                     layer,
-                    visible: geo.is_visible(),
+                    visible,
                     locked: false,
                     face_color: None,
                     edge_color: None,
