@@ -98,11 +98,12 @@ fn octree_cloud(side: usize) -> ScenePacket {
     }
 }
 
-fn lod_frame(lod: PointLod) -> TestFrame {
-    let mut frame = TestFrame::new(shared_device(), 480, 320);
+/// `None` without a GPU adapter, so the caller skips.
+fn lod_frame(lod: PointLod) -> Option<TestFrame> {
+    let mut frame = TestFrame::new(shared_device()?, 480, 320);
     let points = &mut frame.composer.section.edl.points;
     (points.mode, points.lod, points.stats) = (PointRasterMode::Compute32, lod, true);
-    frame
+    Some(frame)
 }
 
 fn opts() -> RenderOptions {
@@ -128,7 +129,9 @@ fn lod_selection_shrinks_with_distance_and_respects_the_budget() {
         budget: u32::MAX,
         spacing_px: 1.5,
     };
-    let mut frame = lod_frame(lod);
+    let Some(mut frame) = lod_frame(lod) else {
+        return;
+    };
     let mut last = u32::MAX;
     for d in [1.5, 3.0, 6.0, 12.0, 24.0] {
         frame.render(&pkt, &camera(d, -1.2, 1.1), &opts());
@@ -160,10 +163,12 @@ fn lod_selection_shrinks_with_distance_and_respects_the_budget() {
 #[test]
 fn frustum_culled_batches_are_skipped() {
     let pkt = octree_cloud(300);
-    let mut frame = lod_frame(PointLod {
+    let Some(mut frame) = lod_frame(PointLod {
         enabled: false,
         ..PointLod::default()
-    });
+    }) else {
+        return;
+    };
     frame.render(&pkt, &camera(2.0, -1.2, 1.4), &opts());
     let all = frame.stats();
     assert_eq!(

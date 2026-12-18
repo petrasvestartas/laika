@@ -14,13 +14,14 @@ use std::sync::OnceLock;
 
 /// One label-free device for every compute point test. Parallel tests naming many buffers raced
 /// inside the Vulkan loader's `vkSetDebugUtilsObjectNameEXT` (intermittent `SIGSEGV`), so this
-/// instance skips debug labels and validation, and the tests share it.
-pub fn shared_device() -> RenderDevice {
-    static DEVICE: OnceLock<RenderDevice> = OnceLock::new();
+/// instance skips debug labels and validation, and the tests share it. `None` without an adapter
+/// (GPU-less CI): the tests then return early, like the other GPU tests.
+pub fn shared_device() -> Option<RenderDevice> {
+    static DEVICE: OnceLock<Option<RenderDevice>> = OnceLock::new();
     DEVICE.get_or_init(open_quiet).clone()
 }
 
-fn open_quiet() -> RenderDevice {
+fn open_quiet() -> Option<RenderDevice> {
     let inst = wgpu::Instance::new(wgpu::InstanceDescriptor {
         flags: wgpu::InstanceFlags::empty(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -29,7 +30,7 @@ fn open_quiet() -> RenderDevice {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
     }))
-    .unwrap();
+    .ok()?;
     let al = adapter.limits();
     let mut limits = wgpu::Limits::default().using_resolution(al.clone());
     limits.max_buffer_size = al.max_buffer_size.min(MAX_GPU_BUFFER_BYTES);
@@ -40,8 +41,8 @@ fn open_quiet() -> RenderDevice {
         required_limits: limits,
         ..Default::default()
     }))
-    .unwrap();
-    RenderDevice::from_parts(device, queue)
+    .ok()?;
+    Some(RenderDevice::from_parts(device, queue))
 }
 
 /// `side²` points on a `side × spacing` wavy sheet centred on the origin, as one cloud row.

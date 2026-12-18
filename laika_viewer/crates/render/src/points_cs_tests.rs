@@ -58,7 +58,10 @@ fn assert_parity(
 
 #[test]
 fn compute_paths_match_splats_pixel_for_pixel_with_and_without_edl() {
-    let mut frame = TestFrame::new(shared_device(), 480, 320);
+    let Some(device) = shared_device() else {
+        return;
+    };
+    let mut frame = TestFrame::new(device, 480, 320);
     let pkt = two_clouds(150);
     for (size, edl) in [(0.25, 0.0), (1.0, 0.0), (0.25, 0.3), (1.0, 0.3)] {
         for (d, yaw, pitch) in VIEWS {
@@ -78,7 +81,10 @@ fn compute_paths_match_splats_pixel_for_pixel_with_and_without_edl() {
 
 #[test]
 fn clouds_spanning_two_marker_chunks_match_splats() {
-    let mut frame = TestFrame::new(shared_device(), 320, 240);
+    let Some(device) = shared_device() else {
+        return;
+    };
+    let mut frame = TestFrame::new(device, 320, 240);
     let pkt = two_clouds(1_500);
     assert!(pkt.markers.len() > crate::points_cs::CHUNK_POINTS);
     assert!(assert_parity(&mut frame, &pkt, &camera(9.0, 0.7, 0.9), &opts(0.25, 0.3)) > 10_000);
@@ -86,7 +92,10 @@ fn clouds_spanning_two_marker_chunks_match_splats() {
 
 #[test]
 fn occlusion_clipping_hidden_rows_and_highlights_match_splats() {
-    let mut frame = TestFrame::new(shared_device(), 400, 300);
+    let Some(device) = shared_device() else {
+        return;
+    };
+    let mut frame = TestFrame::new(device, 400, 300);
     let mut pkt = two_clouds(120);
     let brep = Geometry::BRep(Rc::new(BRep::create_box(160.0, 160.0, 160.0)));
     let b = extract_geometry(
@@ -124,7 +133,10 @@ fn occlusion_clipping_hidden_rows_and_highlights_match_splats() {
 
 #[test]
 fn picking_returns_the_point_the_compute_path_drew() {
-    let mut frame = TestFrame::new(shared_device(), 320, 240);
+    let Some(device) = shared_device() else {
+        return;
+    };
+    let mut frame = TestFrame::new(device, 320, 240);
     let mut pkt = two_clouds(1);
     pkt.markers = (0..64_u32)
         .map(|k| MarkerDot {
