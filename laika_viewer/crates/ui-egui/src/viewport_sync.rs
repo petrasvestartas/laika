@@ -9,9 +9,7 @@ use crate::viewport::ViewportTarget;
 use eframe::egui;
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
-use laika_viewer_render::{
-    DEPTH_FORMAT, DisplayStyle, FrameUniform, GizmoDrawState, PickKind, RenderOptions,
-};
+use laika_viewer_render::{DEPTH_FORMAT, FrameUniform, GizmoDrawState, PickKind, RenderOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) fn alloc_targets(
@@ -115,7 +113,7 @@ impl ViewportTarget {
         if doc.revision == self.cached_revision {
             return false;
         }
-        let want_ao = doc.display.style == DisplayStyle::Arctic || doc.display.shadows;
+        let want_ao = doc.display.uses_ao();
         if doc.geom_revision == self.cached_geom_revision
             && self.cached_geom_revision != 0
             && doc.refresh_packet_instances(&mut self.cached_packet)

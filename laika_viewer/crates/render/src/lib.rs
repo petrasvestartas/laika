@@ -1,6 +1,7 @@
 //! L1 `laika-viewer-render`: `wgpu` 29 Reverse-Z CAD renderer, Rhino3D `CPlane` grid,
 //! multi-plane (`<= 6`) solid section caps (`SectionPass`), PointCloud Eye-Dome Lighting
 //! (`EdlPass`), Session Viewer Arctic GTAO + ground contact shadow + silhouette pass (`SsaoPass`),
+//! Realistic PBR + IBL + cached key-light shadow map + ground catcher (`RealisticPass`),
 //! `4x MSAA` 3D Gumball pass, `Rg32Uint` GPU picking, `FrameComposer`, and PNG snapshots.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
@@ -14,6 +15,7 @@ mod cull_tests;
 pub mod device;
 pub mod diagram;
 pub mod edl;
+pub mod env_map;
 pub mod gizmo_gpu;
 pub mod hzb;
 pub mod nurbs_pass;
@@ -29,11 +31,15 @@ pub mod pick;
 pub mod pick_async;
 pub(crate) mod pick_pipes;
 pub mod pipelines;
+pub mod realistic;
 pub mod scene_draw;
 pub mod scene_gpu;
 pub mod shaders;
+pub mod shadow_map;
 pub mod snapshot;
 pub mod ssao;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_realistic;
 pub mod visuals;
 pub mod widget_mesh;
 
@@ -50,6 +56,7 @@ pub use pick::pick_id_at;
 pub use pick::{EDGE_SUB_TAG, PICK_RADIUS, PickFilter, PickHit, PickWindow, decode_pick_window};
 pub use pick_async::{AsyncPicker, HarvestedPick, PickKind};
 pub use pipelines::{DEPTH_FORMAT, begin_cad_pass};
+pub use realistic::RealisticPass;
 pub use scene_gpu::SceneGpu;
 pub use snapshot::encode_rgba_png;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,6 +1,6 @@
 # 13-Stage Cumulative Architecture Course
 
-`laika_viewer` compiles in `13` additive stages (`Stage 01`–`Stage 13`, `266` workspace files) along the acyclic `L0`–`L6` dependency graph.
+`laika_viewer` compiles in `13` additive stages (`Stage 01`–`Stage 13`, `273` workspace files) along the acyclic `L0`–`L6` dependency graph.
 
 ![Laika Viewer L0-L6 modular architecture, FrameComposer WebGPU passes, Document state, and end-user / FastMCP surfaces](../screenshots/tutorials/explain-00-architecture.png)
 
@@ -34,7 +34,7 @@
 cargo run -p laika-viewer-cli --target x86_64-unknown-linux-gnu -- verify-stages
 ```
 
-`verify-stages` checks the `280`-line file cap, single-owner `--8<--` coverage across `266` files, acyclic `L0`–`L6` dependencies, `cargo clippy -- -D warnings`, `cargo test`, `wasm32` compilation, and Stage `13` `trunk build`.
+`verify-stages` checks the `280`-line file cap, single-owner `--8<--` coverage across `273` files, acyclic `L0`–`L6` dependencies, `cargo clippy -- -D warnings`, `cargo test`, `wasm32` compilation, and Stage `13` `trunk build`.
 
 ## Launch
 

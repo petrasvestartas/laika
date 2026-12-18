@@ -222,9 +222,11 @@ pub(crate) fn rewrite_phrase(trimmed: &str) -> Option<String> {
         ("view", Some("point"), Some("size")) => {
             Some(format!("view.point_size {}", words[3..].join(" ")))
         }
-        ("view", Some("wireframe" | "shaded" | "xray" | "arctic"), _) => {
-            Some(format!("view.display_mode {}", words[1]))
-        }
+        (
+            "view",
+            Some("wireframe" | "shaded" | "xray" | "arctic" | "realistic" | "rendered"),
+            _,
+        ) => Some(format!("view.display_mode {}", words[1])),
         ("view", Some("orthographic" | "ortho"), _) => Some("view.projection true".to_owned()),
         ("view", Some("perspective" | "persp"), _) => Some("view.projection false".to_owned()),
         ("view", Some("isometric" | "iso" | "top" | "front" | "right" | "back" | "left"), _) => {

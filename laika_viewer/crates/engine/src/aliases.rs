@@ -1,5 +1,4 @@
-//! Case-insensitive multi-word Session Viewer & Rhino3D phrase resolver (`Nurbs Surface Loft`,
-//! `Orient 3 Points`, `Select By Name`, `Layers On`, `Select Lasso`, `Quad Sphere`, `Box`, ...).
+//! Case-insensitive multi-word phrase resolver (`Nurbs Surface Loft`, `Orient 3 Points`, `Rendered`).
 
 /// `(phrase, dotted_command_id, injected_arg_prefix)` resolved by longest compact prefix.
 pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
@@ -70,6 +69,8 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Wireframe", "view.display_mode", "wireframe"),
     ("Wire", "view.display_mode", "wireframe"),
     ("Xray", "view.display_mode", "xray"),
+    ("Realistic", "view.display_mode", "realistic"),
+    ("Rendered", "view.display_mode", "realistic"),
     ("Zoom Extents", "view.fit", ""),
     ("Fit", "view.fit", ""),
     ("Isometric", "view.standard", "iso"),

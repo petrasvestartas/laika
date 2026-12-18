@@ -17,7 +17,7 @@ Lower layers NEVER depend on higher layers, nothing below `L6` depends on `egui`
 | `L0` | `laika-viewer-model` | `crates/model` | `Result<T>`/`Error` (8 recoverable kinds), SI `Metres` ↔ `Millimetres` (`Z` up), `EntityId`/`LayerId`/`CommandId`, `ThemeTokens` |
 | `L1` | `laika-viewer-geometry` | `crates/geometry` | SI-metre Infinite Reverse-Z `OrbitCamera`, `CPlane`, CAD coords, `12 px` `OSnap`, 13-handle `Gizmo` |
 | `L1` | `laika-viewer-mesh` | `crates/mesh` | `Pod` GPU layouts (`24 B` vertex, `112 B` instance), `oct32` normals, `f64` `AnchorRebase`, `25°` creases, NURBS/BRep tessellation |
-| `L1` | `laika-viewer-render` | `crates/render` | `wgpu` 29 Reverse-Z passes, analytical AA WGSL, `19×19` `Rg32Uint` pick, PNG/PPM readback, Arctic GTAO, `SectionPass`, vector sheets |
+| `L1` | `laika-viewer-render` | `crates/render` | `wgpu` 29 Reverse-Z passes, analytical AA WGSL, `19×19` `Rg32Uint` pick, PNG/PPM readback, Arctic GTAO, `Realistic` PBR + studio IBL + cached key-light shadow map, `SectionPass`, vector sheets |
 | `L3` | `laika-viewer-doc` | `crates/doc` | `Document` over `laika_rs::Session`, `Layer` tree, `SelectionState`, control cages, `64`-step protobuf `undo_stack` |
 | `L4` | `laika-viewer-io` | `crates/io` | `128 MiB` & `500k`-object guards, Potree 2.0 octrees, `laika_proto` `.pb`/`.pb.gz`/`.json`, `.ply`/`.obj`/`.xyz`, `.laika` archives |
 | `L5` | `laika-viewer-engine` | `crates/engine` | `114` dotted `<area>.<thing>` commands + `command.run`, Rhino/Session phrase aliases, shorthand + JSON parser, JSON Schema |

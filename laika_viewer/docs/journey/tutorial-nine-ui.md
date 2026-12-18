@@ -260,7 +260,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 - **Dual hit apertures and `GizmoNumberBox`:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit; releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap` to open `GizmoNumberBox`.
 - **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, calling `GizmoDragSession::cancel` before entering 2-finger pan and zoom.
 
-### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:47:86`, `crates/ui-egui/src/viewport.rs:142:177`, `crates/ui-egui/src/viewport_sync.rs:114:170`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:101:115`, `crates/ui-egui/src/workbench.rs:211:262`, `apps/laika-viewer/src/main.rs:39:93`)
+### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:47:86`, `crates/ui-egui/src/viewport.rs:142:177`, `crates/ui-egui/src/viewport_sync.rs:112:168`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:101:115`, `crates/ui-egui/src/workbench.rs:211:262`, `apps/laika-viewer/src/main.rs:39:93`)
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 47–86 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 28 · `viewport.rs`](#step-28-cratesui-eguisrcviewportrs).
@@ -277,10 +277,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 114–170 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 26 · `viewport_sync.rs`](#step-26-cratesui-eguisrcviewport_syncrs).
+    Read-only excerpt: lines 112–168 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 26 · `viewport_sync.rs`](#step-26-cratesui-eguisrcviewport_syncrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:114:170"
+--8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:112:168"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"

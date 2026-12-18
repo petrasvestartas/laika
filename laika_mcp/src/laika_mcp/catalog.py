@@ -107,7 +107,7 @@ _RAW_ENGINE_COMMANDS: tuple[_CommandTuple, ...] = (
     ('view.fit', 'Fit View', 'Frame camera to selected objects or entire scene', ()),
     ('view.standard', 'Standard View', 'Snap camera to Isometric, Top, Front, Right, Back, or Left', (('preset', 'string', True, 'iso | top | front | right | back | left'),)),
     ('view.projection', 'Toggle Projection', 'Switch between Perspective and scale-matched Orthographic', (('orthographic', 'boolean', True, 'true = Ortho, false = Persp'),)),
-    ('view.display_mode', 'Display Mode', 'Switch shading (shaded_edges, shaded, wireframe, arctic, xray)', (('style', 'string', True, 'shaded_edges | shaded | wireframe | arctic | xray'),)),
+    ('view.display_mode', 'Display Mode', 'Switch shading (shaded_edges, shaded, wireframe, arctic, xray, realistic)', (('style', 'string', True, 'shaded_edges | shaded | wireframe | arctic | xray | realistic (rendered)'),)),
     ('view.arctic', 'Arctic Shadows', 'Toggle McNeel Rhino3D-style Arctic GTAO and ground contact shadows', (('enabled', 'boolean', False, 'Optional on/off toggle'),)),
     ('view.shadows', 'Contact Shadows', 'Toggle GTAO and ground contact shadows in any display mode', (('enabled', 'boolean', False, 'Optional on/off toggle'),)),
     ('view.outline', 'Silhouette Outline', 'Toggle black silhouette outlines around solids', (('enabled', 'boolean', False, 'Optional on/off toggle'),)),

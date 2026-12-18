@@ -117,7 +117,7 @@ Every command accepts shorthand tokens (`solid.box 0,0,0 180 240 600`), Rhino-st
 | `select.*` | 11 | `all`, `by_id`, `by_name`, `small`, `lock`, `unlock`, `clear`, `mode`, `lasso`, `hide`, `show` |
 | `snap.*` | 2 | `mode` (`end\|mid\|center\|vertex\|near\|perp`), `grid` |
 | `layer.*` | 10 | `panel`, `create`, `create_sublayer`, `rename`, `delete`, `duplicate`, `set_visible`, `set_locked`, `set_color`, `set_current` |
-| `view.*` | 18 | `fit`, `standard`, `projection`, `display_mode`, `arctic`, `shadows`, `outline`, `lighting`, `backfaces`, `edges`, `names`, `point_size`, `edl`, `opacity`, `grid`, `section_plane`, `cplane`, `screenshot` |
+| `view.*` | 18 | `fit`, `standard`, `projection`, `display_mode` (`shaded_edges`, `shaded`, `wireframe`, `arctic`, `xray`, `realistic`), `arctic`, `shadows`, `outline`, `lighting`, `backfaces`, `edges`, `names`, `point_size`, `edl`, `opacity`, `grid`, `section_plane`, `cplane`, `screenshot` |
 | `measure.*` | 6 | `distance`, `length`, `area` (8x8 Gauss-Legendre NURBS quadrature), `volume`, `bounding_box`, `length_bbox` |
 | `file.*` | 4 | `save`, `open`, `import`, `export_obj` |
 | `doc.*` | 4 | `undo`, `redo`, `clear`, `demo_scene` |

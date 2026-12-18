@@ -19,7 +19,7 @@ pub const P_VIEW_STD: &[ParamSpec] = &[ParamSpec::req(
 pub const P_VIEW_STYLE: &[ParamSpec] = &[ParamSpec::req(
     "style",
     "string",
-    "shaded_edges | shaded | wireframe | arctic | xray",
+    "shaded_edges | shaded | wireframe | arctic | xray | realistic (rendered)",
 )];
 pub const P_VIEW_PROJ: &[ParamSpec] = &[ParamSpec::req(
     "orthographic",
@@ -102,6 +102,7 @@ pub fn cmd_view_display_mode(doc: &mut Document, args: &Value) -> Result<Command
         "wireframe" => DisplayStyle::Wireframe,
         "arctic" => DisplayStyle::Arctic,
         "xray" => DisplayStyle::XRay,
+        "realistic" | "rendered" => DisplayStyle::Realistic,
         other => return Err(Error::invalid(format!("unknown display style `{other}`"))),
     };
     if doc.display.style == DisplayStyle::Arctic {

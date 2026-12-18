@@ -92,6 +92,7 @@ pub(crate) const CLASSIC_VERBS: &[ClassicVerb] = &[
     v("Perspective", "view.projection", false, NO_OPT),
     v("Point", "curve.point", true, NO_OPT),
     v("Polyline", "curve.polyline", true, NO_OPT),
+    v("Realistic", "view.display_mode", false, NO_OPT),
     v("Redo", "doc.redo", false, NO_OPT),
     v("Revolve", "surface.revolve", true, NO_OPT),
     v("Right", "view.standard", false, NO_OPT),

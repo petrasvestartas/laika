@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `18` core modules and `14` WGSL shader files of `laika-viewer-render` (`33` files) orchestrated by `FrameComposer` for GPU frustum- and Hi-Z occlusion-culled, camera-rebased Reverse-Z solids, vertex-shader NURBS surfaces and curves, `128 MiB`-paged `TriangleStrip` Potree EDL splats, analytical pixel-square edge ribbons, multi-plane `R16Float` section caps, the `123`-line `CPlane` grid, `Arctic` GTAO, and the `4×` MSAA Gumball.
+Build the `21` core modules and `17` WGSL shader files of `laika-viewer-render` (`39` files) orchestrated by `FrameComposer` for GPU frustum- and Hi-Z occlusion-culled, camera-rebased Reverse-Z solids, the image-based-lit `Realistic` style with a cached key-light shadow map, vertex-shader NURBS surfaces and curves, `128 MiB`-paged `TriangleStrip` Potree EDL splats, analytical pixel-square edge ribbons, multi-plane `R16Float` section caps, the `123`-line `CPlane` grid, `Arctic` GTAO, and the `4×` MSAA Gumball.
 
 ![McNeel Rhino3D-style Arctic GTAO crease and floor contact shadows over a bicubic NURBS wave canopy, revolved NURBS vessel, cylindrical BRep columns, and finite CPlane grid](../screenshots/tutorials/t04.png)
 
@@ -20,11 +20,13 @@ Build the `18` core modules and `14` WGSL shader files of `laika-viewer-render` 
 - **Stage 5 (`SceneGpu::encode_overlay_pass` + `NurbsGpuPass::draw_curves`):** Detaches hardware depth and reuses a cached `depth_bg` bind group (`scene_depth`), drawing paged `9`-vertex `ribbon.wgsl` strokes and shader-evaluated `nurbs_curve.wgsl` curves against 2-tap screen-affine plane depth (`plane_z`).
 - **Stage 6 (`SceneGpu::draw_gizmo_pass`):** Renders the 13-handle 3D Gumball (`gizmo.wgsl`) into a cropped, `64 px`-aligned, `2×`-supersampled `4× MSAA` sub-tile with private `Depth32Float` (`Clear(0.0)`), then un-premultiplies and composites the resolved tile over the viewport.
 
+`DisplayStyle::Realistic` keeps the same graph: `RealisticPass::prepare` bakes the studio IBL once and redraws the `2048²` key-light shadow map only when its `ShadowKey` changes, both after Stage 0, and Stage 1 draws the shadow catcher and `pbr.wgsl` solids in place of `mesh.wgsl`.
+
 ![6-stage WebGPU frame attachment and Reverse-Z Depth32Float evolution](../screenshots/tutorials/explain-04-render.png)
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **33 files** in `crates/render/`:
+Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **39 files** in `crates/render/`:
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
@@ -59,10 +61,16 @@ Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo
 31. `crates/render/src/clip.rs`
 32. `crates/render/src/ssao.rs`
 33. `crates/render/src/composer.rs`
+34. `crates/render/src/shaders/ibl.wgsl`
+35. `crates/render/src/shaders/shadow.wgsl`
+36. `crates/render/src/shaders/pbr.wgsl`
+37. `crates/render/src/env_map.rs`
+38. `crates/render/src/shadow_map.rs`
+39. `crates/render/src/realistic.rs`
 
 ### Append-only checkpoint slice (`Stage 04`)
 
-Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 18-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `28` modules), and re-export `render` from `src/lib.rs`:
+Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 21-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `32` modules), and re-export `render` from `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in root Cargo.toml:
@@ -78,13 +86,14 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 28 modules in Tutorial 5 Step 13):
+// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 32 modules in Tutorial 5 Step 14):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod clip;
 pub mod composer;
 pub mod cull;
 pub mod device;
 pub mod edl;
+pub mod env_map;
 pub mod gizmo_gpu;
 pub mod hzb;
 pub mod nurbs_pass;
@@ -93,9 +102,11 @@ pub mod occlusion_mode;
 pub mod packet;
 pub(crate) mod pass_util;
 pub mod pipelines;
+pub mod realistic;
 pub mod scene_draw;
 pub mod scene_gpu;
 pub mod shaders;
+pub mod shadow_map;
 pub mod ssao;
 pub mod widget_mesh;
 ```
@@ -109,17 +120,17 @@ pub use laika_viewer_render as render;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:112:216`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:72:98`, `crates/render/src/composer.rs:13:125`)
+### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:113:221`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:72:98`, `crates/render/src/composer.rs:14:149`)
 
 Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumball drags while headless CLI snapshots render the exact same passes once. `FrameComposer` unifies `SceneGpu`, `SectionPass`, and `SsaoPass` behind a single `encode_cad_frame` entry point, while `write_or_grow_buf` and cached `BindGroup`s avoid per-frame GPU buffer or descriptor allocations whenever existing capacity suffices.
 
 ![304 B FrameUniform, RowSpan slicing, FrameComposer pass graph, and write_or_grow_buf capacity reuse](../screenshots/tutorials/explain-04-frame-composer.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 112–216 of `crates/render/src/device.rs`. Type the full file in [Step 2 · `device.rs`](#step-2-cratesrendersrcdevicers).
+    Read-only excerpt: lines 113–221 of `crates/render/src/device.rs`. Type the full file in [Step 2 · `device.rs`](#step-2-cratesrendersrcdevicers).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/device.rs:112:216"
+--8<-- "laika_viewer/crates/render/src/device.rs:113:221"
 ```
 
 - **`FrameUniform` (`19 × 16 B = 304 B`, `@group(0) @binding(0)`):** Packs `(eye_mm - anc, style.code())` in `eye_rel`, `([0.4851, -0.3790, 0.7880], opacity)` in `light_dir`, `(vw, vh, grid_step_mm, major_every)` in `viewport_px`, `[lighting, backfaces, ±dpr, point_size]` in `view_flags` (negative `-dpr` hides surface edges while preserving `abs(dpr)`), and rebases up to `MAX_CLIP_PLANES = 6` half-spaces in `f64` via `dr = d + u · anc`.
@@ -139,10 +150,10 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 13–125 of `crates/render/src/composer.rs`. Type the full file in [Step 33 · `composer.rs`](#step-33-cratesrendersrccomposerrs).
+    Read-only excerpt: lines 14–149 of `crates/render/src/composer.rs`. Type the full file in [Step 33 · `composer.rs`](#step-33-cratesrendersrccomposerrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/composer.rs:13:125"
+--8<-- "laika_viewer/crates/render/src/composer.rs:14:149"
 ```
 
 - **`RowSpan` & Arvo `O(1)` bounds (`packet.rs`):** `RowSpan` records per-instance `[start, end)` ranges across `vertices`, `indices`, `strokes`, `markers`, `nurbs_crv`, and `nurbs_srf` for `O(hit)` CPU marquee, lasso, and ray queries, while `row_world_bounds` transforms `local_bounds[row]` in `18` multiplications and `ambient_and_footprint` computes `[r_ao, r_gnd, floor]` plus the XY `footprint` circle in one `O(instances)` pass.
@@ -414,6 +425,69 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 
 - **`64 px`-aligned `4× MSAA` Gumball sub-tile:** `compute_gizmo_placement` bounds the 13-handle widget inside a `2×`-supersampled `64 px`-quantized tile grown monotonically in `GizmoOverlayGpu`, and `fs_composite` un-premultiplies `pixel.rgb / max(pixel.a, 1e-5)` before `PREMULTIPLIED_ALPHA_BLENDING`.
 
+### `Realistic`: split-sum studio IBL, cached reverse-Z key shadow & shadow catcher (`crates/render/src/shaders/ibl.wgsl:40:62`, `crates/render/src/shaders/pbr.wgsl:46:68`, `crates/render/src/shaders/shadow.wgsl:19:41`, `95:109`, `crates/render/src/shadow_map.rs:26:79`, `153:195`, `crates/render/src/realistic.rs:147:204`)
+
+`Realistic` shades every solid as a rough (`0.5`) dielectric (`F0 = 0.04`) whose albedo is the per-object colour decoded from sRGB, lit by one shadow-casting key light plus diffuse and specular image-based light from a procedural studio, then mapped through Khronos PBR Neutral and re-encoded to sRGB because every viewport target is `Rgba8Unorm`. Surface edges are hidden, the GTAO pass from `Arctic` adds crease and contact occlusion, and a ground-plane catcher darkens only where the key light is blocked.
+
+![Realistic timber vaulted floor: GGX key light, studio IBL, cached 2048² reverse-Z shadow map on the alpha-blended catcher](../screenshots/realistic/realistic-floor.png)
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 40–62 of `crates/render/src/shaders/ibl.wgsl`. Type the full file in [Step 34 · `ibl.wgsl`](#step-34-cratesrendersrcshadersiblwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/ibl.wgsl:40:62"
+```
+
+- **Studio bake once (`ibl.wgsl`, `env_map.rs`):** `studio_radiance` is a cool sky gradient over a darker warm floor with a key softbox placed exactly behind `KEY_LIGHT_DIR` and a dimmer fill opposite it; `EnvMap::encode_bake_once` renders it into a `128²` `Rgba16Float` cube with `6` GGX-prefiltered mips (`512` importance samples, roughness `= mip / 5`), a `16²` cosine-convolved irradiance cube (`1024` samples) and a `64²` `Rg16Float` split-sum BRDF LUT, `43` fullscreen passes whose face and mip travel in `instance_index`, so the bake needs no uniforms and its pipelines are dropped after the first frame.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 46–68 of `crates/render/src/shaders/pbr.wgsl`. Type the full file in [Step 36 · `pbr.wgsl`](#step-36-cratesrendersrcshaderspbrwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/pbr.wgsl:46:68"
+```
+
+- **GGX + Smith + Schlick and split-sum IBL (`pbr.wgsl`):** the key term multiplies the GGX distribution, height-correlated Smith visibility and Schlick Fresnel by `key_visibility`; the ambient term reads irradiance along `n`, the prefiltered cube along `reflect(-v, n)` at `roughness × 5` mips and scales `F0` by the LUT's `(A, B)`, with the roughness-aware Fresnel removing the diffuse share that the specular lobe reflects.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 19–41 of `crates/render/src/shaders/shadow.wgsl`. Type the full file in [Step 35 · `shadow.wgsl`](#step-35-cratesrendersrcshadersshadowwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/shadow.wgsl:19:41"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 95–109 of `crates/render/src/shaders/shadow.wgsl`. Type the full file in [Step 35 · `shadow.wgsl`](#step-35-cratesrendersrcshadersshadowwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/shadow.wgsl:95:109"
+```
+
+- **Explicit reverse-Z shadow convention (`shadow.wgsl`):** the map stores `1` at the light-side near plane, is cleared to `0.0` and compared `GreaterEqual` like the main view, so `textureSampleCompareLevel` returns `1` for a receiver at or nearer the light than the caster; a normal offset of `2` texels × `(1.5 − n·l)` and a negative slope-scaled raster bias (`-2`, `-1.5`) on the casters keep `mm`-scale CAD faces free of acne, and the catcher outputs black at `0.4 ×` the lost key fraction, fading over the outer `45 %` of its radius and `discard`ing wherever the ground is lit.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 26–79 of `crates/render/src/shadow_map.rs`. Type the full file in [Step 38 · `shadow_map.rs`](#step-38-cratesrendersrcshadow_maprs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/shadow_map.rs:26:79"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 153–195 of `crates/render/src/shadow_map.rs`. Type the full file in [Step 38 · `shadow_map.rs`](#step-38-cratesrendersrcshadow_maprs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/shadow_map.rs:153:195"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 147–204 of `crates/render/src/realistic.rs`. Type the full file in [Step 39 · `realistic.rs`](#step-39-cratesrendersrcrealisticrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/realistic.rs:147:204"
+```
+
+- **Scene-fitted, cached key shadow (`shadow_map.rs`, `realistic.rs`):** `fit_light_frustum` builds an orthographic light basis and sizes it with Arvo's box reach, so the texel grid depends only on the scene AABB and never shimmers while orbiting; `ShadowMap::update` redraws only when the `ShadowKey` (`doc_id`, `revision`, `geom_revision`, anchor, bounds, light direction, clip planes) changes, so an idle orbit records zero shadow passes. The pass is depth-only (positions + `object_row`, no fragment stage) unless clip planes need `fs_caster`'s discard, skips hidden, wireframe-only, clip-plane and see-through rows in `vs_caster`, and draws the whole opaque index range rather than the camera-culled chunks, so off-screen casters still shadow the view.
+
 ## Build
 
 ### Step 1 · `crates/render/Cargo.toml`
@@ -674,10 +748,58 @@ Implements the `144 B` `SsaoUniform` and `SsaoPass` (`release_if_idle`), driving
 
 ### Step 33 · `crates/render/src/composer.rs`
 
-Defines `FrameComposer` uniting `SceneGpu`, `SectionPass`, and `SsaoPass` to encode the cull and occlusion dispatches and orchestrate all six Reverse-Z studio passes with revision-cached `ambient_and_footprint`.
+Defines `FrameComposer` uniting `SceneGpu`, `SectionPass`, `SsaoPass`, and the lazily built `RealisticPass` to encode the cull and occlusion dispatches and orchestrate all six Reverse-Z studio passes with revision-cached `ambient_and_footprint`.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/composer.rs"
+```
+
+### Step 34 · `crates/render/src/shaders/ibl.wgsl`
+
+Bakes the procedural Z-up studio (sky gradient, darker floor, key and fill softboxes) into the GGX-prefiltered specular cube, the cosine irradiance cube and the split-sum BRDF LUT from `instance_index`-addressed fullscreen passes.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/ibl.wgsl"
+```
+
+### Step 35 · `crates/render/src/shaders/shadow.wgsl`
+
+Declares the `128 B` `Realistic` uniform and `@group(1)` IBL + comparison-sampler bindings, `key_visibility` reverse-Z `3×3` PCF, the depth-only `vs_caster` / clip-discarding `fs_caster`, and the rim-faded shadow-catcher quad.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/shadow.wgsl"
+```
+
+### Step 36 · `crates/render/src/shaders/pbr.wgsl`
+
+Shades `fs_pbr` solids with GGX, height-correlated Smith and Schlick Fresnel under the key light plus split-sum IBL, then applies Khronos PBR Neutral and sRGB encoding while keeping `mesh.wgsl`'s clipping, cut-tint and selection rules.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/pbr.wgsl"
+```
+
+### Step 37 · `crates/render/src/env_map.rs`
+
+Owns `EnvMap`, the `Rgba16Float` specular (`128²`, `6` mips) and irradiance (`16²`) cubes, the `Rg16Float` BRDF LUT, and the one-shot `encode_bake_once` that drops its pipelines after recording `43` passes.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/env_map.rs"
+```
+
+### Step 38 · `crates/render/src/shadow_map.rs`
+
+Defines `KEY_LIGHT_DIR`, the AABB-fitted reverse-Z `fit_light_frustum`, `ShadowKey` and the cached `2048²` `ShadowMap` whose `update` redraws the depth-only caster pass only when the key changes.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/shadow_map.rs"
+```
+
+### Step 39 · `crates/render/src/realistic.rs`
+
+Implements `RealisticPass`: the `128 B` `RealisticUniform`, revision-cached scene bounds, catcher placement under the lowest point, and the `fs_pbr` opaque, translucent and catcher pipelines that `FrameComposer` binds at `@group(1)`.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/realistic.rs"
 ```
 
 ## Run and observe

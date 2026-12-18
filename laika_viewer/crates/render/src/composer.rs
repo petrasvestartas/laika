@@ -1,10 +1,11 @@
-//! `FrameComposer`: unified Reverse-Z studio pass orchestrator owning `SceneGpu`,
-//! `SectionPass`, and `SsaoPass` for zero-alloc per-frame viewport & headless rendering.
+//! `FrameComposer`: unified Reverse-Z studio pass orchestrator owning `SceneGpu`, `SectionPass`,
+//! `SsaoPass`, and the lazily built `RealisticPass` for per-frame viewport & headless rendering.
 
 use crate::clip::SectionPass;
 use crate::device::{DisplayStyle, RenderDevice, RenderOptions};
 use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::pipelines::begin_cad_pass;
+use crate::realistic::RealisticPass;
 use crate::scene_gpu::SceneGpu;
 use crate::ssao::SsaoPass;
 use laika_viewer_geometry::{CPlane, OrbitCamera};
@@ -15,6 +16,8 @@ pub struct FrameComposer {
     pub gpu: SceneGpu,
     pub section: SectionPass,
     pub ssao: SsaoPass,
+    /// Built on the first `Realistic` frame and kept, so other styles never pay for it.
+    pub realistic: Option<RealisticPass>,
     ao_revision: u64,
     ao_doc_id: u64,
 }
@@ -28,6 +31,7 @@ impl FrameComposer {
             gpu,
             section,
             ssao,
+            realistic: None,
             ao_revision: 0,
             ao_doc_id: 0,
         }
@@ -59,6 +63,14 @@ impl FrameComposer {
         if solids {
             self.gpu.encode_cull(rd, enc, depth_view, cam, opts);
         }
+        let realistic = opts.style == DisplayStyle::Realistic;
+        if realistic {
+            let gpu = &self.gpu;
+            let real = self.realistic.get_or_insert_with(|| {
+                RealisticPass::new(rd, gpu.target_format(), gpu.bind_group_layout())
+            });
+            real.prepare(rd, enc, gpu, pkt, opts);
+        }
 
         let bg_f = if opts.style == DisplayStyle::Arctic {
             [0.949, 0.949, 0.941, 1.0]
@@ -73,8 +85,20 @@ impl FrameComposer {
         };
         {
             let mut pass = begin_cad_pass(enc, color_view, depth_view, Some(clear));
-            self.gpu
-                .draw_base_pass(&mut pass, opts.style, opts.opacity, opts.show_grid);
+            match self.realistic.as_ref().filter(|_| realistic) {
+                Some(real) => {
+                    if opts.show_grid {
+                        self.gpu.draw_grid(&mut pass);
+                    }
+                    real.draw_ground(&mut pass, self.gpu.frame_bind_group());
+                    let pipes = real.solid_pipes(opts.opacity);
+                    self.gpu.draw_solids(&mut pass, pipes, false, opts.opacity);
+                }
+                None => {
+                    self.gpu
+                        .draw_base_pass(&mut pass, opts.style, opts.opacity, opts.show_grid)
+                }
+            }
         }
         if solids {
             self.gpu.encode_learn(enc);

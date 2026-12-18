@@ -209,3 +209,29 @@ fn surfaces_ext_loft_sweep1_sweep2_network_4pt_and_revolve() {
     doc.selection.select_single(prof_ln, None);
     assert!(run_command_line(&mut doc, "Nurbs Surface Revolve 0,0,0 0,0,0 90").is_err());
 }
+
+#[test]
+fn realistic_display_style_reachable_by_id_alias_and_shorthand() {
+    use laika_viewer_render::DisplayStyle;
+    let mut doc = Document::new();
+    for line in [
+        "view.display_mode realistic",
+        "Realistic",
+        "Rendered",
+        "view rendered",
+    ] {
+        doc.display.style = DisplayStyle::Shaded;
+        let out = run_command_line(&mut doc, line).unwrap();
+        assert_eq!(out.command_id, "view.display_mode", "{line}");
+        assert_eq!(doc.display.style, DisplayStyle::Realistic, "{line}");
+    }
+    let json = run_by_id(
+        &mut doc,
+        "view.display_mode",
+        &json!({ "style": "Rendered" }),
+    )
+    .unwrap();
+    assert!(json.message.contains("Realistic"));
+    assert!(doc.display.uses_ao() && !doc.display.to_render_options().outlines);
+    assert!(run_command_line(&mut doc, "view.display_mode photoreal").is_err());
+}

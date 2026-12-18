@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `28` modules (`46` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum- and occlusion-culling tests.
+Complete all `32` modules (`53` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -16,7 +16,7 @@ Complete all `28` modules (`46` files) of `laika-viewer-render` with a cropped `
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **13 files** in `crates/render/`:
+Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **14 files** in `crates/render/`:
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/shaders/nurbs_pick.wgsl`
@@ -30,11 +30,12 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 10. `crates/render/src/cull_tests.rs`
 11. `crates/render/src/occlusion_tests.rs`
 12. `crates/render/src/occlusion_history_tests.rs`
-13. `crates/render/src/lib.rs`
+13. `crates/render/src/tests_realistic.rs`
+14. `crates/render/src/lib.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 13 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `28`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 14 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `32`-module crate root.
 
 ## Core code walkthrough
 
@@ -258,9 +259,17 @@ Checks that boxes revealed by a pan draw on the first frame, that camera cuts an
 --8<-- "laika_viewer/crates/render/src/occlusion_history_tests.rs"
 ```
 
-### Step 13 · `crates/render/src/lib.rs`
+### Step 13 · `crates/render/src/tests_realistic.rs`
 
-Declares all `28` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Checks the `Realistic` style headlessly: the reverse-Z light frustum convention, a box shadow that darkens only the catcher behind it, a sky-lit sphere, zero shadow redraws across an orbit, and byte-identical other styles after a `Realistic` frame, sharing one device without debug labels, which keeps them out of a Vulkan loader race between debug labelling and another test's driver enumeration.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/tests_realistic.rs"
+```
+
+### Step 14 · `crates/render/src/lib.rs`
+
+Declares all `32` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
@@ -289,6 +298,12 @@ The occlusion tests compare frames with `CullPass::occlusion` on and off byte fo
 cargo xtest -p laika-viewer-render -- occlusion --nocapture
 ```
 
+`realistic_box_shadow_darkens_only_the_catcher_behind_it` reads the catcher inside and outside a box's key-light shadow under a validation error scope, and `camera_orbit_reuses_the_cached_shadow_map_and_scene_edits_redraw_it` counts one shadow pass across five orbit frames, then one more for a scene edit and one for a clip plane:
+
+```sh
+cargo xtest -p laika-viewer-render -- tests_realistic --nocapture
+```
+
 Inspect `target/tutorial-05-pick.png` to verify `Arctic` GTAO creases, 3D floor contact shadows beneath the `[0, 0, 110]` `BRep` cube, and analytical `ribbon.wgsl` edges.
 
 ## Predict and try
@@ -312,4 +327,4 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 ## Validation
 
-Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, twelve passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling and occlusion tests from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.
+Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion and `Realistic` tests from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.

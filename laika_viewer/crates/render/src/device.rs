@@ -20,6 +20,7 @@ pub enum DisplayStyle {
     Wireframe = 2,
     Arctic = 3,
     XRay = 4,
+    Realistic = 5,
 }
 
 impl DisplayStyle {
@@ -30,7 +31,7 @@ impl DisplayStyle {
         !matches!(self, Self::Wireframe)
     }
     pub const fn draws_edges(self) -> bool {
-        !matches!(self, Self::Shaded)
+        !matches!(self, Self::Shaded | Self::Realistic)
     }
 }
 
@@ -101,7 +102,7 @@ impl RenderOptions {
     }
 
     pub const fn uses_ao(&self) -> bool {
-        matches!(self.style, DisplayStyle::Arctic) || self.shadows
+        matches!(self.style, DisplayStyle::Arctic | DisplayStyle::Realistic) || self.shadows
     }
 
     pub const fn uses_post_pass(&self) -> bool {
@@ -200,9 +201,13 @@ impl FrameUniform {
             cplane_y: v3w(cp.y_axis, step * maj),
             clip_planes,
             view_flags: [
-                b(opts.lighting),
+                b(opts.lighting || matches!(opts.style, DisplayStyle::Realistic)),
                 b(opts.backfaces),
-                if opts.show_edges { dpr } else { -dpr },
+                if opts.show_edges && !matches!(opts.style, DisplayStyle::Realistic) {
+                    dpr
+                } else {
+                    -dpr
+                },
                 opts.point_size.clamp(0.25, 16.0),
             ],
             clip_opts: [

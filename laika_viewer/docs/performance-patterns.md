@@ -179,3 +179,17 @@ Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, `Shaded`, t
 In the brick views, phase 1, the pyramid and phase 2 take `0.27–0.45 ms` and the color pass `0.05–0.12 ms`. Where occlusion does not pay, a normal frame costs `0.004–0.005 ms` more than frustum culling alone and a learning frame `0.08–0.17 ms` more, `0.01–0.02 ms` averaged over eight frames.
 
 One box per `≤ 3072`-index chunk limits what the pyramid can hide: a large chunk projects to a large rectangle and tests against a coarse mip, where any gap to the background (`0`) keeps it visible. Grids of small, separated boxes, seen whole or at a grazing angle, therefore stay on frustum culling. Compare both ways with `SceneGpu::cull.occlusion = false`, which keeps frustum culling.
+
+## Realistic display style
+
+`Realistic` ([Tutorial 4](journey/tutorial-four-render.md)) adds three costs to `Shaded`: a one-off image-based-lighting bake (`43` small passes on the first `Realistic` frame, never repeated), a heavier `fs_pbr` fragment (`9` comparison taps plus three filtered texture reads per pixel), and the GTAO pass it shares with `Arctic`. The `2048²` key-light shadow map is cached: it is redrawn only when the packet revision, geometry revision, scene bounds, anchor, light direction or clip planes change, so orbiting, panning and zooming draw no shadow casters at all. Its light frustum is fitted to the scene box, not the camera, so a cached map never shimmers.
+
+Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, timestamp queries around `FrameComposer::encode_cad_frame`, median of 50 orbit frames; ranges span three runs while the GPU clock moved):
+
+| Scene | `Shaded` | `Arctic` | `Realistic`, orbit | `Realistic`, edit every frame |
+| --- | ---: | ---: | ---: | ---: |
+| `250,000` box rows (`3.0M` triangles) | 0.75–1.00 ms | 0.97–1.31 ms | 1.08–1.43 ms | 1.64–1.99 ms |
+| `40,000` bricks, running bond, `40` courses (`0.48M` triangles) | 0.21–0.29 ms | 0.39–0.55 ms | 0.88–1.24 ms | 1.44–1.96 ms |
+| `400` Stanford bunnies (`2.0M` triangles) | 0.44–0.57 ms | 0.66–0.85 ms | 0.71–0.89 ms | 0.99–1.25 ms |
+
+The "edit every frame" column bumps the packet revision each frame, which forces the shadow pass: it draws every opaque triangle once more into a depth-only target, `0.3–0.6 ms` here. The shadow pass does not reuse the camera's culled chunks, because a caster outside the view can still throw a shadow into it; a light-space cull would change `cull.rs` and is not done. On the CPU an edit also recomputes the scene bounds over every visible row (about `7 ms` for `250,000` rows, on top of what `Arctic` already spends on its floor footprint). The brick wall costs the most per pixel because it covers much of the screen with lit, shadowed faces; scenes with fewer covered pixels stay close to `Arctic`.

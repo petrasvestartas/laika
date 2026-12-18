@@ -31,6 +31,13 @@ pub const NURBS_SURF_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/nurbs_surf.wgsl"),
 );
+pub const IBL_WGSL: &str = include_str!("shaders/ibl.wgsl");
+pub const REALISTIC_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/mesh.wgsl"),
+    include_str!("shaders/shadow.wgsl"),
+    include_str!("shaders/pbr.wgsl"),
+);
 pub const NURBS_CURVE_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/ribbon_aa.wgsl"),
@@ -55,6 +62,8 @@ mod tests {
             ("hzb.wgsl", HZB_WGSL),
             ("nurbs_surf.wgsl", NURBS_SURF_WGSL),
             ("nurbs_curve.wgsl", NURBS_CURVE_WGSL),
+            ("ibl.wgsl", IBL_WGSL),
+            ("realistic.wgsl", REALISTIC_WGSL),
         ] {
             let module = naga::front::wgsl::parse_str(src)
                 .unwrap_or_else(|e| panic!("{name} failed WGSL parse: {e}"));

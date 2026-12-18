@@ -152,6 +152,16 @@ impl ScenePacket {
         (amb, foot)
     }
 
+    /// World `AABB` (`mm`) of the visible solid rows, or `None` when no solid is shown.
+    pub fn solid_bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        self.visible_solid_boxes()
+            .into_iter()
+            .reduce(|(a, b), (c, d)| {
+                let lo = core::array::from_fn(|k| a[k].min(c[k]));
+                (lo, core::array::from_fn(|k| b[k].max(d[k])))
+            })
+    }
+
     pub fn ambient(&self) -> [f64; 3] {
         self.ambient_and_footprint().0
     }

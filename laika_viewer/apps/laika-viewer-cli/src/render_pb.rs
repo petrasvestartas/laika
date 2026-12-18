@@ -128,3 +128,39 @@ pub fn run_render_pb(args: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::cli_ops::run_exec;
+    use std::path::PathBuf;
+
+    #[test]
+    fn exec_renders_the_realistic_display_style_to_png() {
+        if laika_viewer_render::RenderDevice::open_headless().is_err() {
+            return;
+        }
+        let out = std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(
+                || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+                PathBuf::from,
+            )
+            .join("cli-realistic");
+        let mut pngs = Vec::new();
+        for style in ["shaded", "realistic"] {
+            let path = out.join(format!("{style}.png")).display().to_string();
+            let args = ["--cmd", "solid.box 0,0,0 300 200 250", "--cmd", "view.fit"];
+            let mut args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+            let style_cmd = format!("view.display_mode {style}");
+            args.extend(
+                [
+                    "--cmd", &style_cmd, "--width", "320", "--height", "200", "--render", &path,
+                ]
+                .map(str::to_owned),
+            );
+            run_exec(&args).unwrap();
+            pngs.push(std::fs::read(&path).unwrap());
+        }
+        assert!(pngs.iter().all(|p| p.starts_with(b"\x89PNG")));
+        assert_ne!(pngs[0], pngs[1]);
+    }
+}

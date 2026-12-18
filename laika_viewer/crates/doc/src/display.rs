@@ -122,7 +122,7 @@ impl Default for DisplaySettings {
 
 impl DisplaySettings {
     pub const fn uses_ao(&self) -> bool {
-        matches!(self.style, DisplayStyle::Arctic) || self.shadows
+        matches!(self.style, DisplayStyle::Arctic | DisplayStyle::Realistic) || self.shadows
     }
 
     pub const fn uses_post_pass(&self) -> bool {

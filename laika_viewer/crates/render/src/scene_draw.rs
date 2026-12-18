@@ -90,8 +90,7 @@ impl SceneGpu {
     ) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         if show_grid {
-            pass.set_pipeline(&self.grid_pipe);
-            pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
+            self.draw_grid(pass);
         }
         if !style.draws_solids() {
             return;
@@ -102,6 +101,29 @@ impl SceneGpu {
         } else {
             &self.translucent_pipe
         };
+        let opaque_pipe = if xray || opacity < 0.999 {
+            trans_pipe
+        } else {
+            &self.mesh_pipe
+        };
+        self.draw_solids(pass, [opaque_pipe, trans_pipe], xray, opacity);
+    }
+
+    pub fn draw_grid<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_pipeline(&self.grid_pipe);
+        pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
+    }
+
+    /// Draw opaque then translucent triangles with `[opaque_pipe, trans_pipe]`, then NURBS surfaces.
+    pub fn draw_solids<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        [opaque_pipe, trans_pipe]: [&'a wgpu::RenderPipeline; 2],
+        xray: bool,
+        opacity: f32,
+    ) {
+        pass.set_bind_group(0, &self.bind_group, &[]);
         let (total, opaque) = (self.index_count, self.opaque_index_count);
         if total > 0 && self.cull.active() {
             // The cull pass zeroes one pair: compacted survivors, or the full buffer when most survive.
@@ -110,11 +132,7 @@ impl SceneGpu {
             for (ibo, at) in [(&self.cull.out_buf, 0), (&self.index_buf, 40)] {
                 pass.set_index_buffer(ibo.slice(..), wgpu::IndexFormat::Uint32);
                 if opaque > 0 {
-                    pass.set_pipeline(if xray || opacity < 0.999 {
-                        trans_pipe
-                    } else {
-                        &self.mesh_pipe
-                    });
+                    pass.set_pipeline(opaque_pipe);
                     pass.draw_indexed_indirect(args, at);
                 }
                 if total > opaque {
@@ -126,11 +144,7 @@ impl SceneGpu {
             pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
             pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             if opaque > 0 {
-                pass.set_pipeline(if xray || opacity < 0.999 {
-                    trans_pipe
-                } else {
-                    &self.mesh_pipe
-                });
+                pass.set_pipeline(opaque_pipe);
                 pass.draw_indexed(0..opaque, 0, 0..1);
             }
             if total > opaque {
