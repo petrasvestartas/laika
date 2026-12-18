@@ -5,6 +5,30 @@ use crate::device::{MAX_GPU_BUFFER_BYTES, RenderDevice};
 use crate::nurbs_pass::MAX_VBO_CHUNK_BYTES;
 use crate::pipelines::{DEPTH_FORMAT, empty_buf, upload_or_dummy};
 
+pub(crate) fn cs_entry(binding: u32, ty: wgpu::BufferBindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// Bind the first `bytes` of `buffer`, clamped to its size.
+pub(crate) fn bind(binding: u32, buffer: &wgpu::Buffer, bytes: u64) -> wgpu::BindGroupEntry<'_> {
+    let size = std::num::NonZeroU64::new(bytes.min(buffer.size()));
+    let resource = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+        buffer,
+        offset: 0,
+        size,
+    });
+    wgpu::BindGroupEntry { binding, resource }
+}
+
 pub(crate) fn tex_bgl_entry(
     binding: u32,
     sample_type: wgpu::TextureSampleType,

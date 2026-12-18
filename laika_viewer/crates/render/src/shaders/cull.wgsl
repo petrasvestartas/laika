@@ -17,18 +17,25 @@ struct CullParams {
     opaque_chunks: u32,
     indices: u32,
     opaque_indices: u32,
+    // Depth target size, pyramid mips and `RESET` for the occlusion entry points.
+    width: u32,
+    height: u32,
+    mips: u32,
+    flags: u32,
 };
 
 @group(1) @binding(0) var<uniform> params: CullParams;
 @group(1) @binding(1) var<storage, read> chunks: array<CullChunk>;
 @group(1) @binding(2) var<storage, read> src_indices: array<u32>;
 // `[0, n)` offsets inside each block, `[n, n + blocks)` block sums (then block offsets),
-// `[n + blocks, 2n + blocks)` visible chunk ids in any order.
+// `[n + blocks, 2n + blocks)` visible chunk ids in any order, `[2n + blocks, 3n + blocks)` the
+// chunks visible last frame (`occlusion.wgsl`).
 @group(1) @binding(3) var<storage, read_write> offsets: array<u32>;
 @group(1) @binding(4) var<storage, read_write> out_indices: array<u32>;
 // Words `0..10`: opaque and translucent draws of the compacted buffer; `10..20`: the same ranges
-// of the full buffer (exactly one pair is non-zero); `20..23`: compaction dispatch; `23`: visible.
-@group(1) @binding(5) var<storage, read_write> args: array<atomic<u32>, 24>;
+// of the full buffer (exactly one pair is non-zero); `20..23`: compaction dispatch; `23`: visible;
+// `24..128`: occlusion draws and dispatches (`occlusion.wgsl`).
+@group(1) @binding(5) var<storage, read_write> args: array<atomic<u32>, 128>;
 
 const BLOCK: u32 = 256u;
 const MAX_GROUPS: u32 = 65535u;
@@ -93,23 +100,12 @@ fn scan_partial(t: u32) {
     }
 }
 
-@compute @workgroup_size(256)
-fn cs_cull(
-    @builtin(workgroup_id) wid: vec3<u32>,
-    @builtin(num_workgroups) nwg: vec3<u32>,
-    @builtin(local_invocation_index) t: u32,
-) {
+// Scan the kept index counts `v` of block `b` and list the kept chunks; every invocation calls it.
+fn keep_block(b: u32, t: u32, i: u32, v: u32) {
     let n = params.chunks;
-    let b = flat_id(wid, nwg);
-    let i = b * BLOCK + t;
-    var v = 0u;
     var slot = 0u;
-    if (i < n) {
-        let c = chunks[i];
-        if (chunk_visible(c)) {
-            v = c.count;
-            slot = atomicAdd(&wg_visible, 1u);
-        }
+    if (v > 0u) {
+        slot = atomicAdd(&wg_visible, 1u);
     }
     // One global atomic per workgroup instead of one per visible chunk.
     workgroupBarrier();
@@ -129,6 +125,24 @@ fn cs_cull(
     }
 }
 
+@compute @workgroup_size(256)
+fn cs_cull(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(num_workgroups) nwg: vec3<u32>,
+    @builtin(local_invocation_index) t: u32,
+) {
+    let b = flat_id(wid, nwg);
+    let i = b * BLOCK + t;
+    var v = 0u;
+    if (i < params.chunks) {
+        let c = chunks[i];
+        if (chunk_visible(c)) {
+            v = c.count;
+        }
+    }
+    keep_block(b, t, i, v);
+}
+
 fn store_pair(at: u32, opaque: u32, total: u32, on: bool) {
     let k = select(0u, 1u, on);
     var w = array<u32, 10>(opaque * k, k, 0u, 0u, 0u, (total - opaque) * k, k, opaque * k, 0u, 0u);
@@ -137,8 +151,8 @@ fn store_pair(at: u32, opaque: u32, total: u32, on: bool) {
     }
 }
 
-@compute @workgroup_size(256)
-fn cs_scan(@builtin(local_invocation_index) t: u32) {
+// Turn the block sums into block offsets; returns the kept index total to every invocation.
+fn scan_blocks(t: u32) -> u32 {
     let n = params.chunks;
     let nb = blocks();
     let per = (nb + BLOCK - 1u) / BLOCK;
@@ -157,8 +171,20 @@ fn cs_scan(@builtin(local_invocation_index) t: u32) {
         run += s;
     }
     storageBarrier();
+    return partial[BLOCK - 1u];
+}
+
+fn store_dispatch(at: u32, groups: u32) {
+    atomicStore(&args[at], min(groups, MAX_GROUPS));
+    atomicStore(&args[at + 1u], (groups + MAX_GROUPS - 1u) / MAX_GROUPS);
+    atomicStore(&args[at + 2u], 1u);
+}
+
+@compute @workgroup_size(256)
+fn cs_scan(@builtin(local_invocation_index) t: u32) {
+    let total = scan_blocks(t);
     if (t == 0u) {
-        let total = partial[BLOCK - 1u];
+        let n = params.chunks;
         let oc = params.opaque_chunks;
         var opaque = total;
         if (oc < n) {
@@ -171,10 +197,7 @@ fn cs_scan(@builtin(local_invocation_index) t: u32) {
         let full = total * 4u + vis * 128u >= params.indices * 3u;
         store_pair(0u, opaque, total, !full);
         store_pair(10u, params.opaque_indices, params.indices, full);
-        let groups = select((vis + PER_GROUP - 1u) / PER_GROUP, 0u, full);
-        atomicStore(&args[20], min(groups, MAX_GROUPS));
-        atomicStore(&args[21], (groups + MAX_GROUPS - 1u) / MAX_GROUPS);
-        atomicStore(&args[22], 1u);
+        store_dispatch(20u, select((vis + PER_GROUP - 1u) / PER_GROUP, 0u, full));
     }
 }
 

@@ -159,3 +159,23 @@ Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, `Shaded`, t
 Before the two-level scan and the full-buffer fallback, the `250,000`-row scene took 0.68–0.91 ms close up and 1.39 ms whole, and the dense scene 0.88 ms whole.
 
 Culling pays most for close views and costs about `0.03–0.07 ms` when everything is visible. The exception is about `10⁶` rows whose instance and chunk data (`~160 MB`) exceed the L2 cache: `cs_cull` alone then takes `0.45 ms`, and only hierarchical culling over groups of rows would avoid reading every row. Compare a scene both ways with `SceneGpu::cull.enabled` (`FrameComposer::gpu.cull.enabled = false` draws the full index buffer directly); the picture is identical either way.
+
+## GPU Hi-Z occlusion culling
+
+`OcclusionPass` ([Tutorial 4](journey/tutorial-four-render.md)) adds two-phase Hi-Z occlusion culling for opaque solids on scenes of at least `2²⁰` indices. Phase 1 draws last frame's visible opaque chunks depth-only, a compute pass reduces that depth to a farthest-depth pyramid, and phase 2 keeps the frustum survivors whose box is not behind the pyramid. The base pass then draws the survivors in their original order, so the picture is byte-identical with occlusion on or off. When phase 1 would cost more than it culls, the GPU turns occlusion off and the CPU, reading that decision back a few frames later, records frustum culling only plus a learning frame every eighth frame.
+
+Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, `Shaded`, timestamp queries around `encode_cad_frame`, median of 96 frames; the occlusion column's mean includes learning frames):
+
+| Scene | View | No culling | Frustum | Frustum + occlusion | Indices drawn (frustum → occlusion) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `240,000`-brick running-bond assembly (`8.6M` indices) | outside, oblique | 1.26 ms | 1.05 ms | 0.57 ms | `8.64M` → `0.96M` |
+| same | outside, front | 0.77 ms | 0.89 ms | 0.33 ms | `8.64M` → `0.24M` |
+| `250,000` box rows (`9.0M` indices) | whole scene | 0.55 ms | 0.69 ms | 0.70 ms (mean 0.71) | off: does not pay |
+| same | close | 0.53 ms | 0.10 ms | 0.10 ms (mean 0.11) | `864` (off) |
+| same | grazing | 0.55 ms | 0.69 ms | 0.69 ms (mean 0.71) | off: does not pay |
+| `1,024` rows × `256` boxes (`9.4M` indices) | whole scene | 0.55 ms | 0.58 ms | 0.58 ms (mean 0.59) | off: does not pay |
+| same | close | 0.48 ms | 0.07 ms | 0.07 ms (mean 0.08) | `3,072` (off) |
+
+In the brick views, phase 1, the pyramid and phase 2 take `0.27–0.45 ms` and the color pass `0.05–0.12 ms`. Where occlusion does not pay, a normal frame costs `0.004–0.005 ms` more than frustum culling alone and a learning frame `0.08–0.17 ms` more, `0.01–0.02 ms` averaged over eight frames.
+
+One box per `≤ 3072`-index chunk limits what the pyramid can hide: a large chunk projects to a large rectangle and tests against a coarse mip, where any gap to the background (`0`) keeps it visible. Grids of small, separated boxes, seen whole or at a grazing angle, therefore stay on frustum culling. Compare both ways with `SceneGpu::cull.occlusion = false`, which keeps frustum culling.

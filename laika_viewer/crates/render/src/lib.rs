@@ -15,7 +15,14 @@ pub mod device;
 pub mod diagram;
 pub mod edl;
 pub mod gizmo_gpu;
+pub mod hzb;
 pub mod nurbs_pass;
+pub mod occlusion;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod occlusion_history_tests;
+pub mod occlusion_mode;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod occlusion_tests;
 pub mod packet;
 pub(crate) mod pass_util;
 pub mod pick;

@@ -55,8 +55,9 @@ impl FrameComposer {
         self.gpu.set_pixels_per_point(ppp);
         self.gpu
             .prepare_frame_opts(rd, cam, cp, size_px, opts, gizmo);
-        if opts.style.draws_solids() {
-            self.gpu.cull.encode(enc);
+        let solids = opts.style.draws_solids();
+        if solids {
+            self.gpu.encode_cull(rd, enc, depth_view, cam, opts);
         }
 
         let bg_f = if opts.style == DisplayStyle::Arctic {
@@ -74,6 +75,9 @@ impl FrameComposer {
             let mut pass = begin_cad_pass(enc, color_view, depth_view, Some(clear));
             self.gpu
                 .draw_base_pass(&mut pass, opts.style, opts.opacity, opts.show_grid);
+        }
+        if solids {
+            self.gpu.encode_learn(enc);
         }
         self.section.encode_caps(
             rd, enc, &self.gpu, color_view, depth_view, cam, size_px, opts,

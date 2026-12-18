@@ -2,10 +2,10 @@
 //! drawn with `draw_indexed_indirect`: compacted pair at bytes `0`/`20`, full-buffer pair at `40`/`60`.
 
 use crate::packet::ScenePacket;
+use crate::pass_util::{bind, cs_entry as entry};
 use crate::pipelines::empty_buf;
 use crate::shaders::CULL_WGSL;
 use bytemuck::{Pod, Zeroable};
-use std::num::NonZeroU64;
 use wgpu::{BufferBindingType as B, BufferUsages as U};
 
 /// Indices per chunk: `1024` whole triangles, so a chunk never splits one.
@@ -72,48 +72,27 @@ pub fn build_chunks(pkt: &ScenePacket, opaque: u32) -> Option<(Vec<CullChunk>, u
     (next as usize == pkt.indices.len() && on_edge && dense).then_some((out, split as u32))
 }
 
-fn entry(binding: u32, ty: B) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
-        ty: wgpu::BindingType::Buffer {
-            ty,
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
-}
-
-fn bind(binding: u32, buffer: &wgpu::Buffer, bytes: u64) -> wgpu::BindGroupEntry<'_> {
-    let size = NonZeroU64::new(bytes.min(buffer.size()));
-    let resource = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-        buffer,
-        offset: 0,
-        size,
-    });
-    wgpu::BindGroupEntry { binding, resource }
-}
-
-fn groups(n: u32) -> (u32, u32) {
+pub(crate) fn groups(n: u32) -> (u32, u32) {
     (n.clamp(1, MAX_GROUPS), n.div_ceil(MAX_GROUPS).max(1))
 }
 
 pub struct CullPass {
     /// Off draws the full index buffer exactly as before; the picture is identical either way.
     pub enabled: bool,
+    /// Off keeps frustum culling only (`OcclusionPass`); the picture is identical either way.
+    pub occlusion: bool,
     supported: bool,
     max_binding: u64,
-    frame_bgl: wgpu::BindGroupLayout,
-    bgl: wgpu::BindGroupLayout,
-    pipes: [wgpu::ComputePipeline; 3],
-    params: wgpu::Buffer,
+    pub(crate) frame_bgl: wgpu::BindGroupLayout,
+    pub(crate) bgl: wgpu::BindGroupLayout,
+    pub(crate) pipes: [wgpu::ComputePipeline; 3],
+    pub(crate) params: wgpu::Buffer,
     chunk_buf: wgpu::Buffer,
     offset_buf: wgpu::Buffer,
     pub(crate) out_buf: wgpu::Buffer,
     pub(crate) args_buf: wgpu::Buffer,
-    dispatch_buf: wgpu::Buffer,
-    bgs: Option<BindGroups>,
+    pub(crate) dispatch_buf: wgpu::Buffer,
+    pub(crate) bgs: Option<BindGroups>,
     chunks: u32,
     index_bytes: u64,
 }
@@ -154,18 +133,19 @@ impl CullPass {
         let (st, ind) = (U::STORAGE, U::INDIRECT);
         Self {
             enabled: true,
+            occlusion: true,
             supported: lim.max_compute_workgroups_per_dimension >= MAX_GROUPS
                 && lim.max_storage_buffers_per_shader_stage >= 7,
             max_binding: lim.max_storage_buffer_binding_size,
             frame_bgl,
             bgl,
             pipes: [pipe("cs_cull"), pipe("cs_scan"), pipe("cs_compact")],
-            params: empty_buf(dev, "cull-params", U::UNIFORM, 16),
+            params: empty_buf(dev, "cull-params", U::UNIFORM, 32),
             chunk_buf: empty_buf(dev, "cull-chunks", st, 48),
             offset_buf: empty_buf(dev, "cull-offsets", st, 16),
             out_buf: empty_buf(dev, "cull-ibo", IBO_USAGE, 16),
-            args_buf: empty_buf(dev, "cull-args", st | ind | U::COPY_SRC, 96),
-            dispatch_buf: empty_buf(dev, "cull-dispatch", ind, 12),
+            args_buf: empty_buf(dev, "cull-args", st | ind | U::COPY_SRC, ARGS_BYTES),
+            dispatch_buf: empty_buf(dev, "cull-dispatch", ind, 36),
             bgs: None,
             chunks: 0,
             index_bytes: 0,
@@ -174,6 +154,15 @@ impl CullPass {
 
     pub fn active(&self) -> bool {
         self.enabled && self.bgs.is_some()
+    }
+
+    /// The `128` indirect argument words, read back by tests and benchmarks.
+    pub fn args_buf(&self) -> &wgpu::Buffer {
+        &self.args_buf
+    }
+
+    pub(crate) fn chunk_count(&self) -> u32 {
+        self.chunks
     }
 
     /// Rebuild chunks after a geometry change; `bufs` = frame, instances, translations, indices.
@@ -230,12 +219,12 @@ impl CullPass {
             label: Some("cull-bg"),
             layout: &self.bgl,
             entries: &[
-                bind(0, &self.params, 16),
+                bind(0, &self.params, 32),
                 bind(1, &self.chunk_buf, 48 * n),
                 bind(2, indices, self.index_bytes),
                 bind(3, &self.offset_buf, offset_bytes(self.chunks)),
                 bind(4, &self.out_buf, self.index_bytes),
-                bind(5, &self.args_buf, 96),
+                bind(5, &self.args_buf, ARGS_BYTES),
             ],
         });
         self.bgs = Some((frame_bg, bg));
@@ -254,6 +243,11 @@ impl CullPass {
         pass.set_pipeline(&self.pipes[1]);
         pass.dispatch_workgroups(1, 1, 1);
         drop(pass);
+        self.compact(enc, bgs);
+    }
+
+    /// Copy the kept chunks' indices in draw order, sized by the scan's dispatch words.
+    pub(crate) fn compact(&self, enc: &mut wgpu::CommandEncoder, bgs: &BindGroups) {
         // A buffer cannot be both the indirect source and a writable binding of one dispatch.
         enc.copy_buffer_to_buffer(&self.args_buf, 80, &self.dispatch_buf, 0, 12);
         let mut pass = begin(enc, bgs);
@@ -262,14 +256,20 @@ impl CullPass {
     }
 }
 
-/// Per-chunk offsets, block sums (`256` chunks a block) and the visible chunk list.
+/// Per-chunk offsets, block sums (`256` chunks a block), the visible chunk list and last frame's
+/// occlusion visibility.
 fn offset_bytes(n: u32) -> u64 {
-    4 * (2 * u64::from(n) + u64::from(n.div_ceil(256)))
+    4 * (3 * u64::from(n) + u64::from(n.div_ceil(256)))
 }
 
-type BindGroups = (wgpu::BindGroup, wgpu::BindGroup);
+/// `128` argument words: frustum draws and dispatches, then the occlusion ones.
+pub(crate) const ARGS_BYTES: u64 = 512;
+pub(crate) type BindGroups = (wgpu::BindGroup, wgpu::BindGroup);
 
-fn begin<'a>(enc: &'a mut wgpu::CommandEncoder, bgs: &BindGroups) -> wgpu::ComputePass<'a> {
+pub(crate) fn begin<'a>(
+    enc: &'a mut wgpu::CommandEncoder,
+    bgs: &BindGroups,
+) -> wgpu::ComputePass<'a> {
     let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
         label: Some("gpu-cull"),
         timestamp_writes: None,

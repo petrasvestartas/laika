@@ -4,6 +4,7 @@
 use crate::cull::CullPass;
 use crate::device::{FrameUniform, RenderDevice};
 use crate::nurbs_pass::NurbsGpuPass;
+use crate::occlusion::OcclusionPass;
 use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::pass_util::{sync_vbo_chunks, tex_bgl_entry, write_or_grow_buf};
@@ -28,6 +29,7 @@ pub struct SceneGpu {
     pub(crate) marker_chunks: Vec<(wgpu::Buffer, u32)>,
     pub(crate) nurbs: NurbsGpuPass,
     pub cull: CullPass,
+    pub(crate) occl: OcclusionPass,
     pub(crate) bind_layout: wgpu::BindGroupLayout,
     pub(crate) depth_bgl: wgpu::BindGroupLayout,
     pub(crate) bind_group: wgpu::BindGroup,
@@ -115,6 +117,8 @@ impl SceneGpu {
             };
             build_spec_pipeline(dev, &pl, spec)
         };
+        let cull = CullPass::new(dev);
+        let occl = OcclusionPass::new(dev, &cull, &bind_layout);
         let rib_spec = PipelineSpec {
             label: "ribbon",
             wgsl: RIBBON_WGSL,
@@ -131,7 +135,8 @@ impl SceneGpu {
             translation_buf,
             vertex_buf: empty_buf(dev, "mesh-vbo", vbo, 24),
             index_buf: empty_buf(dev, "mesh-ibo", ibo_usage(), 16),
-            cull: CullPass::new(dev),
+            cull,
+            occl,
             stroke_chunks: vec![(empty_buf(dev, "stroke-vbo", vbo, 48), 0)],
             marker_chunks: vec![(empty_buf(dev, "marker-vbo", vbo, 32), 0)],
             nurbs: NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt),
@@ -254,6 +259,7 @@ impl SceneGpu {
         ];
         if geom_changed {
             self.cull.upload(rd, pkt, self.opaque_index_count, bufs);
+            self.occl.reset = true;
         } else if rebind {
             self.cull.rebind(&rd.device, bufs);
         }
