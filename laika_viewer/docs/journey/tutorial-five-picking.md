@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `32` modules (`53` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests.
+Complete all `40` modules (`68` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, and compute point rasterizer parity, LOD and benchmark tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -16,7 +16,7 @@ Complete all `32` modules (`53` files) of `laika-viewer-render` with a cropped `
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **14 files** in `crates/render/`:
+Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **18 files** in `crates/render/`:
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/shaders/nurbs_pick.wgsl`
@@ -31,11 +31,15 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 11. `crates/render/src/occlusion_tests.rs`
 12. `crates/render/src/occlusion_history_tests.rs`
 13. `crates/render/src/tests_realistic.rs`
-14. `crates/render/src/lib.rs`
+14. `crates/render/src/points_test_util.rs`
+15. `crates/render/src/points_cs_tests.rs`
+16. `crates/render/src/points_lod_tests.rs`
+17. `crates/render/src/points_cs_bench.rs`
+18. `crates/render/src/lib.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 14 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `32`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 18 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `40`-module crate root.
 
 ## Core code walkthrough
 
@@ -267,9 +271,41 @@ Checks the `Realistic` style headlessly: the reverse-Z light frustum convention,
 --8<-- "laika_viewer/crates/render/src/tests_realistic.rs"
 ```
 
-### Step 14 · `crates/render/src/lib.rs`
+### Step 14 · `crates/render/src/points_test_util.rs`
 
-Declares all `32` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Shares the compute point fixtures: Morton-shuffled synthetic clouds, one label-free test device, an offscreen `FrameComposer` frame whose rasterizer can be switched, and statistics readback.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_test_util.rs"
+```
+
+### Step 15 · `crates/render/src/points_cs_tests.rs`
+
+Requires splat, `u64` and forced `u32` compute images to match pixel for pixel at `1 px` and default sizes, with EDL, occluding solids, clipping, hidden rows, highlights, two marker chunks, and picking.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs_tests.rs"
+```
+
+### Step 16 · `crates/render/src/points_lod_tests.rs`
+
+Checks level-ordered node tables and chunk-split batches, LOD point counts that shrink with distance within the budget, and frustum-culled batch counters.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_lod_tests.rs"
+```
+
+### Step 17 · `crates/render/src/points_cs_bench.rs`
+
+Times splats against `u64` and `u32` compute rasterization, LOD off and on, on a synthetic octree terrain at `1920×1080` with GPU timestamps (`--ignored`).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs_bench.rs"
+```
+
+### Step 18 · `crates/render/src/lib.rs`
+
+Declares all `40` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
@@ -304,6 +340,13 @@ cargo xtest -p laika-viewer-render -- occlusion --nocapture
 cargo xtest -p laika-viewer-render -- tests_realistic --nocapture
 ```
 
+The compute point tests render the same clouds with splats, the `u64` path and the forced `u32` WebGPU fallback and require identical pixels; the LOD tests read back the batch and node counters. The benchmark is ignored by default and takes the point counts (millions) and the adapter from the environment:
+
+```sh
+cargo xtest -p laika-viewer-render -- points --nocapture
+LAIKA_BENCH_POINTS=10,50 LAIKA_BENCH_ADAPTER=nvidia cargo xtest -p laika-viewer-render -- points_benchmark --ignored --nocapture
+```
+
 Inspect `target/tutorial-05-pick.png` to verify `Arctic` GTAO creases, 3D floor contact shadows beneath the `[0, 0, 110]` `BRep` cube, and analytical `ribbon.wgsl` edges.
 
 ## Predict and try
@@ -327,4 +370,4 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 ## Validation
 
-Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion and `Realistic` tests from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.
+Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic` and compute point tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.

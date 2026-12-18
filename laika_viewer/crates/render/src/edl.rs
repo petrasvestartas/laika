@@ -1,9 +1,11 @@
 //! `EdlPass`: PointCloud Eye-Dome Lighting (`fs_edl`) pass with cached `TextureView`s and
-//! `BindGroup` (`0` per-frame GPU allocations when `cloud_size` is unchanged).
+//! `BindGroup` (`0` per-frame GPU allocations when `cloud_size` is unchanged). Cloud points come
+//! from the compute rasterizer (`PointRaster`) when it runs, otherwise from splats.
 
 use crate::device::RenderDevice;
 use crate::pass_util::{build_entry_pipeline, create_tex_2d, tex_bgl_entry};
 use crate::pipelines::{DEPTH_FORMAT, begin_cad_pass, bgl_entry};
+use crate::points_cs::PointRaster;
 use crate::scene_gpu::SceneGpu;
 use crate::shaders::CLIP_WGSL;
 use bytemuck::{Pod, Zeroable};
@@ -103,6 +105,7 @@ pub struct EdlPass {
     cloud_depth_view: wgpu::TextureView,
     bg_edl: wgpu::BindGroup,
     cloud_size: [u32; 2],
+    pub points: PointRaster,
 }
 
 impl EdlPass {
@@ -130,12 +133,13 @@ impl EdlPass {
             label: Some("edl-clip"),
             source: wgpu::ShaderSource::Wgsl(CLIP_WGSL.into()),
         });
-        Self::from_shared(dev, fmt, bgl, &pl, &sh)
+        Self::from_shared(dev, fmt, scene_bgl, bgl, &pl, &sh)
     }
 
     pub(crate) fn from_shared(
         dev: &wgpu::Device,
         fmt: wgpu::TextureFormat,
+        scene_bgl: &wgpu::BindGroupLayout,
         bgl: wgpu::BindGroupLayout,
         pl: &wgpu::PipelineLayout,
         sh: &wgpu::ShaderModule,
@@ -161,6 +165,7 @@ impl EdlPass {
             cloud_depth_view,
             bg_edl,
             cloud_size: [4, 4],
+            points: PointRaster::new(dev, fmt, scene_bgl),
         }
     }
 
@@ -195,19 +200,21 @@ impl EdlPass {
             self.release_if_idle(&rd.device);
             return;
         }
+        let sz = [w.max(1), h.max(1)];
         if edl <= 1.0e-4 || !gpu.has_point_cloud() {
             self.release_if_idle(&rd.device);
+            let cs = self.points.encode(rd, enc, gpu, depth_v, sz, true);
             let mut pass = begin_cad_pass(enc, color_v, depth_v, None);
-            gpu.draw_points_pass(&mut pass);
+            self.draw_points(&mut pass, gpu, cs);
             return;
         }
-        let sz = [w.max(1), h.max(1)];
         self.resize_targets(&rd.device, sz);
+        let cs = self.points.encode(rd, enc, gpu, depth_v, sz, false);
         {
             let clear = Some(wgpu::Color::TRANSPARENT);
             let mut pass =
                 begin_cad_pass(enc, &self.cloud_color_view, &self.cloud_depth_view, clear);
-            gpu.draw_points_pass(&mut pass);
+            self.draw_points(&mut pass, gpu, cs);
         }
         let ubo = CapUniform::build(cam, gpu.rebase.anchor_mm, sz, 0, edl);
         rd.queue
@@ -217,5 +224,13 @@ impl EdlPass {
         pass.set_bind_group(0, gpu.frame_bind_group(), &[]);
         pass.set_bind_group(1, &self.bg_edl, &[]);
         pass.draw(0..3, 0..1);
+    }
+
+    fn draw_points<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, gpu: &'a SceneGpu, cs: bool) {
+        if cs {
+            self.points.draw(pass, gpu);
+        } else {
+            gpu.draw_points_pass(pass);
+        }
     }
 }

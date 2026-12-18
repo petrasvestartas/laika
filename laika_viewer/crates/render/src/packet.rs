@@ -4,7 +4,7 @@
 pub(crate) use crate::gizmo_gpu::GizmoOverlayGpu;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
 use laika_viewer_mesh::{
-    FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, NurbsGpuTable,
+    CloudNode, FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, NurbsGpuTable,
     StrokeSegment,
 };
 
@@ -53,6 +53,8 @@ pub struct ScenePacket {
     pub solid_min_z_mm: Option<f64>,
     pub strokes: Vec<StrokeSegment>,
     pub markers: Vec<MarkerDot>,
+    /// Octree nodes over `markers` (global `first`/`parent`) for the GPU point LOD.
+    pub cloud_nodes: Vec<CloudNode>,
     pub nurbs: NurbsGpuTable,
     pub instances: Vec<InstanceRow>,
     pub world_translations_mm: Vec<[f64; 3]>,

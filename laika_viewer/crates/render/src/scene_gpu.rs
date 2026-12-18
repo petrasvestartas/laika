@@ -22,7 +22,7 @@ pub struct SceneGpu {
     pub(crate) target_format: wgpu::TextureFormat,
     pub(crate) frame_buf: wgpu::Buffer,
     pub(crate) instance_buf: wgpu::Buffer,
-    translation_buf: wgpu::Buffer,
+    pub(crate) translation_buf: wgpu::Buffer,
     pub(crate) vertex_buf: wgpu::Buffer,
     pub(crate) index_buf: wgpu::Buffer,
     pub(crate) stroke_chunks: Vec<(wgpu::Buffer, u32)>,

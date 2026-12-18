@@ -56,6 +56,7 @@ impl FrameComposer {
     ) {
         let ppp = ppp.clamp(0.5, 8.0);
         self.gpu.upload(rd, pkt, cam.target_mm());
+        self.section.edl.points.prepare(rd, pkt, opts);
         self.gpu.set_pixels_per_point(ppp);
         self.gpu
             .prepare_frame_opts(rd, cam, cp, size_px, opts, gizmo);

@@ -97,7 +97,8 @@ pub(crate) fn write_or_grow_buf<T: bytemuck::Pod>(
     true
 }
 
-/// Sync `<= 128 MiB` paged `VERTEX` buffer chunks in-place without reallocating fitting pages.
+/// Sync `<= 128 MiB` paged `VERTEX` buffer chunks in-place without reallocating fitting pages;
+/// `STORAGE` lets the compute point resolve read marker chunks too.
 pub(crate) fn sync_vbo_chunks<T: bytemuck::Pod>(
     rd: &RenderDevice,
     chunks: &mut Vec<(wgpu::Buffer, u32)>,
@@ -105,7 +106,7 @@ pub(crate) fn sync_vbo_chunks<T: bytemuck::Pod>(
     slice: &[T],
     min_bytes: u64,
 ) {
-    let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
+    let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE;
     if slice.is_empty() {
         if chunks.is_empty() {
             chunks.push((empty_buf(&rd.device, label, usage, min_bytes), 0));

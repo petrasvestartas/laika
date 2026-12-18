@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-mesh` (`17` files) with byte-exact `Pod` GPU records, `oct32` and `oct16×2` normal codecs, `50 m` `AnchorRebase` translations, rational `NurbsGpuTable` span descriptors (`order ≤ 8`) with stack `cox_de_boor_f64` fallback, control-hull `fast_geometry_bounds`, `BRep` and `Mesh` crease extraction, and `PointCloud` splat spacing.
+Build `laika-viewer-mesh` (`18` files) with byte-exact `Pod` GPU records, `oct32` and `oct16×2` normal codecs, `50 m` `AnchorRebase` translations, rational `NurbsGpuTable` span descriptors (`order ≤ 8`) with stack `cox_de_boor_f64` fallback, control-hull `fast_geometry_bounds`, `BRep` and `Mesh` crease extraction, and `PointCloud` splat spacing with Morton-ordered, batch-shuffled octree nodes.
 
 ![BRep block with hole, BRep torus, and NURBS spiral rail](../screenshots/tutorials/t03.png)
 
@@ -17,7 +17,7 @@ Build `laika-viewer-mesh` (`17` files) with byte-exact `Pod` GPU records, `oct32
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tutorial-two-geometry.md), depending only on `laika-viewer-model`, `laika_rs`, and `bytemuck`). Owns **17 files** in `crates/mesh/`:
+Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tutorial-two-geometry.md), depending only on `laika-viewer-model`, `laika_rs`, and `bytemuck`). Owns **18 files** in `crates/mesh/`:
 
 1. `crates/mesh/Cargo.toml`
 2. `crates/mesh/src/lib.rs`
@@ -30,12 +30,13 @@ Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tut
 9. `crates/mesh/src/nurbs_eval.rs`
 10. `crates/mesh/src/nurbs_ext.rs`
 11. `crates/mesh/src/curves.rs`
-12. `crates/mesh/src/cloud_ext.rs`
-13. `crates/mesh/src/brep_ext.rs`
-14. `crates/mesh/src/mesh_edges.rs`
-15. `crates/mesh/src/mesh_ext.rs`
-16. `crates/mesh/src/extract.rs`
-17. `crates/mesh/src/tests_mesh.rs`
+12. `crates/mesh/src/cloud_order.rs`
+13. `crates/mesh/src/cloud_ext.rs`
+14. `crates/mesh/src/brep_ext.rs`
+15. `crates/mesh/src/mesh_edges.rs`
+16. `crates/mesh/src/mesh_ext.rs`
+17. `crates/mesh/src/extract.rs`
+18. `crates/mesh/src/tests_mesh.rs`
 
 ### Appending `mesh` to the root workspace
 
@@ -116,17 +117,24 @@ Tessellating smooth bicubic surfaces into dense CPU triangle arrays multiplies u
 - **Basis recurrence & quotient rule:** `cox_de_boor_f32` computes basis values `b[0..order]` and first derivatives `db[0..order]` on the final `j == deg` pass, and `eval_surface_uv` differentiates `S(u, v) = s.xyz / w` via `du = (su.xyz · w - s.xyz · su.w) / w²` and `dv = (sv.xyz · w - s.xyz · sv.w) / w²` before crossing `du × dv`.
 - **Higher-order fallback (`9 ≤ order ≤ 16`):** Spans above `MAX_GPU_NURBS_ORDER` (`8`) evaluate on stack arrays via `cox_de_boor_f64` (`nurbs_eval.rs`) and `push_cpu_surface_fallback` (`nurbs_spans.rs`).
 
-### `PointCloud` splat spacing, control-hull bounds, and `50 m` `AnchorRebase` (`crates/mesh/src/cloud_ext.rs:10:90`, `crates/mesh/src/bounds_fast.rs:8:95`, `crates/mesh/src/rebase.rs:13:75`)
+### `PointCloud` splat spacing, control-hull bounds, and `50 m` `AnchorRebase` (`crates/mesh/src/cloud_ext.rs:12:99`, `crates/mesh/src/cloud_order.rs:87:117`, `crates/mesh/src/bounds_fast.rs:8:95`, `crates/mesh/src/rebase.rs:13:75`)
 
 Point clouds, bounding-box queries, and survey-coordinate transforms all touch large coordinate arrays. Reading contiguous `PointCloud` slices directly, bounding CAD objects from their control hulls, and subtracting a camera-nearby `f64` anchor keep extraction fast and sub-micrometre accurate.
 
 ![f32 survey quantization at 10 km vs camera-anchored f64 rebasing](../screenshots/tutorials/explain-03-rebase.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 10–90 of `crates/mesh/src/cloud_ext.rs`. Type the full file in [Step 12 · `cloud_ext.rs`](#step-12-cratesmeshsrccloud_extrs).
+    Read-only excerpt: lines 12–99 of `crates/mesh/src/cloud_ext.rs`. Type the full file in [Step 13 · `cloud_ext.rs`](#step-13-cratesmeshsrccloud_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/cloud_ext.rs:10:90"
+--8<-- "laika_viewer/crates/mesh/src/cloud_ext.rs:12:99"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 87–117 of `crates/mesh/src/cloud_order.rs`. Type the full file in [Step 12 · `cloud_order.rs`](#step-12-cratesmeshsrccloud_orderrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/cloud_order.rs:87:117"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -144,6 +152,7 @@ Point clouds, bounding-box queries, and survey-coordinate transforms all touch l
 ```
 
 - **Manifold splat spacing (`cloud_ext.rs`):** `push_point_cloud` reads `cloud.coords()`, `cloud.colors()`, and `cloud.normals()` slices (`sub_id = cloud.point_id(i)` across LOD prefixes) and stores negative world spacing `radius_px = -√((e[0] · e[1]) / drawn)` from the two largest `AABB` extents so `point.wgsl` distinguishes world-sized splats from positive-radius CAD `Point` markers.
+- **Octree nodes in shuffled Morton batches (`cloud_order.rs`):** `cloud_nodes` keeps the `laika_rs` octree nodes inside the emitted prefix (a node follows its ancestors, so every kept node keeps its parent), and `order_cloud` reorders each node's markers with `morton_shuffle`: a 63-bit Morton sort makes every `128`-point batch spatially compact for one bounding-box test, and a seeded Fisher–Yates shuffle of whole batches spreads neighbouring batches across the frame so compute-rasterizer atomics rarely collide.
 - **Control-hull bounds (`bounds_fast.rs`):** `fast_geometry_bounds` envelopes NURBS curves/surfaces and `BRep`s via their control points (by the convex-hull property of non-negative rational B-splines) and scans up to `65,536` strided points on `PointCloud`s.
 - **Split `f64` rebasing (`rebase.rs`):** `split_world_xform` separates the `3×3` linear part into `[f32; 16]` and keeps `[f64; 3]` world translations; `AnchorRebase` updates `anchor_mm` only when the camera moves beyond `REANCHOR_STEP_MM = 50_000.0` (`50 m`), keeping `f32` offsets within `1 ULP ≤ 2⁻⁸ mm ≈ 3.91 µm`.
 
@@ -154,21 +163,21 @@ Clean CAD wireframes show outer boundaries and sharp creases while hiding smooth
 ![Trimmed BRep 2D pcurve quartile test and oct16×2 crease culling](../screenshots/tutorials/explain-03-brep-creases.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 201–262 of `crates/mesh/src/brep_ext.rs`. Type the full file in [Step 13 · `brep_ext.rs`](#step-13-cratesmeshsrcbrep_extrs).
+    Read-only excerpt: lines 201–262 of `crates/mesh/src/brep_ext.rs`. Type the full file in [Step 14 · `brep_ext.rs`](#step-14-cratesmeshsrcbrep_extrs).
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:201:262"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 11–45 of `crates/mesh/src/mesh_edges.rs`. Type the full file in [Step 14 · `mesh_edges.rs`](#step-14-cratesmeshsrcmesh_edgesrs).
+    Read-only excerpt: lines 11–45 of `crates/mesh/src/mesh_edges.rs`. Type the full file in [Step 15 · `mesh_edges.rs`](#step-15-cratesmeshsrcmesh_edgesrs).
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/mesh_edges.rs:11:45"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 94–138 of `crates/mesh/src/mesh_edges.rs`. Type the full file in [Step 14 · `mesh_edges.rs`](#step-14-cratesmeshsrcmesh_edgesrs).
+    Read-only excerpt: lines 94–138 of `crates/mesh/src/mesh_edges.rs`. Type the full file in [Step 15 · `mesh_edges.rs`](#step-15-cratesmeshsrcmesh_edgesrs).
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/mesh_edges.rs:94:138"
@@ -267,7 +276,15 @@ Extracts `Point`, `Line`, `Polyline`, and `NurbsCurve` primitives with `1.5 px` 
 --8<-- "laika_viewer/crates/mesh/src/curves.rs"
 ```
 
-### Step 12 · `crates/mesh/src/cloud_ext.rs`
+### Step 12 · `crates/mesh/src/cloud_order.rs`
+
+Defines `CloudNode` octree ranges and the Morton sort plus `128`-point batch shuffle that the compute point rasterizer reads one batch per workgroup.
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/cloud_order.rs"
+```
+
+### Step 13 · `crates/mesh/src/cloud_ext.rs`
 
 Extracts `PointCloud` splats from `coords()`, `colors()`, and `normals()` slices into `MarkerDot` records with negative 2D manifold spacing `radius_px`.
 
@@ -275,7 +292,7 @@ Extracts `PointCloud` splats from `coords()`, `colors()`, and `normals()` slices
 --8<-- "laika_viewer/crates/mesh/src/cloud_ext.rs"
 ```
 
-### Step 13 · `crates/mesh/src/brep_ext.rs`
+### Step 14 · `crates/mesh/src/brep_ext.rs`
 
 Tessellates `BRep` faces via `bounded_face_meshes` (`5°` → `15°` → `30°`), builds `O(F + E)` edge adjacency, and suppresses `pcurve` tangent and periodic seams.
 
@@ -283,7 +300,7 @@ Tessellates `BRep` faces via `bounded_face_meshes` (`5°` → `15°` → `30°`)
 --8<-- "laika_viewer/crates/mesh/src/brep_ext.rs"
 ```
 
-### Step 14 · `crates/mesh/src/mesh_edges.rs`
+### Step 15 · `crates/mesh/src/mesh_edges.rs`
 
 Welds polygonal `Mesh` face and hole rings inline in `EdgeEntry` (`10⁻⁶ · diag` quantization) using Newell polygon normals.
 
@@ -291,7 +308,7 @@ Welds polygonal `Mesh` face and hole rings inline in `EdgeEntry` (`10⁻⁶ · d
 --8<-- "laika_viewer/crates/mesh/src/mesh_edges.rs"
 ```
 
-### Step 15 · `crates/mesh/src/mesh_ext.rs`
+### Step 16 · `crates/mesh/src/mesh_ext.rs`
 
 Extracts polygonal `Mesh` triangles, area-weighted smooth open shells, deterministic sorted creases (`CREASE_COS`), and `oct16×2` closed-solid facing pairs.
 
@@ -299,7 +316,7 @@ Extracts polygonal `Mesh` triangles, area-weighted smooth open shells, determini
 --8<-- "laika_viewer/crates/mesh/src/mesh_ext.rs"
 ```
 
-### Step 16 · `crates/mesh/src/extract.rs`
+### Step 17 · `crates/mesh/src/extract.rs`
 
 Defines `ExtractLimits`, `DisplayBatch`, layer colour inheritance, `grow_bounds_xyz` with `local_origin_mm` rebasing above `65,536 mm`, and `extract_geometry` across all `11` `laika_rs::Geometry` variants.
 
@@ -307,7 +324,7 @@ Defines `ExtractLimits`, `DisplayBatch`, layer colour inheritance, `grow_bounds_
 --8<-- "laika_viewer/crates/mesh/src/extract.rs"
 ```
 
-### Step 17 · `crates/mesh/src/tests_mesh.rs`
+### Step 18 · `crates/mesh/src/tests_mesh.rs`
 
 Verifies `BRep` boxes, cylinders, and multi-face seams, `NurbsSurface` and `NurbsCurve` GPU span tables, perforated vault `Mesh` creases, LOD `PointCloud` spacing, and `NaN` rejection.
 

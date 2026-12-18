@@ -31,6 +31,18 @@ pub mod pick;
 pub mod pick_async;
 pub(crate) mod pick_pipes;
 pub mod pipelines;
+pub mod points_cs;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod points_cs_bench;
+pub(crate) mod points_cs_data;
+pub(crate) mod points_cs_gpu;
+pub mod points_cs_pipes;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod points_cs_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod points_lod_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod points_test_util;
 pub mod realistic;
 pub mod scene_draw;
 pub mod scene_gpu;
@@ -56,6 +68,8 @@ pub use pick::pick_id_at;
 pub use pick::{EDGE_SUB_TAG, PICK_RADIUS, PickFilter, PickHit, PickWindow, decode_pick_window};
 pub use pick_async::{AsyncPicker, HarvestedPick, PickKind};
 pub use pipelines::{DEPTH_FORMAT, begin_cad_pass};
+pub use points_cs::{PointLod, PointPath, PointRaster, PointRasterMode};
+pub use points_cs_pipes::POINT_RASTER_FEATURES;
 pub use realistic::RealisticPass;
 pub use scene_gpu::SceneGpu;
 pub use snapshot::encode_rgba_png;

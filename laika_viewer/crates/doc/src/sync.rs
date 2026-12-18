@@ -8,10 +8,10 @@ use crate::world::{instance_rgba, row_geometry};
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
-    ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
-    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR, FLAG_POINT_CLOUD,
-    FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, GpuVertex, InstanceRow, MarkerDot,
-    StrokeSegment, split_world_xform,
+    CloudNode, ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID,
+    FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR,
+    FLAG_POINT_CLOUD, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, GpuVertex, InstanceRow,
+    MarkerDot, NO_PARENT, StrokeSegment, split_world_xform,
 };
 use laika_viewer_model::{EntityId, LayerId, Result};
 use laika_viewer_render::{RowSpan, ScenePacket};
@@ -221,6 +221,14 @@ impl Document {
             let s1 = packet.strokes.len() as u32;
             let m0 = packet.markers.len() as u32;
             if rec.text.is_none() || sel_set.contains(&rec.id) {
+                let n0 = packet.cloud_nodes.len() as u32;
+                packet
+                    .cloud_nodes
+                    .extend(batch.cloud_nodes.iter().map(|n| CloudNode {
+                        first: n.first + m0,
+                        parent: n.parent.checked_add(n0).unwrap_or(NO_PARENT),
+                        ..*n
+                    }));
                 packet
                     .markers
                     .extend(batch.markers.iter().map(|m| MarkerDot {

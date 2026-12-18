@@ -4,6 +4,7 @@
 use crate::bounds_fast::{fast_geometry_bounds, shift_geometry_f64};
 use crate::brep_ext::push_brep;
 use crate::cloud_ext::push_point_cloud;
+use crate::cloud_order::CloudNode;
 use crate::curves::{
     feature_outline_facing, push_coord_segments, push_line, push_nurbs_curve, push_point,
     push_polyline, push_raw_segments, resolve_stroke_color,
@@ -44,6 +45,7 @@ pub struct DisplayBatch {
     pub indices: Vec<u32>,
     pub strokes: Vec<StrokeSegment>,
     pub markers: Vec<MarkerDot>,
+    pub cloud_nodes: Vec<CloudNode>,
     pub nurbs: NurbsGpuTable,
     pub snap_endpoints: Vec<[f64; 3]>,
     pub local_bounds: AABB,
@@ -58,6 +60,7 @@ impl Default for DisplayBatch {
             indices: Vec::new(),
             strokes: Vec::new(),
             markers: Vec::new(),
+            cloud_nodes: Vec::new(),
             nurbs: NurbsGpuTable::default(),
             snap_endpoints: Vec::new(),
             local_bounds: AABB::empty(),

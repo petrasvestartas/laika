@@ -13,6 +13,7 @@
 pub mod bounds_fast;
 pub mod brep_ext;
 pub mod cloud_ext;
+pub mod cloud_order;
 pub mod curves;
 pub mod extract;
 pub mod layout;
@@ -28,6 +29,7 @@ pub mod rebase;
 mod tests_mesh;
 
 pub use bounds_fast::fast_geometry_bounds;
+pub use cloud_order::{CLOUD_BATCH, CloudNode, NO_PARENT, morton_shuffle};
 pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
 pub use layout::{
     FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_CONTACT, FLAG_EDGE_OVERRIDE,

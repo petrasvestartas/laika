@@ -193,3 +193,24 @@ Frame GPU time on a local RTX 4080 Laptop GPU (Vulkan, `1920×1080`, timestamp q
 | `400` Stanford bunnies (`2.0M` triangles) | 0.44–0.57 ms | 0.66–0.85 ms | 0.71–0.89 ms | 0.99–1.25 ms |
 
 The "edit every frame" column bumps the packet revision each frame, which forces the shadow pass: it draws every opaque triangle once more into a depth-only target, `0.3–0.6 ms` here. The shadow pass does not reuse the camera's culled chunks, because a caster outside the view can still throw a shadow into it; a light-space cull would change `cull.rs` and is not done. On the CPU an edit also recomputes the scene bounds over every visible row (about `7 ms` for `250,000` rows, on top of what `Arctic` already spends on its floor footprint). The brick wall costs the most per pixel because it covers much of the screen with lit, shadowed faces; scenes with fewer covered pixels stay close to `Arctic`.
+
+## Compute point rasterization
+
+`PointRaster` ([Tutorial 4](journey/tutorial-four-render.md)) draws cloud points with compute shaders (Schütz, Kerbl & Wimmer 2021): each point performs one `atomicMax` on a `(depth << 32) | index` key per covered pixel, and a full-screen pass resolves the winners into colour and depth. Browsers without 64-bit atomics run the same key as a `u32` depth pass followed by an id pass. GPU LOD selects octree nodes by projected spacing (`1 px`) within a `12M`-point budget. A compaction pass then keeps the visible `128`-point batches, so the raster dispatch skips the culled ones.
+
+Whole-frame GPU time on a synthetic `200 m` terrain quadtree (`16,384`-point Morton-shuffled nodes) seen whole from `260 m`. Measured at `1920×1080`, `Shaded`, EDL `0.25`, with timestamp queries around `encode_cad_frame`; each value is the median of 20 frames (NVIDIA) or 10 frames (Intel). About `99.5%` of the points lie in the view. Size `1 px` is `point_size = 0.25` (one pixel per point); the default `point_size = 1.0` covers a `5`-pixel cross.
+
+| Adapter | Points | Size | Splats | Compute `u32` | Compute `u64` | `u32` + LOD | `u64` + LOD |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| RTX 4080 Laptop (Vulkan) | `10M` | `1 px` | 7.3 ms | 1.0 ms | 0.62 ms | 0.40 ms | 0.33 ms |
+| same | `10M` | default | 5.6 ms | 1.3 ms | 0.78 ms | 0.54 ms | 0.38 ms |
+| same | `50M` | `1 px` | 28.3 ms | 4.2 ms | 2.4 ms | 0.58 ms | 0.48 ms |
+| same | `50M` | default | 32.2 ms | 5.6 ms | 3.1 ms | 0.71 ms | 0.52 ms |
+| same | `100M` | `1 px` | 65.8 ms | 7.9 ms | 4.3 ms | 0.79 ms | 0.64 ms |
+| same | `100M` | default | 92.9 ms | 10.9 ms | 5.8 ms | 0.91 ms | 0.68 ms |
+| Intel RPL-S iGPU (Vulkan, no `u64` atomics) | `10M` | `1 px` | 83.6 ms | 27.8 ms | — | 10.3 ms | — |
+| same | `10M` | default | 100.7 ms | 53.3 ms | — | 19.0 ms | — |
+| same | `50M` | `1 px` | 402.6 ms | 125.0 ms | — | 12.1 ms | — |
+| same | `50M` | default | 518.1 ms | 230.4 ms | — | 20.4 ms | — |
+
+With LOD on, `2.75M` points (`168` nodes) are selected in this view at every cloud size, so frame time stops growing with the cloud. The `u64` path runs at about half the `u32` cost, because the fallback projects every point twice. Without LOD, the RTX 4080 runs `7–16×` faster than splats on the `u64` path and `4–9×` faster on the `u32` path. The Intel iGPU's `u32` path runs `2–3×` faster than splats. On the Intel adapter the `100M` run was killed by its `10 GiB` memory cap: the integrated GPU's buffers live in system memory, so this row was not measured. Reproduce with `LAIKA_BENCH_POINTS=10,50,100 cargo xtest -p laika-viewer-render -- points_benchmark --ignored --nocapture` (`LAIKA_BENCH_ADAPTER=intel` selects the iGPU). `PointRaster::mode` or `LAIKA_POINT_RASTER=splat|compute64|compute32` forces a path. The compute path keeps a packed `12 B` position copy per point in addition to the `32 B` marker (`1.2 GB` extra for `100M` points), and a `w × h × 8 B` pixel buffer (`16.6 MB` at `1920×1080`).

@@ -1,6 +1,8 @@
 //! Zero-allocation `PointCloud` splat extraction (`push_point_cloud`), reading `coords()`,
-//! `colors()`, and `normals()` slices directly without per-point `Point`/`Color` heap `String`s.
+//! `colors()`, and `normals()` slices directly without per-point `Point`/`Color` heap `String`s,
+//! then emitting the octree `CloudNode`s and shuffled Morton order the GPU LOD reads.
 
+use crate::cloud_order::{cloud_nodes, order_cloud};
 use crate::extract::{DisplayBatch, ExtractLimits, grow_bounds_xyz};
 use crate::layout::{MarkerDot, pack_rgba8};
 use crate::octahedral::{NO_NORMAL, OCT_NORMAL_UNLIT, oct32_encode};
@@ -86,5 +88,12 @@ pub(crate) fn push_point_cloud(
     for m in &mut out.markers[base..] {
         m.radius_px = neg_r;
     }
+    let nodes = if cloud.has_lod() && step == 1 {
+        cloud_nodes(cloud, end, base)
+    } else {
+        Vec::new()
+    };
+    order_cloud(&mut out.markers[base..], &nodes, base);
+    out.cloud_nodes.extend(nodes);
     Ok(())
 }

@@ -172,6 +172,7 @@ fn estimate_batch_bytes(b: &DisplayBatch) -> usize {
         + b.indices.len() * 4
         + b.strokes.len() * 48
         + b.markers.len() * 32
+        + b.cloud_nodes.len() * 20
         + b.nurbs.cvs.len() * 16
         + b.nurbs.knots.len() * 4
         + b.nurbs.curves.len() * 48

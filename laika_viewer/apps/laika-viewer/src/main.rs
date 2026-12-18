@@ -101,6 +101,7 @@ mod desktop {
                 .with_title("Laika Viewer")
                 .with_inner_size(WIN_SIZE),
             renderer: eframe::Renderer::Wgpu,
+            wgpu_options: point_raster_wgpu(),
             ..Default::default()
         };
         eframe::run_native(
@@ -116,6 +117,24 @@ mod desktop {
             }),
         )
         .map_err(|e| format!("eframe window error: {e}"))
+    }
+
+    /// Request 64-bit atomics when the adapter has them, so clouds use the one-pass compute path.
+    fn point_raster_wgpu() -> eframe::egui_wgpu::WgpuConfiguration {
+        use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
+        use eframe::wgpu::Features;
+        let mut setup = WgpuSetupCreateNew::without_display_handle();
+        let base = std::sync::Arc::clone(&setup.device_descriptor);
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut desc = base(adapter);
+            let int64 = Features::SHADER_INT64 | Features::SHADER_INT64_ATOMIC_MIN_MAX;
+            desc.required_features |= adapter.features() & int64;
+            desc
+        });
+        WgpuConfiguration {
+            wgpu_setup: WgpuSetup::CreateNew(setup),
+            ..Default::default()
+        }
     }
 
     struct DesktopShell {

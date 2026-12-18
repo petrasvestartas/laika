@@ -130,8 +130,14 @@ fn point_cloud_encodes_negative_spacing_and_lod_point_ids_while_cad_point_is_pos
     };
     push_point_cloud(&mut b1, &cloud, 0, [0.8; 4], lim).unwrap();
     assert_eq!(b1.markers.len(), 25);
-    for (k, m) in b1.markers.iter().enumerate() {
-        assert_eq!(m.sub_id, cloud.point_id(k));
+    let mut ids: Vec<u32> = b1.markers.iter().map(|m| m.sub_id).collect();
+    ids.sort_unstable();
+    let mut want: Vec<u32> = (0..25).map(|k| cloud.point_id(k)).collect();
+    want.sort_unstable();
+    assert_eq!(ids, want);
+    let nodes = &b1.cloud_nodes;
+    assert!(!nodes.is_empty() && nodes.iter().map(|n| n.count).sum::<u32>() == 25);
+    for m in &b1.markers {
         let orig = &pts[m.sub_id as usize];
         assert!((m.position[0] - orig[0] as f32).abs() < 1.0e-4 && m.radius_px < 0.0);
     }

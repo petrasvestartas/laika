@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the `21` core modules and `17` WGSL shader files of `laika-viewer-render` (`39` files) orchestrated by `FrameComposer` for GPU frustum- and Hi-Z occlusion-culled, camera-rebased Reverse-Z solids, the image-based-lit `Realistic` style with a cached key-light shadow map, vertex-shader NURBS surfaces and curves, `128 MiB`-paged `TriangleStrip` Potree EDL splats, analytical pixel-square edge ribbons, multi-plane `R16Float` section caps, the `123`-line `CPlane` grid, `Arctic` GTAO, and the `4×` MSAA Gumball.
+Build the `25` core modules and `24` WGSL shader files of `laika-viewer-render` (`50` files) orchestrated by `FrameComposer` for GPU frustum- and Hi-Z occlusion-culled, camera-rebased Reverse-Z solids, the image-based-lit `Realistic` style with a cached key-light shadow map, compute-shader point rasterization with GPU octree LOD, vertex-shader NURBS surfaces and curves, `128 MiB`-paged `TriangleStrip` Potree EDL splats, analytical pixel-square edge ribbons, multi-plane `R16Float` section caps, the `123`-line `CPlane` grid, `Arctic` GTAO, and the `4×` MSAA Gumball.
 
 ![McNeel Rhino3D-style Arctic GTAO crease and floor contact shadows over a bicubic NURBS wave canopy, revolved NURBS vessel, cylindrical BRep columns, and finite CPlane grid](../screenshots/tutorials/t04.png)
 
@@ -16,7 +16,7 @@ Build the `21` core modules and `17` WGSL shader files of `laika-viewer-render` 
 - **Stage 1 (`SceneGpu::draw_base_pass` + `NurbsGpuPass::draw_surfaces`):** Clears color and `Depth32Float` (`0.0`), draws the `123`-instance `CPlane` grid (`grid.wgsl`, `depth_write = false`), draws the compacted `mesh.wgsl` opaque then translucent triangles with `draw_indexed_indirect`, and evaluates rational NURBS surfaces directly in `nurbs_surf.wgsl` (`draw(0..6, 0..opaque_q)` then `opaque_q..total_q`).
 - **Stage 2 (`SectionPass::encode_caps`):** Accumulates `-1/+1` closed-solid ray crossings per active clip plane (`0..6`) into offscreen `R16Float` `counts_tex` (`clip.wgsl` `vs_count`/`fs_count`), then resolves hatched caps (`fs_cap`) with `@builtin(frag_depth) = z_ndc` into `Depth32Float` before ambient occlusion runs.
 - **Stage 3 (`SsaoPass::encode`):** Detaches hardware depth so `ssao.wgsl` reads `Depth32Float` at `@group(0) @binding(0)`, evaluating DPR-scaled `R8Unorm` Jimenez GTAO (`z > 0`), `24`-tap (`8×3`) 3D floor contact shadows (`z ≤ 0`), bilateral `ping` → `pong` filtering, sky `discard`, and exterior (`zc ≤ 0`) silhouettes, shrinking `ping`/`pong` to `16×16` (`512 B`) via `release_if_idle` when inactive.
-- **Stage 4 (`EdlPass::encode` via `SectionPass::encode_points_edl`):** Draws `4`-vertex `TriangleStrip` (`0..4`) `MarkerDot` chunks directly into the main pass when Eye-Dome Lighting is off (`edl ≤ 10⁻⁴` or `!has_point_cloud()`, shrinking `cloud_*_tex` to `4×4`), or into isolated `cloud_color_tex` + `cloud_depth_tex` followed by scale-invariant logarithmic `fs_edl`.
+- **Stage 4 (`EdlPass::encode` via `SectionPass::encode_points_edl`):** Draws `4`-vertex `TriangleStrip` (`0..4`) `MarkerDot` chunks directly into the main pass when Eye-Dome Lighting is off (`edl ≤ 10⁻⁴` or `!has_point_cloud()`, shrinking `cloud_*_tex` to `4×4`), or into isolated `cloud_color_tex` + `cloud_depth_tex` followed by scale-invariant logarithmic `fs_edl`. Cloud points of `≤ 1 px` instead take the compute path (`PointRaster::encode`): GPU LOD selects octree nodes, `cs_compact` keeps visible `128`-point batches, the raster keeps the nearest point per pixel with `atomicMax`, and `fs_resolve` writes colour and `frag_depth` where the splats would have.
 - **Stage 5 (`SceneGpu::encode_overlay_pass` + `NurbsGpuPass::draw_curves`):** Detaches hardware depth and reuses a cached `depth_bg` bind group (`scene_depth`), drawing paged `9`-vertex `ribbon.wgsl` strokes and shader-evaluated `nurbs_curve.wgsl` curves against 2-tap screen-affine plane depth (`plane_z`).
 - **Stage 6 (`SceneGpu::draw_gizmo_pass`):** Renders the 13-handle 3D Gumball (`gizmo.wgsl`) into a cropped, `64 px`-aligned, `2×`-supersampled `4× MSAA` sub-tile with private `Depth32Float` (`Clear(0.0)`), then un-premultiplies and composites the resolved tile over the viewport.
 
@@ -26,7 +26,7 @@ Build the `21` core modules and `17` WGSL shader files of `laika-viewer-render` 
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **39 files** in `crates/render/`:
+Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **50 files** in `crates/render/`:
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
@@ -67,10 +67,21 @@ Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo
 37. `crates/render/src/env_map.rs`
 38. `crates/render/src/shadow_map.rs`
 39. `crates/render/src/realistic.rs`
+40. `crates/render/src/shaders/points_box.wgsl`
+41. `crates/render/src/shaders/points_raster.wgsl`
+42. `crates/render/src/shaders/points_cs64.wgsl`
+43. `crates/render/src/shaders/points_cs32.wgsl`
+44. `crates/render/src/shaders/points_lod.wgsl`
+45. `crates/render/src/shaders/points_compact.wgsl`
+46. `crates/render/src/shaders/points_resolve.wgsl`
+47. `crates/render/src/points_cs_data.rs`
+48. `crates/render/src/points_cs_pipes.rs`
+49. `crates/render/src/points_cs_gpu.rs`
+50. `crates/render/src/points_cs.rs`
 
 ### Append-only checkpoint slice (`Stage 04`)
 
-Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 21-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `32` modules), and re-export `render` from `src/lib.rs`:
+Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 25-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `40` modules), and re-export `render` from `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in root Cargo.toml:
@@ -86,7 +97,7 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 32 modules in Tutorial 5 Step 14):
+// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 40 modules in Tutorial 5 Step 18):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod clip;
 pub mod composer;
@@ -102,6 +113,10 @@ pub mod occlusion_mode;
 pub mod packet;
 pub(crate) mod pass_util;
 pub mod pipelines;
+pub mod points_cs;
+pub(crate) mod points_cs_data;
+pub(crate) mod points_cs_gpu;
+pub mod points_cs_pipes;
 pub mod realistic;
 pub mod scene_draw;
 pub mod scene_gpu;
@@ -120,7 +135,7 @@ pub use laika_viewer_render as render;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:113:221`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:72:98`, `crates/render/src/composer.rs:14:149`)
+### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:113:221`, `crates/render/src/packet.rs:11:41`, `crates/render/src/pass_util.rs:72:98`, `crates/render/src/composer.rs:14:150`)
 
 Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumball drags while headless CLI snapshots render the exact same passes once. `FrameComposer` unifies `SceneGpu`, `SectionPass`, and `SsaoPass` behind a single `encode_cad_frame` entry point, while `write_or_grow_buf` and cached `BindGroup`s avoid per-frame GPU buffer or descriptor allocations whenever existing capacity suffices.
 
@@ -150,10 +165,10 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 14–149 of `crates/render/src/composer.rs`. Type the full file in [Step 33 · `composer.rs`](#step-33-cratesrendersrccomposerrs).
+    Read-only excerpt: lines 14–150 of `crates/render/src/composer.rs`. Type the full file in [Step 33 · `composer.rs`](#step-33-cratesrendersrccomposerrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/composer.rs:14:149"
+--8<-- "laika_viewer/crates/render/src/composer.rs:14:150"
 ```
 
 - **`RowSpan` & Arvo `O(1)` bounds (`packet.rs`):** `RowSpan` records per-instance `[start, end)` ranges across `vertices`, `indices`, `strokes`, `markers`, `nurbs_crv`, and `nurbs_srf` for `O(hit)` CPU marquee, lasso, and ray queries, while `row_world_bounds` transforms `local_bounds[row]` in `18` multiplications and `ambient_and_footprint` computes `[r_ao, r_gnd, floor]` plus the XY `footprint` circle in one `O(instances)` pass.
@@ -267,17 +282,17 @@ Frustum culling still draws every chunk inside the view, so a dense brick assemb
 - **Indirect gating:** `cs_gate` writes the phase-1 dispatch sizes, which are copied into `CullPass`'s dispatch buffer, so an occlusion-off frame on the GPU dispatches zero workgroups without a CPU round trip; `cs_cull_p2` tests the pyramid only while `ON` is set and writes next frame's bits.
 - **Limits:** One box per `≤ 3072`-index chunk; a large chunk projects to a large rectangle and tests against a coarse mip, so thin occluders with gaps (a grid of small far boxes, grazing views) rarely hide anything and occlusion stays off. The pays-or-not decision reaches the CPU a few frames late, and each learning frame costs up to about `0.17 ms` at `1920×1080`.
 
-### WGSL vertex-shader NURBS evaluation & `128 MiB`-paged VBO chunks (`crates/render/src/pass_util.rs:100:133`, `crates/render/src/nurbs_pass.rs:117:202`, `crates/render/src/shaders/nurbs_surf.wgsl:95:166`)
+### WGSL vertex-shader NURBS evaluation & `128 MiB`-paged VBO chunks (`crates/render/src/pass_util.rs:76:110`, `crates/render/src/nurbs_pass.rs:117:202`, `crates/render/src/shaders/nurbs_surf.wgsl:95:166`)
 
 Large point clouds and dense line drawings can exceed WebGPU's `256 MiB` per-buffer binding limit, while smooth CAD surfaces evaluate most compactly from their control nets. `sync_vbo_chunks` pages large `VERTEX` arrays into `≤ 128 MiB` chunks, and `NurbsGpuPass` evaluates `NurbsGpuTable` span buffers directly in `nurbs_surf.wgsl` and `nurbs_curve.wgsl`.
 
 ![GPU rational 4×4 NURBS surface and curve evaluation and 128 MiB paged VBO chunking](../screenshots/tutorials/explain-04-gpu-nurbs-eval.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 100–133 of `crates/render/src/pass_util.rs`. Type the full file in [Step 19 · `pass_util.rs`](#step-19-cratesrendersrcpass_utilrs).
+    Read-only excerpt: lines 124–157 of `crates/render/src/pass_util.rs`. Type the full file in [Step 19 · `pass_util.rs`](#step-19-cratesrendersrcpass_utilrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pass_util.rs:100:133"
+--8<-- "laika_viewer/crates/render/src/pass_util.rs:124:157"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -321,24 +336,24 @@ Both polygonal `StrokeSegment` wires (`ribbon.wgsl`) and shader-evaluated NURBS 
 
 - **Unit-pixel-square `box_cdf` & 2-tap `plane_z`:** `band_area(d, hw, g)` integrates the exact overlap of pixel square `[-0.5, +0.5]²` with a stroke of half-width `hw` along normal `g` (`FILTER_REACH = 0.70711`). `vs_main` culls solid creases whose `oct16×2` adjacent normals both face away (`dot < -0.035`), and `plane_z` extrapolates cliff-guarded depth slopes from `centre ± nrm · reach` so coplanar board seams stay crisp without pushing solid triangles backward.
 
-### `4`-vertex `TriangleStrip` Potree splats & `EdlPass` Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:45:140`, `crates/render/src/edl.rs:182:220`, `crates/render/src/shaders/clip.wgsl:169:202`)
+### `4`-vertex `TriangleStrip` Potree splats & `EdlPass` Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:45:164`, `crates/render/src/edl.rs:187:227`, `crates/render/src/shaders/clip.wgsl:169:202`)
 
 Unlit LiDAR and photogrammetry scans read as flat colour washes unless depth discontinuities between neighboring splat layers are shaded. `point.wgsl` expands each `MarkerDot` as a 4-corner `TriangleStrip` quad, and `EdlPass` (`edl.rs`) isolates point-cloud depth in `cloud_depth_tex` so logarithmic Eye-Dome Lighting never darkens CAD backgrounds or silhouettes.
 
 ![Integer pixel-snapped Potree splat discs and scale-invariant Reverse-Z Eye-Dome Lighting](../screenshots/tutorials/explain-04-potree-edl.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 45–140 of `crates/render/src/shaders/point.wgsl`. Type the full file in [Step 9 · `point.wgsl`](#step-9-cratesrendersrcshaderspointwgsl).
+    Read-only excerpt: lines 45–164 of `crates/render/src/shaders/point.wgsl`. Type the full file in [Step 9 · `point.wgsl`](#step-9-cratesrendersrcshaderspointwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:45:140"
+--8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:45:164"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 182–220 of `crates/render/src/edl.rs`. Type the full file in [Step 30 · `edl.rs`](#step-30-cratesrendersrcedlrs).
+    Read-only excerpt: lines 187–227 of `crates/render/src/edl.rs`. Type the full file in [Step 30 · `edl.rs`](#step-30-cratesrendersrcedlrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/edl.rs:182:220"
+--8<-- "laika_viewer/crates/render/src/edl.rs:187:227"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -350,6 +365,60 @@ Unlit LiDAR and photogrammetry scans read as flat colour washes unless depth dis
 
 - **4-corner `TriangleStrip` splats (`point.wgsl`):** `point_pipe` draws `0..4` per point with bit tests `(corner & 1u)` and `(corner & 2u)`, snapping negative world-spacing splats (`d.radius_px < 0`) to integer `[px_i - ir, px_i + ir + 1]` boxes (`alpha = 1.0`) and tagging smooth-ringed CAD `Point` markers with `alpha = 0.5`.
 - **`EdlPass` idle release & logarithmic `fs_edl`:** When `edl ≤ 10⁻⁴` or `!gpu.has_point_cloud()`, `EdlPass::encode` shrinks `cloud_color_tex` and `cloud_depth_tex` to `4×4` via `release_if_idle` and draws directly into the main pass; otherwise `fs_edl` accumulates 4-neighbor Reverse-Z `log2` depth steps (`rgb *= max(exp(-sum * 75.0 * edl), 0.25)`).
+
+### Compute point rasterization: `atomicMax` depth + id, `u32` fallback, batch compaction & GPU octree LOD (`crates/render/src/shaders/points_cs64.wgsl:7:29`, `crates/render/src/shaders/points_cs32.wgsl:7:49`, `crates/render/src/shaders/points_compact.wgsl:28:60`, `crates/render/src/shaders/points_lod.wgsl:33:90`, `crates/render/src/shaders/points_resolve.wgsl:50:61`, `crates/render/src/points_cs.rs:129:205`)
+
+A `1 px` splat still costs a `4`-vertex strip, triangle setup and a fragment per point, so tens of millions of points saturate the fixed-function rasterizer. Following Schütz, Kerbl & Wimmer (*Rendering Point Clouds with Compute Shaders and Vertex Order Optimization*, 2021), `PointRaster` projects each cloud point in a compute shader and keeps the nearest one per pixel in a storage buffer with one atomic; a full-screen resolve then writes colour and depth into the same targets the splats would have used.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 7–29 of `crates/render/src/shaders/points_cs64.wgsl`. Type the full file in [Step 42 · `points_cs64.wgsl`](#step-42-cratesrendersrcshaderspoints_cs64wgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_cs64.wgsl:7:29"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 7–49 of `crates/render/src/shaders/points_cs32.wgsl`. Type the full file in [Step 43 · `points_cs32.wgsl`](#step-43-cratesrendersrcshaderspoints_cs32wgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_cs32.wgsl:7:49"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 28–60 of `crates/render/src/shaders/points_compact.wgsl`. Type the full file in [Step 45 · `points_compact.wgsl`](#step-45-cratesrendersrcshaderspoints_compactwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_compact.wgsl:28:60"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 33–90 of `crates/render/src/shaders/points_lod.wgsl`. Type the full file in [Step 44 · `points_lod.wgsl`](#step-44-cratesrendersrcshaderspoints_lodwgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_lod.wgsl:33:90"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 50–61 of `crates/render/src/shaders/points_resolve.wgsl`. Type the full file in [Step 46 · `points_resolve.wgsl`](#step-46-cratesrendersrcshaderspoints_resolvewgsl).
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_resolve.wgsl:50:61"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 129–205 of `crates/render/src/points_cs.rs`. Type the full file in [Step 50 · `points_cs.rs`](#step-50-cratesrendersrcpoints_csrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs.rs:129:205"
+```
+
+- **Depth-then-id `u64` key (`points_cs64.wgsl`):** Reverse-Z makes the larger depth the nearer one, and positive `f32` bit patterns order like the floats, so `atomicMax((bitcast<u32>(z) << 32) | gid)` keeps the nearest point and, at equal depth, the larger marker index: the same point a `GreaterEqual` splat draw keeps, because the later-drawn splat wins a tie. `cloud_splat` and `dot_clip` are shared with `point.wgsl`, so both paths cover identical integer pixel discs, and a plain `atomicLoad` skips the atomic when a nearer point already won.
+- **`u32` WebGPU fallback (`points_cs32.wgsl`):** WebGPU has no 64-bit atomics. Each pixel keeps two words; `cs_depth32` takes the nearest depth with `atomicMax`, and `cs_id32` projects again so only points at exactly that depth offer their index. The result equals the `u64` key bit for bit at the cost of a second projection. `PointRaster` picks the `u64` path only when the device has `SHADER_INT64 | SHADER_INT64_ATOMIC_MIN_MAX` (`POINT_RASTER_FEATURES`, requested only when the adapter offers both).
+- **Scene depth and EDL:** Without EDL the raster reads the main `Depth32Float` (`textureLoad`) and drops points behind solids, like `GreaterEqual`; with EDL the points land in the cleared `cloud_*_tex` targets, so `fs_edl` shades the resolved depth exactly as it shades splat depth.
+- **Batch compaction (`points_compact.wgsl`):** One thread per `128`-point Morton batch rejects batches whose node the LOD skipped, hidden rows, boxes outside the frustum (inflated by `SPLAT_MARGIN_PX = 9` pixels of splat radius) and the `box_occluded` Hi-Z hook (`false` until a depth pyramid exists), appends the survivors, and `cs_args` writes the indirect `(x, y, 1)` raster size, so culled batches cost no raster workgroup.
+- **GPU octree LOD (`points_lod.wgsl`):** Nodes are uploaded sorted by level. One `256`-thread workgroup walks the levels; a node is a candidate when its parent refined, its row is shown and its box is in view, and it refines while its projected point spacing (`spacing_px`, from the nearest box corner) exceeds `PointLod::spacing_px`. An inclusive prefix sum over each block's candidate counts admits nodes in `(level, index)` order until `PointLod::budget`, so the selection never depends on thread timing; root nodes always draw.
+- **Resolve (`points_resolve.wgsl`):** A full-screen triangle reads the winning `(id, depth)`, fetches the `MarkerDot` from one of `4` bound marker chunks, colours it with `dot_color` (tint, Lambert, selection and hover) and writes `frag_depth`, so EDL, section caps and ribbons see splat-identical depth. CAD `Point` markers (positive radius) keep their splats and are drawn after the resolve.
+- **When `Auto` keeps splats:** Above `AUTO_MAX_POINT_SIZE = 1.0` (`RenderOptions::point_size`) each point covers a large disc that fixed-function rasterization fills faster than a per-point loop; buffers that would exceed `max_storage_buffer_binding_size` (positions, batches, nodes, or the `w × h × 8 B` pixel buffer) also fall back to splats. Splats and GPU picking draw every uploaded point; LOD thins only the compute path.
 
 ### `R16Float` ray-crossing section caps & `123`-line `CPlane` grid (`crates/render/src/shaders/clip.wgsl:52:64`, `85:167`, `crates/render/src/shaders/grid.wgsl:27:130`)
 
@@ -556,7 +625,7 @@ Extrudes `9`-vertex `StrokeSegment` capsules and arrowheads with `oct16×2` back
 
 ### Step 9 · `crates/render/src/shaders/point.wgsl`
 
-Renders `4`-vertex `TriangleStrip` integer-snapped Potree splats at unbiased `ndc.z` alongside smooth-ringed CAD `Point` markers tagged with `alpha = 0.5`.
+Renders `4`-vertex `TriangleStrip` integer-snapped Potree splats at unbiased `ndc.z` alongside smooth-ringed CAD `Point` markers tagged with `alpha = 0.5`; `dot_clip`, `cloud_splat` and `dot_color` are shared with the compute point rasterizer.
 
 ```wgsl
 --8<-- "laika_viewer/crates/render/src/shaders/point.wgsl"
@@ -620,7 +689,7 @@ Extends the cull program with the phase-1 gate, cull and scan kernels, the conse
 
 ### Step 17 · `crates/render/src/shaders.rs`
 
-Composes all eleven studio WGSL programs from `common.wgsl`, `ribbon_aa.wgsl`, and pass shaders via `concat!(include_str!(...))` and validates them under `naga`.
+Composes all eighteen studio WGSL programs from `common.wgsl`, `ribbon_aa.wgsl`, and pass shaders via `concat!(include_str!(...))` and validates them under `naga` (`points_cs64.wgsl` with the `SHADER_INT64` capabilities).
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/shaders.rs"
@@ -724,7 +793,7 @@ Implements `SceneGpu` frame-uniform preparation and the Reverse-Z base (indirect
 
 ### Step 30 · `crates/render/src/edl.rs`
 
-Defines the `80 B` `CapUniform` and `EdlPass` with cached `cloud_color_view` / `cloud_depth_view` bind groups and `release_if_idle` (`4×4`) bypass when EDL is inactive.
+Defines the `80 B` `CapUniform` and `EdlPass` with cached `cloud_color_view` / `cloud_depth_view` bind groups and `release_if_idle` (`4×4`) bypass when EDL is inactive, drawing cloud points through `PointRaster` (compute) or splats.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/edl.rs"
@@ -800,6 +869,93 @@ Implements `RealisticPass`: the `128 B` `RealisticUniform`, revision-cached scen
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/realistic.rs"
+
+### Step 40 · `crates/render/src/shaders/points_box.wgsl`
+
+Declares the `PointBatch` and `CloudNode` records, the per-chunk `RasterParams`, row-transformed node boxes, the inflated frustum test, the `box_occluded` Hi-Z hook and projected node spacing.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_box.wgsl"
+```
+
+### Step 41 · `crates/render/src/shaders/points_raster.wgsl`
+
+Projects one point of a kept batch per thread with the shared `dot_clip` and `cloud_splat`, and maps footprint offsets to pixel indices behind the disc, viewport and scene-depth tests.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_raster.wgsl"
+```
+
+### Step 42 · `crates/render/src/shaders/points_cs64.wgsl`
+
+Keeps the nearest point per pixel with one `atomicMax` on the `u64` depth-then-id key.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_cs64.wgsl"
+```
+
+### Step 43 · `crates/render/src/shaders/points_cs32.wgsl`
+
+Splits the key into a `u32` depth pass and an id pass for browsers without 64-bit atomics.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_cs32.wgsl"
+```
+
+### Step 44 · `crates/render/src/shaders/points_lod.wgsl`
+
+Selects octree nodes level by level by projected spacing, frustum and point budget in one workgroup.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_lod.wgsl"
+```
+
+### Step 45 · `crates/render/src/shaders/points_compact.wgsl`
+
+Keeps visible batches of selected nodes and writes the indirect raster dispatch size.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_compact.wgsl"
+```
+
+### Step 46 · `crates/render/src/shaders/points_resolve.wgsl`
+
+Turns each pixel's winning marker index into colour and `frag_depth` in a full-screen pass.
+
+```wgsl
+--8<-- "laika_viewer/crates/render/src/shaders/points_resolve.wgsl"
+```
+
+### Step 47 · `crates/render/src/points_cs_data.rs`
+
+Builds level-ordered node tables, implicit nodes for clouds without an octree, splat runs for CAD points, and chunk-split `128`-point batches.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs_data.rs"
+```
+
+### Step 48 · `crates/render/src/points_cs_pipes.rs`
+
+Creates the bind-group layouts and the LOD, compaction, raster and resolve pipelines, building the `u64` raster only on devices with `POINT_RASTER_FEATURES`.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs_pipes.rs"
+```
+
+### Step 49 · `crates/render/src/points_cs_gpu.rs`
+
+Uploads per-chunk positions and batches, sizes the per-pixel buffer within the storage-binding limit, and caches bind groups by buffer identity.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs_gpu.rs"
+```
+
+### Step 50 · `crates/render/src/points_cs.rs`
+
+Chooses splats, `u64` or `u32` per frame, rebuilds tables per geometry revision, and records the LOD, compaction, raster and resolve work.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/points_cs.rs"
 ```
 
 ## Run and observe

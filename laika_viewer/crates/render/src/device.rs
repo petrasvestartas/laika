@@ -255,7 +255,8 @@ impl RenderDevice {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("laika-viewer-headless"),
-                required_features: wgpu::Features::empty(),
+                required_features: adapter.features()
+                    & crate::points_cs_pipes::POINT_RASTER_FEATURES,
                 required_limits: limits,
                 memory_hints: wgpu::MemoryHints::Performance,
                 ..Default::default()

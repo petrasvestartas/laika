@@ -86,7 +86,7 @@ impl SectionPass {
         let cap_bgs = core::array::from_fn(|p| {
             make_sec_bg(dev, &bgl, &ubo_bufs[p], &counts_view, &dummy_depth_view)
         });
-        let edl = EdlPass::from_shared(dev, fmt, bgl.clone(), &pl, &sh);
+        let edl = EdlPass::from_shared(dev, fmt, scene_bgl, bgl.clone(), &pl, &sh);
         Self {
             count_pipe: build_entry_pipeline(
                 dev,

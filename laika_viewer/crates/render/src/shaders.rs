@@ -38,6 +38,36 @@ pub const REALISTIC_WGSL: &str = concat!(
     include_str!("shaders/shadow.wgsl"),
     include_str!("shaders/pbr.wgsl"),
 );
+pub const POINTS_CS32_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/point.wgsl"),
+    include_str!("shaders/points_box.wgsl"),
+    include_str!("shaders/points_raster.wgsl"),
+    include_str!("shaders/points_cs32.wgsl"),
+);
+/// Needs `SHADER_INT64` and `SHADER_INT64_ATOMIC_MIN_MAX`; built only on devices with both.
+pub const POINTS_CS64_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/point.wgsl"),
+    include_str!("shaders/points_box.wgsl"),
+    include_str!("shaders/points_raster.wgsl"),
+    include_str!("shaders/points_cs64.wgsl"),
+);
+pub const POINTS_COMPACT_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/points_box.wgsl"),
+    include_str!("shaders/points_compact.wgsl"),
+);
+pub const POINTS_LOD_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/points_box.wgsl"),
+    include_str!("shaders/points_lod.wgsl"),
+);
+pub const POINTS_RESOLVE_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/point.wgsl"),
+    include_str!("shaders/points_resolve.wgsl"),
+);
 pub const NURBS_CURVE_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
     include_str!("shaders/ribbon_aa.wgsl"),
@@ -64,13 +94,22 @@ mod tests {
             ("nurbs_curve.wgsl", NURBS_CURVE_WGSL),
             ("ibl.wgsl", IBL_WGSL),
             ("realistic.wgsl", REALISTIC_WGSL),
+            ("points_cs32.wgsl", POINTS_CS32_WGSL),
+            ("points_compact.wgsl", POINTS_COMPACT_WGSL),
+            ("points_lod.wgsl", POINTS_LOD_WGSL),
+            ("points_resolve.wgsl", POINTS_RESOLVE_WGSL),
+            ("points_cs64.wgsl", POINTS_CS64_WGSL),
         ] {
             let module = naga::front::wgsl::parse_str(src)
                 .unwrap_or_else(|e| panic!("{name} failed WGSL parse: {e}"));
-            let mut validator = naga::valid::Validator::new(
-                naga::valid::ValidationFlags::all(),
-                naga::valid::Capabilities::empty(),
-            );
+            let caps = if name == "points_cs64.wgsl" {
+                naga::valid::Capabilities::SHADER_INT64
+                    | naga::valid::Capabilities::SHADER_INT64_ATOMIC_MIN_MAX
+            } else {
+                naga::valid::Capabilities::empty()
+            };
+            let mut validator =
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps);
             validator
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{name} failed WGSL validation: {e}"));
