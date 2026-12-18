@@ -3,6 +3,7 @@
 
 use crate::clip::SectionPass;
 use crate::device::{DisplayStyle, RenderDevice, RenderOptions};
+use crate::overlay_sync::OverlayFrame;
 use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::pipelines::begin_cad_pass;
 use crate::realistic::RealisticPass;
@@ -56,6 +57,7 @@ impl FrameComposer {
     ) {
         let ppp = ppp.clamp(0.5, 8.0);
         self.gpu.upload(rd, pkt, cam.target_mm());
+        self.gpu.sync_overlays(rd, pkt);
         self.section.edl.points.prepare(rd, pkt, opts);
         self.gpu.set_pixels_per_point(ppp);
         self.gpu
@@ -107,6 +109,19 @@ impl FrameComposer {
         self.section.encode_caps(
             rd, enc, &self.gpu, color_view, depth_view, cam, size_px, opts,
         );
+        let cloud = self.gpu.has_point_cloud();
+        let mut ov = OverlayFrame {
+            cam,
+            size: size_px,
+            opts,
+            kinds: [
+                false,
+                !cloud || self.section.edl.points.wants_splats(),
+                false,
+            ],
+            tested: opts.edl_strength <= 1.0e-4 || !cloud,
+        };
+        self.gpu.encode_overlay_cull(rd, enc, depth_view, &ov);
         if opts.uses_post_pass() {
             let use_ao = opts.uses_ao();
             self.ssao.outline_px = if opts.outlines {
@@ -143,6 +158,8 @@ impl FrameComposer {
             size_px,
             opts.edl_strength,
         );
+        ov.kinds = [true, false, true];
+        self.gpu.encode_overlay_cull(rd, enc, depth_view, &ov);
         self.gpu
             .encode_overlay_pass(&rd.device, enc, color_view, depth_view);
         self.gpu.draw_gizmo_pass(enc, color_view);

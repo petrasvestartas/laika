@@ -15,6 +15,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod aliases;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod bench_overlay_cull;
 pub mod canonical_laika;
 pub mod commands_clip;
 pub mod commands_curves_ext;
@@ -44,6 +46,8 @@ pub mod surfacing_ext;
 mod tests_edit_query;
 #[cfg(test)]
 mod tests_modeling;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_overlay_cull;
 
 pub use canonical_laika::save_canonical_laika;
 pub use parse::run_command_line;

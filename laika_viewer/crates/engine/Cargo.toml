@@ -24,3 +24,7 @@ laika-viewer-io.workspace = true
 laika_rs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+wgpu.workspace = true
+pollster.workspace = true

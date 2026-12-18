@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-engine` (`L5`, `30` files) registering `114` `<area>.<thing>` commands across `18` domains alongside CAD phrase aliases, `BRep` and welded `Mesh` solids, rational NURBS surfacing, rigid 3-point orientation, topological splitting and exploding, `8×8` Gauss–Legendre area quadrature, 3D math annotations, and deterministic `.laika` archive serialization.
+Build `laika-viewer-engine` (`L5`, `32` files) registering `114` `<area>.<thing>` commands across `18` domains alongside CAD phrase aliases, `BRep` and welded `Mesh` solids, rational NURBS surfacing, rigid 3-point orientation, topological splitting and exploding, `8×8` Gauss–Legendre area quadrature, 3D math annotations, and deterministic `.laika` archive serialization.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -18,7 +18,7 @@ Build `laika-viewer-engine` (`L5`, `30` files) registering `114` `<area>.<thing>
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **30 files** in `crates/engine/`:
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **32 files** in `crates/engine/`:
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -50,6 +50,8 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 28. `crates/engine/src/canonical_laika.rs`
 29. `crates/engine/src/tests_modeling.rs`
 30. `crates/engine/src/tests_edit_query.rs`
+31. `crates/engine/src/tests_overlay_cull.rs`
+32. `crates/engine/src/bench_overlay_cull.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -202,7 +204,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 
 ### Step 1 · `crates/engine/Cargo.toml`
 
-Declare the `L5` `laika-viewer-engine` manifest linking `model`, `geometry`, `render`, `doc`, `io`, `laika_rs`, `serde`, and `serde_json` without UI dependencies.
+Declare the `L5` `laika-viewer-engine` manifest linking `model`, `geometry`, `render`, `doc`, `io`, `laika_rs`, `serde`, and `serde_json` without UI dependencies; `wgpu` and `pollster` are dev-dependencies of the overlay culling test and benchmark.
 
 ```toml
 --8<-- "laika_viewer/crates/engine/Cargo.toml"
@@ -210,7 +212,7 @@ Declare the `L5` `laika-viewer-engine` manifest linking `model`, `geometry`, `re
 
 ### Step 2 · `crates/engine/src/lib.rs`
 
-Expose the `26` production command modules, `2` test modules, and the public `COMMANDS`, `CommandSpec`, `run_by_id`, `run_command_line`, and `save_canonical_laika` entry points.
+Expose the `26` production command modules, `4` test modules, and the public `COMMANDS`, `CommandSpec`, `run_by_id`, `run_command_line`, and `save_canonical_laika` entry points.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/lib.rs"
@@ -440,14 +442,37 @@ Test `Copy`, `Orient 3 Points`, `Explode`, `Trim`, `Extend`, three-mode `Split`,
 --8<-- "laika_viewer/crates/engine/src/tests_edit_query.rs"
 ```
 
+### Step 31 · `crates/engine/src/tests_overlay_cull.rs`
+
+Renders the timber floor (`assets/scenes/view_floor.pb`) and the demo vault from fitted, low and close views in five display styles, with and without a section plane, through three kept composers (overlay culling off, frustum only, frustum plus ink pyramid) and requires identical pixels. It skips when no GPU adapter is available.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/tests_overlay_cull.rs"
+```
+
+### Step 32 · `crates/engine/src/bench_overlay_cull.rs`
+
+Times the overlay pass and the whole frame with GPU timestamps at `1920×1080` for culling off, frustum only, frustum plus pyramid and the shipped thresholds, interleaving the four composers each frame, and prints the table in [performance patterns](../performance-patterns.md) (`--ignored`; `LAIKA_BENCH_ADAPTER`, `LAIKA_BENCH_PB` and `LAIKA_BENCH_FRAMES` pick the adapter, extra scene and frame count).
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/bench_overlay_cull.rs"
+```
+
 ## Run and observe
 
-Lint `laika-viewer-engine`, run all `8` unit tests plus the `lib.rs` doctest, and verify `wasm32` compilation:
+Lint `laika-viewer-engine`, run all `11` unit tests (plus the ignored overlay benchmark) and the `lib.rs` doctest, and verify `wasm32` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
 cargo xtest -p laika-viewer-engine -- --nocapture
 cargo check -p laika-viewer-engine --target wasm32-unknown-unknown
+```
+
+The overlay culling test needs a GPU and the benchmark is ignored by default:
+
+```sh
+cargo xtest -p laika-viewer-engine -- overlay_culling --nocapture
+LAIKA_BENCH_ADAPTER=nvidia cargo xtest -p laika-viewer-engine -- bench_overlay_culling --ignored --nocapture
 ```
 
 All `114` command IDs pass `CommandId::parse`, and the modeling, surfacing, topological editing, canonical `.laika` round-trip, and Gauss–Legendre suites run headlessly.
@@ -476,4 +501,4 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 ## Validation
 
-`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `114` dotted command IDs and JSON schemas across `18` domains, and passes all `8` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).
+`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `114` dotted command IDs and JSON schemas across `18` domains, and passes all `11` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).

@@ -13,6 +13,21 @@ struct DotIn {
     @location(5) sub_id: u32,
 };
 
+// The `32 B` `MarkerDot`, read from storage by `vs_pull`.
+struct MarkerItem {
+    pos: vec3<f32>,
+    radius_px: f32,
+    color_rgba: u32,
+    normal_oct: u32,
+    object_row: u32,
+    sub_id: u32,
+};
+
+// One marker page and the ids `overlay_cull.wgsl` kept from it, in draw order. Bindings `7` and
+// `8` stay clear of the compute point shaders that also include this file.
+@group(1) @binding(7) var<storage, read> ov_markers: array<MarkerItem>;
+@group(1) @binding(8) var<storage, read> ov_visible: array<u32>;
+
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -120,9 +135,19 @@ fn dot_color(inst: InstanceRow, rgba: u32, normal_oct: u32, is_cloud: bool) -> v
 }
 
 @vertex
-fn vs_main(d: DotIn) -> VsOut {
+fn vs_main(v: DotIn) -> VsOut {
+    let d = MarkerItem(v.pos, v.radius_px, v.color_rgba, v.normal_oct, v.object_row, v.sub_id);
+    return dot_vertex(v.corner, d);
+}
+
+@vertex
+fn vs_pull(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> VsOut {
+    return dot_vertex(corner, ov_markers[ov_visible[k]]);
+}
+
+fn dot_vertex(corner: u32, d: MarkerItem) -> VsOut {
     let inst = instances[d.object_row];
-    if (d.corner >= 4u) {
+    if (corner >= 4u) {
         return culled_dot();
     }
     let c = dot_clip(inst, d.object_row, d.pos);
@@ -138,8 +163,8 @@ fn vs_main(d: DotIn) -> VsOut {
         }
         let lo = vec2<f32>(f32(s.center.x - s.ir), f32(s.center.y - s.ir));
         let hi = vec2<f32>(f32(s.center.x + s.ir + 1), f32(s.center.y + s.ir + 1));
-        let right = (d.corner & 1u) != 0u;
-        let bottom = (d.corner & 2u) != 0u;
+        let right = (corner & 1u) != 0u;
+        let bottom = (corner & 2u) != 0u;
         let p = vec2<f32>(select(lo.x, hi.x, right), select(lo.y, hi.y, bottom));
         out.clip_pos = vec4<f32>(p.x / vp.x * 2.0 - 1.0, 1.0 - p.y / vp.y * 2.0, s.z, 1.0);
         out.uv = vec2<f32>(0.0);
@@ -148,8 +173,8 @@ fn vs_main(d: DotIn) -> VsOut {
         out.is_cloud = 1u;
     } else {
         let ndc = c.xyz / c.w;
-        let qx = select(-1.0, 1.0, (d.corner & 1u) != 0u);
-        let qy = select(-1.0, 1.0, (d.corner & 2u) != 0u);
+        let qx = select(-1.0, 1.0, (corner & 1u) != 0u);
+        let qy = select(-1.0, 1.0, (corner & 2u) != 0u);
         let quad = vec2<f32>(qx, qy);
         let dpr = clamp(abs(frame.view_flags.z), 1.0, 4.0);
         let rad = clamp(d.radius_px * max(frame.view_flags.w, 0.25), 2.5, 32.0) * dpr;

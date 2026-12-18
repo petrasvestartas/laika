@@ -1,5 +1,6 @@
 //! Offscreen `RGBA8` CAD viewport snapshot renderer (`render_scene_with_options`,
-//! `render_scene_rgba8`), `256`-byte row-aligned GPU staging readback, and `PNG` encoder.
+//! `render_scene_rgba8`, `render_scene_on` a kept composer), `256`-byte row-aligned GPU staging
+//! readback, and `PNG` encoder.
 
 pub(crate) use crate::pass_util::create_tex_2d;
 use crate::pipelines::DEPTH_FORMAT;
@@ -72,12 +73,37 @@ pub fn render_scene_with_options(
     opts: &RenderOptions,
     gizmo: Option<&GizmoDrawState>,
 ) -> Result<Vec<u8>> {
+    let mut composer = snapshot_composer(rd);
+    let size = [width, height];
+    render_scene_on(&mut composer, rd, pkt, cam, cp, size, bg, opts, gizmo)
+}
+
+/// A composer for `render_scene_on`, to keep across snapshots like the live viewer keeps its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn snapshot_composer(rd: &RenderDevice) -> FrameComposer {
+    FrameComposer::new(rd, wgpu::TextureFormat::Rgba8Unorm)
+}
+
+/// `render_scene_with_options` on `composer` (from `snapshot_composer`), whose settings, such as
+/// `gpu.overlay.enabled`, the caller chose.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
+pub fn render_scene_on(
+    composer: &mut FrameComposer,
+    rd: &RenderDevice,
+    pkt: &ScenePacket,
+    cam: &OrbitCamera,
+    cp: &CPlane,
+    [width, height]: [u32; 2],
+    bg: Rgba8,
+    opts: &RenderOptions,
+    gizmo: Option<&GizmoDrawState>,
+) -> Result<Vec<u8>> {
     let (w, h, fmt) = (
         width.clamp(1, 4_096),
         height.clamp(1, 4_096),
         wgpu::TextureFormat::Rgba8Unorm,
     );
-    let mut composer = FrameComposer::new(rd, fmt);
     let c_use = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
     let color_tex = create_tex_2d(&rd.device, "offscreen-rgba8", w, h, fmt, c_use);
     let depth_tex = create_depth_texture(&rd.device, w, h);

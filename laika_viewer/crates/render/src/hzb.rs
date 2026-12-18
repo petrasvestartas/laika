@@ -86,6 +86,11 @@ pub struct HzbPass {
 
 impl HzbPass {
     pub fn new(dev: &wgpu::Device) -> Self {
+        Self::from_source(dev, "cs_from_depth")
+    }
+
+    /// A pyramid whose mip `0` comes from entry point `first` (`cs_from_ink` for overlays).
+    pub fn from_source(dev: &wgpu::Device, first: &str) -> Self {
         let float = wgpu::TextureSampleType::Float { filterable: false };
         let layout = |label, src| {
             let mut entries = vec![cs_entry(0, wgpu::BufferBindingType::Uniform)];
@@ -120,7 +125,7 @@ impl HzbPass {
                 cache: None,
             })
         };
-        let pipes = [pipe(&bgls[0], "cs_from_depth"), pipe(&bgls[1], "cs_down")];
+        let pipes = [pipe(&bgls[0], first), pipe(&bgls[1], "cs_down")];
         let test_bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("hzb-test-bgl"),
             entries: &[tex_entry(0, float)],

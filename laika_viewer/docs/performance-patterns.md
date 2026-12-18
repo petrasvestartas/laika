@@ -180,6 +180,31 @@ In the brick views, phase 1, the pyramid and phase 2 take `0.27–0.45 ms` and t
 
 One box per `≤ 3072`-index chunk limits what the pyramid can hide: a large chunk projects to a large rectangle and tests against a coarse mip, where any gap to the background (`0`) keeps it visible. Grids of small, separated boxes, seen whole or at a grazing angle, therefore stay on frustum culling. Compare both ways with `SceneGpu::cull.occlusion = false`, which keeps frustum culling.
 
+## Overlay culling
+
+Creases, edges, CAD points and NURBS curves are drawn after the solids, against final depth, and were drawn whole every frame: `170,986` strokes on the timber floor cost `7.6 ms` of an Intel iGPU frame even when most lie behind boards or off screen. `SceneGpu::encode_overlay_cull` ([Tutorial 4](journey/tutorial-four-render.md), `overlay_cull.rs`, `overlay_cull.wgsl`) now culls chunks of `≤ 64` items of one row against the pixel-padded frustum and an *ink pyramid* of the current depth, compacts the kept ids per slot (kind and `128 MiB` page), and the stroke, marker and curve passes pull them with `draw_indirect`. The ink pyramid is built from depth minus the most `plane_z` can extrapolate across a pixel, so a chunk is dropped only when every fragment it could produce would fail the ribbon's or marker's own depth test: frames are byte-identical with culling off, frustum only, or frustum plus pyramid (`overlay_cull_tests.rs`, engine `tests_overlay_cull.rs`). A slot that keeps at least `7/8` of its items draws its whole page instead.
+
+The CPU decides per frame whether culling can pay. It skips scenes under `8,192` overlay items and, from each row's overlay box in world space, frames where every row is inside the view; it builds the pyramid only when solids write depth (not `Wireframe` or `XRay`, opacity `≥ 0.999`) and at least `32,768` items meet the frustum. Markers are culled before the point pass (not while cloud points take the compute path), strokes and curves after it. Picking keeps its full draws.
+
+GPU time at `1920×1080`, `ShadedEdges`, median of 60 frames with the four settings interleaved each frame; frame is `encode_cad_frame`, ink is the strokes-and-curves cull plus the overlay pass recorded once more after it:
+
+| Adapter | Scene | View | Off: frame / ink | Frustum | Frustum + ink pyramid | Shipped thresholds | Strokes + curve segments drawn (off → shipped) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| RTX 4080 Laptop (Vulkan) | timber floor (`654` rows, `170,986` items) | whole | 0.403 / 0.316 ms | 0.430 / 0.343 | 0.445 / 0.354 | 0.445 / 0.354 | `170,986` → `137,934` |
+| same | same | low, outside | 0.288 / 0.231 | 0.288 / 0.231 | 0.265 / 0.207 | 0.265 / 0.206 | → `110,353` |
+| same | same | close | 0.244 / 0.187 | 0.089 / 0.034 | 0.115 / 0.058 | 0.089 / 0.034 | → `4,060` |
+| same | vault dome (`dome.pb`, `1,600` rows, `25,280` items) | whole / low / close | 0.151 / 0.159 / 0.206 | 0.151 / 0.159 / 0.217 | 0.206 / 0.205 / 0.232 | 0.151 / 0.159 / 0.217 | → `25,280` / `25,280` / `10,584` |
+| same | demo vault (`10` rows, `1,355` items) | any | 0.051–0.052 | 0.052–0.071 | 0.096–0.098 | 0.051–0.052 | not culled |
+| Intel RPL-S iGPU (Vulkan) | timber floor | whole | 8.399 / 7.586 | 8.456 / 7.635 | 7.968 / 7.107 | 7.962 / 7.114 | → `137,934` |
+| same | same | low, outside | 8.291 / 7.671 | 8.293 / 7.667 | 6.536 / 5.856 | 6.526 / 5.854 | → `110,353` |
+| same | same | close | 4.286 / 4.033 | 0.479 / 0.209 | 0.889 / 0.627 | 0.468 / 0.209 | → `4,060` |
+| same | vault dome | whole / low / close | 2.654 / 2.847 / 4.504 | 2.655 / 2.847 / 4.331 | 3.057 / 3.002 / 3.874 | 2.653 / 2.847 / 4.330 | → `25,280` / `25,280` / `10,584` |
+| same | demo vault | any | 0.320–0.587 | 0.328–0.589 | 0.750–1.277 | 0.321–0.588 | not culled |
+
+`Arctic` moves the same amounts: the close timber floor drops from `0.522` to `0.369 ms` per frame on the RTX 4080 and from `8.51` to `4.69 ms` on the Intel iGPU. The cull, scan and compaction cost about `0.015–0.03 ms` on the RTX 4080 and the ink pyramid about `0.03–0.045 ms` more; on the Intel iGPU the pyramid costs about `0.4–0.7 ms`, which is why it waits for `32,768` items in view. Two cases do not pay and are not hidden by the thresholds: the whole timber floor on the RTX 4080, where the pyramid removes `19%` of the strokes but costs `0.04 ms` more than it saves, and the close vault dome, where frustum culling keeps `42%` and costs `0.01 ms` on the RTX 4080; the pyramid would have cut that view to `980` items, a saving only on the Intel iGPU. Thin strokes and wide chunks bound what the pyramid can hide: a chunk's rectangle tests against a coarse mip, and any background or nearer-edge gap under it keeps the chunk.
+
+Compare both ways with `SceneGpu::overlay.enabled = false` (no culling) or `overlay.occlusion = false` (frustum only); `overlay.min_items` and `overlay.hzb_min_items` hold the thresholds. Reproduce with `LAIKA_BENCH_ADAPTER=nvidia LAIKA_BENCH_PB=path/to/dome.pb cargo xtest -p laika-viewer-engine -- bench_overlay_culling --ignored --nocapture`. Cloud points on the compute path (`points_box.wgsl` `box_occluded()`) are not yet tested against the pyramid.
+
 ## Realistic display style
 
 `Realistic` ([Tutorial 4](journey/tutorial-four-render.md)) adds three costs to `Shaded`: a one-off image-based-lighting bake (`43` small passes on the first `Realistic` frame, never repeated), a heavier `fs_pbr` fragment (`9` comparison taps plus three filtered texture reads per pixel), and the GTAO pass it shares with `Arctic`. The `2048²` key-light shadow map is cached: it is redrawn only when the placement revision (a row moved or changed visibility), geometry revision, scene bounds, anchor, light direction or clip planes change, so orbiting, panning, zooming, selecting, hovering and recolouring draw no shadow casters at all. Its light frustum is fitted to the scene box, not the camera, so a cached map never shimmers.

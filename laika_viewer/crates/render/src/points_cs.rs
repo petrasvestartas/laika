@@ -112,6 +112,11 @@ impl PointRaster {
         }
     }
 
+    /// Cloud points will be drawn as splats this frame (`prepare` has set the point size).
+    pub(crate) fn wants_splats(&self) -> bool {
+        self.wanted() == PointPath::Splat
+    }
+
     fn wanted(&self) -> PointPath {
         let compute = if self.supports_u64() {
             PointPath::Compute64

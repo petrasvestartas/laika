@@ -20,6 +20,8 @@ struct GpuCurveSpan {
 @group(1) @binding(1) var<storage, read> nurbs_knots: array<f32>;
 @group(1) @binding(2) var<storage, read> nurbs_curves: array<GpuCurveSpan>;
 @group(2) @binding(0) var scene_depth: texture_depth_2d;
+// The curve segment ids `overlay_cull.wgsl` kept, in draw order.
+@group(3) @binding(8) var<storage, read> ov_visible: array<u32>;
 
 const STROKE_ARROWHEAD: u32 = 1u;
 const STROKE_SURFACE_EDGE: u32 = 2u;
@@ -87,6 +89,15 @@ fn eval_curve_pt(sp: GpuCurveSpan, step: u32) -> vec3<f32> {
 
 @vertex
 fn vs_main(@builtin(vertex_index) corner: u32, @builtin(instance_index) seg_idx: u32) -> VsOut {
+    return curve_vertex(corner, seg_idx);
+}
+
+@vertex
+fn vs_pull(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> VsOut {
+    return curve_vertex(corner, ov_visible[k]);
+}
+
+fn curve_vertex(corner: u32, seg_idx: u32) -> VsOut {
     let sp_idx = find_curve_span(seg_idx);
     let sp = nurbs_curves[sp_idx];
     let inst = instances[sp.object_row];

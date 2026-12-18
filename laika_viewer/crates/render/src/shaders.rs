@@ -26,6 +26,11 @@ pub const CULL_WGSL: &str = concat!(
     include_str!("shaders/cull.wgsl"),
     include_str!("shaders/occlusion.wgsl"),
 );
+pub const OVERLAY_CULL_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/cull.wgsl"),
+    include_str!("shaders/overlay_cull.wgsl"),
+);
 pub const HZB_WGSL: &str = include_str!("shaders/hzb.wgsl");
 pub const NURBS_SURF_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
@@ -90,6 +95,7 @@ mod tests {
             ("clip.wgsl", CLIP_WGSL),
             ("cull.wgsl", CULL_WGSL),
             ("hzb.wgsl", HZB_WGSL),
+            ("overlay_cull.wgsl", OVERLAY_CULL_WGSL),
             ("nurbs_surf.wgsl", NURBS_SURF_WGSL),
             ("nurbs_curve.wgsl", NURBS_CURVE_WGSL),
             ("ibl.wgsl", IBL_WGSL),

@@ -1,5 +1,6 @@
 // Hi-Z pyramid (`hzb.wgsl`): each texel keeps the farthest (smallest Reverse-Z) depth of the 2×2
 // texels below it, and one `8×8` workgroup writes up to four mips through workgroup memory.
+// `cs_from_ink` starts from the ink floor instead of the depth, for overlay culling.
 
 // Valid source size (textures are padded to powers of two) and mips written by this dispatch.
 struct Level {
@@ -80,6 +81,36 @@ fn cs_down(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) 
     var v = NONE;
     for (var d = 0u; d < 4u; d++) {
         v = min(v, textureLoad(src, tap(p, d), 0).x);
+    }
+    reduce(wid.xy, lid.xy, v);
+}
+
+// Lowest depth `plane_z` (`ribbon_aa.wgsl`) can extrapolate at pixel `q`: it adds at most `1.28`
+// pixels of one neighbour difference per axis, and only differences below its `jump` count.
+fn ink_floor(q: vec2<i32>) -> f32 {
+    let top = vec2<i32>(level.src) - 1;
+    let z0 = textureLoad(depth, clamp(q, vec2<i32>(0), top), 0);
+    if (z0 <= 0.0) {
+        return 0.0;
+    }
+    let jump = max(z0 * 0.20, 2.0e-3);
+    var g = vec2<f32>(0.0);
+    for (var k = 0u; k < 4u; k++) {
+        let o = select(vec2<i32>(1, 0), vec2<i32>(0, 1), k >= 2u) * select(-1, 1, (k & 1u) != 0u);
+        let zn = textureLoad(depth, clamp(q + o, vec2<i32>(0), top), 0);
+        if (zn > 0.0 && abs(zn - z0) < jump) {
+            g = max(g, abs(zn - z0) * vec2<f32>(o != vec2<i32>(0)));
+        }
+    }
+    return max(z0 - 1.3 * (g.x + g.y), 0.0);
+}
+
+@compute @workgroup_size(8, 8)
+fn cs_from_ink(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+    let p = wid.xy * 8u + lid.xy;
+    var v = NONE;
+    for (var d = 0u; d < 4u; d++) {
+        v = min(v, ink_floor(vec2<i32>(tap(p, d))));
     }
     reduce(wid.xy, lid.xy, v);
 }

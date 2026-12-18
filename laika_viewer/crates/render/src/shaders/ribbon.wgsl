@@ -19,6 +19,22 @@ struct SegIn {
     @location(7) facing_oct: u32,
 };
 
+// The `48 B` `StrokeSegment`, read from storage by `vs_pull`.
+struct Seg {
+    p0: vec3<f32>,
+    width_px: f32,
+    p1: vec3<f32>,
+    object_row: u32,
+    color_rgba: u32,
+    head_kind: u32,
+    sub_id: u32,
+    facing_oct: u32,
+};
+
+// One stroke page and the ids `overlay_cull.wgsl` kept from it, in draw order.
+@group(2) @binding(7) var<storage, read> ov_segments: array<Seg>;
+@group(2) @binding(8) var<storage, read> ov_visible: array<u32>;
+
 struct VsOut {
     @builtin(position) clip_pos: vec4<f32>,
     @location(0) world_rel: vec3<f32>,
@@ -59,13 +75,23 @@ fn dead_seg(flags: u32) -> VsOut {
 }
 
 @vertex
-fn vs_main(s: SegIn) -> VsOut {
+fn vs_main(v: SegIn) -> VsOut {
+    let s = Seg(v.p0, v.width_px, v.p1, v.object_row, v.color_rgba, v.head_kind, v.sub_id, v.facing_oct);
+    return ribbon_vertex(v.corner, s);
+}
+
+@vertex
+fn vs_pull(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> VsOut {
+    return ribbon_vertex(corner, ov_segments[ov_visible[k]]);
+}
+
+fn ribbon_vertex(corner: u32, s: Seg) -> VsOut {
     let inst = instances[s.object_row];
     let style = frame.eye_rel.w;
     let surf_edge = (s.head_kind & STROKE_SURFACE_EDGE) != 0u;
     let shaded_no_edges = abs(style - 1.0) < 0.25 || frame.view_flags.z < 0.5;
     let hide_edges = surf_edge && shaded_no_edges && abs(style - 2.0) > 0.25;
-    let unused_cap = s.corner >= 6u && (s.head_kind & STROKE_ARROWHEAD) == 0u;
+    let unused_cap = corner >= 6u && (s.head_kind & STROKE_ARROWHEAD) == 0u;
     if ((inst.flags & FLAG_HIDDEN) != 0u || hide_edges || unused_cap) {
         return dead_seg(inst.flags);
     }
@@ -129,12 +155,12 @@ fn vs_main(s: SegIn) -> VsOut {
     var wing_vec = vec2<f32>(0.0);
     var hw_fade = vec2<f32>(hw, fade);
     var end_z = vec2<f32>(biased_ndc_z(e0, 1.0), biased_ndc_z(e1, 1.0));
-    if (s.corner < 6u) {
+    if (corner < 6u) {
         let tuck = min(head_len * 0.25, 1.25 * dpr);
         let trimmed = clamp((seg_len - head_len + tuck) / max(seg_len, 1.0e-3), 0.0, 1.0);
         let along_end = select(1.0, trimmed, has_head);
-        let at_end1 = s.corner == 1u || s.corner == 2u || s.corner == 4u;
-        let side = select(-1.0, 1.0, s.corner == 2u || s.corner == 4u || s.corner == 5u);
+        let at_end1 = corner == 1u || corner == 2u || corner == 4u;
+        let side = select(-1.0, 1.0, corner == 2u || corner == 4u || corner == 5u);
         let along = select(0.0, along_end, at_end1);
         let b_end = mix(s0, s1, along_end);
         let c_end = mix(e0, e1, along_end);
@@ -156,9 +182,9 @@ fn vs_main(s: SegIn) -> VsOut {
         tip_base = vec4<f32>(s1, base_px);
         wing_vec = nrm * head_half;
         var px_scr = s1 + dir * (3.2 * dpr);
-        if (s.corner == 7u) {
+        if (corner == 7u) {
             px_scr = base_px - dir * (1.2 * dpr) + nrm * (head_half + 1.8 * dpr);
-        } else if (s.corner == 8u) {
+        } else if (corner == 8u) {
             px_scr = base_px - dir * (1.2 * dpr) - nrm * (head_half + 1.8 * dpr);
         }
         let ndc = vec2<f32>(px_scr.x / vp.x * 2.0 - 1.0, 1.0 - px_scr.y / vp.y * 2.0);

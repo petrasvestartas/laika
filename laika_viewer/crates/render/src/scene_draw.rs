@@ -1,6 +1,7 @@
 //! `SceneGpu` frame-uniform preparation and Reverse-Z base, point, ribbon, and gizmo draw passes.
 
 use crate::device::{DisplayStyle, FrameUniform, GRID_INSTANCE_COUNT, RenderDevice, RenderOptions};
+use crate::overlay_chunks::{KIND_CURVE, KIND_MARKER, KIND_STROKE};
 use crate::packet::GizmoDrawState;
 use crate::pass_util::begin_color_pass;
 use crate::scene_gpu::SceneGpu;
@@ -168,6 +169,9 @@ impl SceneGpu {
     pub fn draw_points_pass<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
         if self.marker_count > 0 {
             pass.set_bind_group(0, &self.bind_group, &[]);
+            if self.draw_culled(pass, KIND_MARKER, 1, &self.point_pipe) {
+                return;
+            }
             pass.set_pipeline(&self.point_pipe);
             for (buf, cnt) in &self.marker_chunks {
                 if *cnt > 0 {
@@ -210,7 +214,8 @@ impl SceneGpu {
         let mut pass = begin_color_pass(enc, "ribbon-overlay", color_view, false);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_bind_group(1, dbg, &[]);
-        if self.stroke_count > 0 {
+        if self.stroke_count > 0 && !self.draw_culled(&mut pass, KIND_STROKE, 2, &self.ribbon_pipe)
+        {
             pass.set_pipeline(&self.ribbon_pipe);
             for (buf, cnt) in &self.stroke_chunks {
                 if *cnt > 0 {
@@ -219,7 +224,12 @@ impl SceneGpu {
                 }
             }
         }
-        self.nurbs.draw_curves(&mut pass, &self.bind_group, dbg);
+        if self.overlay.live[2] {
+            self.nurbs.bind_curves(&mut pass, &self.bind_group, dbg);
+            self.draw_culled(&mut pass, KIND_CURVE, 3, self.nurbs.curve_pipe());
+        } else {
+            self.nurbs.draw_curves(&mut pass, &self.bind_group, dbg);
+        }
     }
 
     pub fn draw_gizmo_pass(&self, enc: &mut wgpu::CommandEncoder, color_view: &wgpu::TextureView) {

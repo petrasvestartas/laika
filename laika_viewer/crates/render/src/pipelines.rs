@@ -186,6 +186,16 @@ pub(crate) fn build_spec_pipeline(
     pl: &wgpu::PipelineLayout,
     spec: PipelineSpec<'_>,
 ) -> wgpu::RenderPipeline {
+    build_spec_pipeline_vs(dev, pl, spec, "vs_main")
+}
+
+/// `build_spec_pipeline` with vertex entry point `vs` (`vs_pull` for culled overlays).
+pub(crate) fn build_spec_pipeline_vs(
+    dev: &wgpu::Device,
+    pl: &wgpu::PipelineLayout,
+    spec: PipelineSpec<'_>,
+    vs: &str,
+) -> wgpu::RenderPipeline {
     let sh = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(spec.label),
         source: wgpu::ShaderSource::Wgsl(spec.wgsl.into()),
@@ -198,7 +208,7 @@ pub(crate) fn build_spec_pipeline(
     create_rp(
         dev,
         (spec.label, pl, &sh),
-        ("vs_main", "fs_main"),
+        (vs, "fs_main"),
         spec.buffers,
         (tgt, spec.depth_write, 1, spec.topology),
     )

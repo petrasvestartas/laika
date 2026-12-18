@@ -194,11 +194,25 @@ impl NurbsGpuPass {
     ) {
         if self.total_curve_segs > 0 {
             pass.set_pipeline(&self.curve_ribbon);
-            pass.set_bind_group(0, frame_bg, &[]);
-            pass.set_bind_group(1, &self.bg, &[]);
-            pass.set_bind_group(2, depth_bg, &[]);
+            self.bind_curves(pass, frame_bg, depth_bg);
             pass.draw(0..9, 0..self.total_curve_segs);
         }
+    }
+
+    /// The curve bind groups at `0..3`, shared with the culled draw (`overlay_draw.rs`).
+    pub(crate) fn bind_curves<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        frame_bg: &'a wgpu::BindGroup,
+        depth_bg: &'a wgpu::BindGroup,
+    ) {
+        pass.set_bind_group(0, frame_bg, &[]);
+        pass.set_bind_group(1, &self.bg, &[]);
+        pass.set_bind_group(2, depth_bg, &[]);
+    }
+
+    pub(crate) fn curve_pipe(&self) -> &wgpu::RenderPipeline {
+        &self.curve_ribbon
     }
 }
 

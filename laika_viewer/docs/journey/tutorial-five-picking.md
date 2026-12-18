@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `42` modules (`70` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, and dirty-row upload tests.
+Complete all `48` modules (`77` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, dirty-row upload tests, and byte-identical overlay culling tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -16,7 +16,7 @@ Complete all `42` modules (`70` files) of `laika-viewer-render` with a cropped `
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **19 files** in `crates/render/`:
+Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **21 files** in `crates/render/`:
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/shaders/nurbs_pick.wgsl`
@@ -35,12 +35,14 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 15. `crates/render/src/points_cs_tests.rs`
 16. `crates/render/src/points_lod_tests.rs`
 17. `crates/render/src/points_cs_bench.rs`
-18. `crates/render/src/lib.rs`
-19. `crates/render/src/tests_dirty_rows.rs`
+18. `crates/render/src/overlay_test_util.rs`
+19. `crates/render/src/overlay_cull_tests.rs`
+20. `crates/render/src/lib.rs`
+21. `crates/render/src/tests_dirty_rows.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 18 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `42`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 20 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `48`-module crate root.
 
 ## Core code walkthrough
 
@@ -128,26 +130,27 @@ Browser WebGPU forbids blocking `Device::poll` waits on the UI thread. `AsyncPic
 
 - **Submit-then-map lifecycle:** `encode_if_pending` writes `pick_crop` and records `encode_pick_pass` onto the frame's `CommandEncoder`, `begin_map_after_submit` initiates `map_async` once `queue.submit` finishes, and `poll_harvest` decodes completed slices while dropping stale `Hover` results whose `inf.generation != self.generation`.
 
-### Offscreen `FrameComposer` snapshots, `256 B` scanline unpack & `tri_sdf` arrows (`crates/render/src/snapshot.rs:62:144`, `183:237`, `crates/render/src/canvas.rs:70:115`, `151:168`)
+### Offscreen `FrameComposer` snapshots, `256 B` scanline unpack & `tri_sdf` arrows (`crates/render/src/snapshot.rs:63:170`, `209:263`, `crates/render/src/canvas.rs:70:115`, `151:168`)
 
 Headless CLI renders and automated regression tests reuse `FrameComposer::encode_cad_frame` against an offscreen `Rgba8Unorm` texture, while architectural diagram cards rasterize crisp lines, arrowheads, and `ab_glyph` typography directly on the CPU.
 
 ![Signed-distance triangle arrowhead rasterization (tri_sdf) and 256-byte padded RGBA8 scanline unpack](../screenshots/tutorials/explain-05-arrow-sdf.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 62–144 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
+    Read-only excerpt: lines 63–170 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/snapshot.rs:62:144"
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:63:170"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 183–237 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
+    Read-only excerpt: lines 209–263 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/snapshot.rs:183:237"
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:209:263"
 ```
 
+- **Kept composers (`snapshot_composer`, `render_scene_on`):** `render_scene_with_options` builds a fresh `FrameComposer` per image; tests that compare settings, such as overlay culling on and off, keep one composer per setting and render through `render_scene_on`, like the live viewer keeps one per viewport.
 - **Row-aligned readback (`snapshot.rs`):** WebGPU `copy_texture_to_buffer` requires `bytes_per_row` to be a multiple of `256` (`padded_bpr = (w * 4).div_ceil(256) * 256`); `render_scene_with_options` strips any trailing scanline padding before `encode_rgba_png`. `offscreen_render_arctic_shadows_and_cropped_rg32uint_pick_verify_png` renders a `[0, 0, 110]` `BRep` box in `DisplayStyle::Arctic` to `target/tutorial-05-pick.png`, verifies floor shadow darkening at `(320, 280)` vs `(12, 12)`, and asserts `pick_id_at` returns `Some(EntityId(7))` at `(320, 180)` and `None` at `(8, 8)`.
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -304,15 +307,31 @@ Times splats against `u64` and `u32` compute rasterization, LOD off and on, on a
 --8<-- "laika_viewer/crates/render/src/points_cs_bench.rs"
 ```
 
-### Step 18 · `crates/render/src/lib.rs`
+### Step 18 · `crates/render/src/overlay_test_util.rs`
 
-Declares all `42` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Builds the overlay fixture (a wall of bricks hiding a crowd of bricks, each with its edges and a CAD point, and NURBS curves in front of and behind the wall) and an offscreen frame that reads back the `128` overlay argument words.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/overlay_test_util.rs"
+```
+
+### Step 19 · `crates/render/src/overlay_cull_tests.rs`
+
+Checks that chunks never cross a row and cover every overlay once, that frames are byte-identical with culling off, frustum only and frustum plus ink pyramid across `5` views, `5` display styles and a section plane, that the pyramid keeps about the wall's edges, that culling falls back to whole pages when it keeps `7/8`, and that markers stay identical with point clouds and Eye-Dome Lighting.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/overlay_cull_tests.rs"
+```
+
+### Step 20 · `crates/render/src/lib.rs`
+
+Declares all `48` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
 ```
 
-### Step 19 · `crates/render/src/tests_dirty_rows.rs`
+### Step 21 · `crates/render/src/tests_dirty_rows.rs`
 
 Reads the instance and translation buffers back after range uploads and whole uploads and requires identical bytes, renders `ShadedEdges` and `Realistic` drag frames both ways and requires identical pixels, and counts shadow passes: a selection keeps the cached shadow map, a move redraws it.
 
@@ -355,6 +374,12 @@ cargo xtest -p laika-viewer-render -- tests_realistic --nocapture
 cargo xtest -p laika-viewer-render -- dirty --nocapture
 ```
 
+The overlay culling tests render each frame three times (culling off, frustum only, frustum plus ink pyramid) and require identical pixels; `hidden_edges_cost_far_fewer_segments_behind_a_wall` reads the indirect words back and requires identical pixels from both settings, and the pyramid to keep under twice the wall's edges, under half the markers and fewer than half the curves but not none (those in front of the wall stay):
+
+```sh
+cargo xtest -p laika-viewer-render -- overlay --nocapture
+```
+
 The compute point tests render the same clouds with splats, the `u64` path and the forced `u32` WebGPU fallback and require identical pixels; the LOD tests read back the batch and node counters. The benchmark is ignored by default and takes the point counts (millions) and the adapter from the environment:
 
 ```sh
@@ -385,4 +410,4 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 ## Validation
 
-Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic`, compute point and dirty-row tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.
+Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic`, compute point, dirty-row and overlay culling tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.

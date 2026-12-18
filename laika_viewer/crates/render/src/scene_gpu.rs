@@ -6,6 +6,7 @@ use crate::device::{FrameUniform, RenderDevice};
 use crate::dirty_rows::ROW_USAGE;
 use crate::nurbs_pass::NurbsGpuPass;
 use crate::occlusion::OcclusionPass;
+use crate::overlay_cull::OverlayCull;
 use crate::packet::GizmoOverlayGpu;
 pub use crate::packet::{GizmoDrawState, ScenePacket};
 use crate::pass_util::{sync_vbo_chunks, tex_bgl_entry, write_or_grow_buf};
@@ -31,6 +32,7 @@ pub struct SceneGpu {
     pub(crate) nurbs: NurbsGpuPass,
     pub cull: CullPass,
     pub(crate) occl: OcclusionPass,
+    pub overlay: OverlayCull,
     pub(crate) bind_layout: wgpu::BindGroupLayout,
     pub(crate) depth_bgl: wgpu::BindGroupLayout,
     pub(crate) bind_group: wgpu::BindGroup,
@@ -109,29 +111,23 @@ impl SceneGpu {
             wgpu::PrimitiveTopology::TriangleList,
             wgpu::PrimitiveTopology::TriangleStrip,
         );
-        let mk = |label, wgsl, buffers, depth_write, alpha_blend, topology| {
-            let spec = PipelineSpec {
-                label,
-                wgsl,
-                buffers,
-                format: fmt,
-                depth_write,
-                alpha_blend,
-                topology,
-            };
-            build_spec_pipeline(dev, &pl, spec)
+        let spec = |label, wgsl, buffers, depth_write, alpha_blend, topology| PipelineSpec {
+            label,
+            wgsl,
+            buffers,
+            format: fmt,
+            depth_write,
+            alpha_blend,
+            topology,
+        };
+        let mk = |label, wgsl, buffers, dw, blend, topo| {
+            build_spec_pipeline(dev, &pl, spec(label, wgsl, buffers, dw, blend, topo))
         };
         let cull = CullPass::new(dev);
         let occl = OcclusionPass::new(dev, &cull, &bind_layout);
-        let rib_spec = PipelineSpec {
-            label: "ribbon",
-            wgsl: RIBBON_WGSL,
-            buffers: &sv,
-            format: fmt,
-            depth_write: None,
-            alpha_blend: true,
-            topology: tri,
-        };
+        let nurbs = NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt);
+        let overlay = OverlayCull::new(dev, &cull, [&bind_layout, &depth_bgl, nurbs.bgl()], fmt);
+        let rib_spec = spec("ribbon", RIBBON_WGSL, &sv, None, true, tri);
         Self {
             target_format: fmt,
             frame_buf,
@@ -143,7 +139,8 @@ impl SceneGpu {
             occl,
             stroke_chunks: vec![(empty_buf(dev, "stroke-vbo", vbo, 48), 0)],
             marker_chunks: vec![(empty_buf(dev, "marker-vbo", vbo, 32), 0)],
-            nurbs: NurbsGpuPass::new(dev, &bind_layout, &depth_bgl, fmt),
+            overlay,
+            nurbs,
             gizmo: GizmoOverlayGpu::new(dev, &bind_layout, fmt),
             bind_layout,
             depth_bgl,

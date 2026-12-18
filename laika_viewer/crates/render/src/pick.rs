@@ -245,7 +245,12 @@ pub(crate) fn map_buffer_sync(dev: &wgpu::Device, buf: &wgpu::Buffer) -> Result<
     slice.map_async(wgpu::MapMode::Read, move |r| {
         cb.store(if r.is_ok() { 1 } else { 2 }, Ordering::Release)
     });
-    let _ = dev.poll(wgpu::PollType::wait_indefinitely());
+    // On a device other threads poll too, the callback can run on their poll after ours returns.
+    let start = std::time::Instant::now();
+    while flag.load(Ordering::Acquire) == 0 && start.elapsed().as_secs() < 10 {
+        let _ = dev.poll(wgpu::PollType::wait_indefinitely());
+        std::thread::yield_now();
+    }
     if flag.load(Ordering::Acquire) != 1 {
         return Err(Error::gpu("failed to map GPU readback buffer"));
     }

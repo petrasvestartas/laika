@@ -26,6 +26,14 @@ mod occlusion_history_tests;
 pub mod occlusion_mode;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod occlusion_tests;
+pub mod overlay_chunks;
+pub mod overlay_cull;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod overlay_cull_tests;
+pub mod overlay_draw;
+pub mod overlay_sync;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod overlay_test_util;
 pub mod packet;
 pub(crate) mod pass_util;
 pub mod pick;
@@ -77,5 +85,8 @@ pub use realistic::RealisticPass;
 pub use scene_gpu::SceneGpu;
 pub use snapshot::encode_rgba_png;
 #[cfg(not(target_arch = "wasm32"))]
-pub use snapshot::{render_scene_rgba8, render_scene_rgba8_ao, render_scene_with_options};
+pub use snapshot::{
+    render_scene_on, render_scene_rgba8, render_scene_rgba8_ao, render_scene_with_options,
+    snapshot_composer,
+};
 pub use ssao::SsaoPass;
