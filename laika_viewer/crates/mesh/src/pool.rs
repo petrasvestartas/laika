@@ -101,7 +101,7 @@ impl MeshPool {
                 }
             }
             let tri_base = u32::try_from(self.words.len()).ok()?;
-            for tri in tris.chunks_exact(3) {
+            for tri in tris.as_chunks::<3>().0 {
                 let l = tri.iter().map(|&i| u32::from(local[i as usize]));
                 self.words
                     .push(l.enumerate().fold(0, |w, (c, v)| w | v << (8 * c)));

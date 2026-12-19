@@ -103,8 +103,7 @@ impl ScenePacket {
         let span = self.row_spans.get(row).map_or(0..0, RowSpan::indices);
         let idx = self.indices.get(span).unwrap_or(&[]);
         let at = |i: u32| self.vertices.get(i as usize).map(|v| v.position);
-        let own = idx
-            .chunks_exact(3)
+        let own = (idx.as_chunks::<3>().0.iter())
             .filter_map(move |t| Some([at(t[0])?, at(t[1])?, at(t[2])?]));
         own.chain(self.pool.mesh_tris(self.mesh_of(row)))
     }

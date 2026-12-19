@@ -67,7 +67,7 @@ impl Zeroed for GpuVertex {
 }
 
 fn tris(v: &[GpuVertex], idx: &[u32]) -> Vec<[[f32; 3]; 3]> {
-    idx.chunks_exact(3)
+    (idx.as_chunks::<3>().0.iter())
         .map(|t| t.iter().map(|&i| v[i as usize].position))
         .map(|mut p| [0; 3].map(|_| p.next().unwrap()))
         .collect()
