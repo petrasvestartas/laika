@@ -18,7 +18,7 @@ nav:
     - "05 · Scissored Rg32Uint GPU picking, async readback, offscreen PNG snapshots and vector technical sheets": docs/journey/tutorial-five-picking.md
     - "06 · CAD Document, Control Cages, Clipping Planes, and Lossless Undo": docs/journey/tutorial-six-document.md
     - "07 · Hostile-Input Gates, Potree 2.0 Octrees, PLY/OBJ/XYZ, and .laika Archives": docs/journey/tutorial-seven-formats.md
-    - "08 · 114 CAD Engine Commands, NURBS Surfacing, Topological Editing, and Quadrature": docs/journey/tutorial-eight-commands.md
+    - "08 · 118 CAD Engine Commands, NURBS Surfacing, Topological Editing, and Quadrature": docs/journey/tutorial-eight-commands.md
     - "09 · Interactive egui workbench, Command Dock, Layers tree and 3D gestures": docs/journey/tutorial-nine-ui.md
     - "10 · Pure-Rust Model Context Protocol (MCP) JSON-RPC 2.0 server": docs/journey/tutorial-ten-mcp.md
     - "11 · Headless CLI, 26-figure gallery and 13-stage compiler verifier": docs/journey/tutorial-eleven-cli.md

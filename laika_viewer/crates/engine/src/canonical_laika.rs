@@ -3,7 +3,7 @@
 //! by ascending `u64` key so separate processes emit byte-identical archives.
 
 use laika_viewer_doc::Document;
-use laika_viewer_io::{LaikaArchive, encode_session_pb};
+use laika_viewer_io::{LaikaArchive, encode_session_pb, saved_arrays};
 use laika_viewer_model::{Error, Result};
 
 /// Serialize `doc` into canonical `.laika` JSON bytes with key-sorted `Mesh` protobuf maps.
@@ -22,6 +22,7 @@ pub fn save_canonical_laika(doc: &mut Document) -> Result<Vec<u8>> {
         active_layer: doc.active_layer,
         records: doc.records.clone(),
         session_pb_hex: encode_hex(&pb),
+        instance_arrays: saved_arrays(doc),
     };
     serde_json::to_vec_pretty(&archive)
         .map_err(|e| Error::io(format!(".laika serialize failed: {e}")))

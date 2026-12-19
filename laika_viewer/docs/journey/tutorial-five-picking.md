@@ -87,7 +87,7 @@ Click and hover picking only inspect pixels within `R = 9 px` of the pointer. Ap
 
 - **Shader-subdivided NURBS picking (`nurbs_pick.wgsl`):** `vs_pick_surf` and `vs_pick_curve` binary-search `nurbs_surfaces` (`prefix_quads`) and `nurbs_curves` (`prefix_segs`), evaluate rational `cox_basis` (`order ≤ 8`), extrude curve segments with forward-biased `z_b` and `EDGE_SUB_TAG`, project through `crop_clip`, and enforce 6-plane `clip_planes_ok` discard in `fs_pick`.
 
-### `PickPipelines`, border-clamped `PickWindow` & Euclidean tie-break (`crates/render/src/pick_pipes.rs:9:76`, `crates/render/src/pick.rs:36:62`, `65:185`)
+### `PickPipelines`, border-clamped `PickWindow` & Euclidean tie-break (`crates/render/src/pick_pipes.rs:9:76`, `crates/render/src/pick.rs:36:62`, `66:200`)
 
 Near viewport edges, a `±9 px` box around the cursor clips naturally to `1..=19` pixels in width and height. `PickWindow::around` clamps those bounds, `PickPipelines` caches all five `Rg32Uint` pipelines alongside `crop_bg`, and `decode_pick_window` resolves the winning `(EntityId, sub_id)` pair inside the `R = 9 px` disk.
 
@@ -108,10 +108,10 @@ Near viewport edges, a `±9 px` box around the cursor clips naturally to `1..=19
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 65–185 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+    Read-only excerpt: lines 66–200 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pick.rs:65:185"
+--8<-- "laika_viewer/crates/render/src/pick.rs:66:200"
 ```
 
 - **Unified 5-pipeline pass (`encode_pick_pass`):** Always rasterizes `pipes.mesh` and `pipes.nurbs_surf` (even under `PickFilter::Edges`) so solid faces populate `Depth32Float` inside `0..win.w × 0..win.h` and occlude hidden back edges (`GreaterEqual`), then draws paged `stroke_chunks` (`0..6`), `marker_chunks` (`0..4` `TriangleStrip`), and `nurbs_curve` (`0..6`), copying `win.w × win.h` from `Origin3d::ZERO` with `PICK_ROW_BYTES = 256` (`≤ 4,864 B`).
@@ -129,6 +129,20 @@ Browser WebGPU forbids blocking `Device::poll` waits on the UI thread. `AsyncPic
 ```
 
 - **Submit-then-map lifecycle:** `encode_if_pending` writes `pick_crop` and records `encode_pick_pass` onto the frame's `CommandEncoder`, `begin_map_after_submit` initiates `map_async` once `queue.submit` finishes, and `poll_harvest` decodes completed slices while dropping stale `Hover` results whose `inf.generation != self.generation`.
+
+### Instance-array copies: `(EntityId, copy index)` hits (`crates/render/src/pick.rs:64:85`)
+
+An instance array draws each copy as its own row, and the pick shader writes each row's `entity_slot` unchanged. A copy row's slot sets the top bit over its packet row (`COPY_SLOT_TAG | row`, [Tutorial 1](tutorial-one-model.md)), so `decode_pick_window` still finds the closest texel without knowing about arrays, and `PickHit::resolve` maps the tagged slot through the packet's `ArrayRows` to the array's `EntityId` and the copy `index`.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 64–85 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+
+```rust
+--8<-- "laika_viewer/crates/render/src/pick.rs:64:85"
+```
+
+- **Where to resolve:** `ViewportTarget::harvest_pick` resolves every `AsyncPicker` harvest against the packet it drew, `Viewer::pick_gpu` resolves synchronous picks, and box and lasso selection read `ScenePacket::pick_target(slot)` row by row ([Tutorial 9](tutorial-nine-ui.md)). An untagged slot resolves to `index: None`, so plain objects keep their hits.
+- **Cost:** no shader, texture format or readback change: `Rg32Uint` keeps `(entity_slot, sub_id)`, and `EntityId` slots stay below `2³¹`.
 
 ### Offscreen `FrameComposer` snapshots, `256 B` scanline unpack & `tri_sdf` arrows (`crates/render/src/snapshot.rs:63:170`, `209:263`, `crates/render/src/canvas.rs:70:115`, `151:168`)
 

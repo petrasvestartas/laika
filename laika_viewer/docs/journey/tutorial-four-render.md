@@ -146,7 +146,7 @@ pub use laika_viewer_render as render;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:113:221`, `crates/render/src/packet.rs:12:42`, `crates/render/src/pass_util.rs:72:98`, `crates/render/src/composer.rs:15:167`)
+### `304 B` `FrameUniform`, `RowSpan` slicing, `FrameComposer` & `write_or_grow_buf` (`crates/render/src/device.rs:113:221`, `crates/render/src/packet.rs:13:43`, `crates/render/src/pass_util.rs:72:98`, `crates/render/src/composer.rs:15:167`)
 
 Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumball drags while headless CLI snapshots render the exact same passes once. `FrameComposer` unifies `SceneGpu`, `SectionPass`, and `SsaoPass` behind a single `encode_cad_frame` entry point, while `write_or_grow_buf` and cached `BindGroup`s avoid per-frame GPU buffer or descriptor allocations whenever existing capacity suffices.
 
@@ -162,10 +162,10 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 - **`FrameUniform` (`19 × 16 B = 304 B`, `@group(0) @binding(0)`):** Packs `(eye_mm - anc, style.code())` in `eye_rel`, `([0.4851, -0.3790, 0.7880], opacity)` in `light_dir`, `(vw, vh, grid_step_mm, major_every)` in `viewport_px`, `[lighting, backfaces, ±dpr, point_size]` in `view_flags` (negative `-dpr` hides surface edges while preserving `abs(dpr)`), and rebases up to `MAX_CLIP_PLANES = 6` half-spaces in `f64` via `dr = d + u · anc`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 12–42 of `crates/render/src/packet.rs`. Type the full file in [Step 22 · `packet.rs`](#step-22-cratesrendersrcpacketrs).
+    Read-only excerpt: lines 13–43 of `crates/render/src/packet.rs`. Type the full file in [Step 22 · `packet.rs`](#step-22-cratesrendersrcpacketrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/packet.rs:12:42"
+--8<-- "laika_viewer/crates/render/src/packet.rs:13:43"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"

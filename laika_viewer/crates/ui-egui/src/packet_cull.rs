@@ -163,7 +163,7 @@ pub(crate) fn collect_ray_nearest(
         let inst = &pkt.instances[r];
         if (inst.flags & FLAG_HIDDEN) != 0
             || !has_spans
-            || !EntityId::from_pick_slot(inst.entity_slot).is_some_and(|id| !sel_set.contains(&id))
+            || !(pkt.pick_target(inst.entity_slot)).is_some_and(|t| !sel_set.contains(&t.entity))
         {
             continue;
         }

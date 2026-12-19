@@ -71,7 +71,7 @@ Each list below is explicit; a class missing from one silently runs no tests or 
 - Rust: `use crate::tolerance::{TOLERANCE, PI};` at top in `laika_rs`. Geometry imports inside `MINI_TEST!` blocks. Inside `laika_viewer/`, `[workspace.lints]` denies `unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, and `unreachable` in non-test code.
 
 ## Skills (`.claude/skills/<name>/SKILL.md`, mirrored in `.agents/skills/<name>/SKILL.md`)
-- `/laika_viewer`, `/laika_viewer_stages`, `/laika_viewer_extend`, `/laika_viewer_mcp` — end-user `Viewer` Rust/CLI/WASM API & 18 command namespaces (`114` commands), the 13 cumulative `L0..L6` stages, extending commands/formats/passes/UI/Stage macros, and MCP (`laika-viewer-cli mcp` + `laika_mcp` `FastMCP`)
+- `/laika_viewer`, `/laika_viewer_stages`, `/laika_viewer_extend`, `/laika_viewer_mcp` — end-user `Viewer` Rust/CLI/WASM API & 19 command namespaces (`118` commands), the 13 cumulative `L0..L6` stages, extending commands/formats/passes/UI/Stage macros, and MCP (`laika-viewer-cli mcp` + `laika_mcp` `FastMCP`)
 - `/laika_viewer_math <request>` — make or change a Stage deck (YAML math slides in `laika_viewer/examples/stage/`);
   its parts: `/laika_viewer_math_scene`, `/laika_viewer_math_steps`, `/laika_viewer_math_motion`, `/laika_viewer_math_publish`
 - `/new-class <name>`, `/port <class>`, `/sync <class>` — add, port, audit a geometry class (`templates` under `new-class/`)

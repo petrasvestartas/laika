@@ -1,5 +1,6 @@
-//! Authoritative table of all `114` dotted lowercase `<area>.<thing>` engine commands.
+//! Authoritative table of all `118` dotted lowercase `<area>.<thing>` engine commands.
 
+use crate::commands_array as ca;
 use crate::commands_clip as ccl;
 use crate::commands_curves_ext as ccx;
 use crate::commands_edit as ce;
@@ -78,6 +79,10 @@ pub static COMMANDS: &[CommandSpec] = commands_table! {
     "gumball.pivot" | "Gumball Pivot" | "Relocate Gumball pivot to [x, y, z] mm" | cg::P_GUMBALL_PIVOT => false, cg::cmd_gumball_pivot;
     "gumball.reset" | "Gumball Reset" | "Reset Gumball alignment to World and pivot to centroid" | &[] => false, cg::cmd_gumball_reset;
     "edit.arrowhead" | "Arrowhead" | "Set None, Start, End, or Both arrowheads on selected curves" | ccx::P_ARROWHEAD => true, ccx::cmd_edit_arrowhead;
+    "array.create" | "Instance Array" | "Draw the selected object at a grid, translation list or transform list of placements" | ca::P_ARRAY_CREATE => true, ca::cmd_array_create;
+    "array.convert" | "Convert To Instance Array" | "Replace selected identical copies by one instance array" | ca::P_ARRAY_IDS => true, ca::cmd_array_convert;
+    "array.explode" | "Explode Instance Array" | "Replace selected instance arrays by plain copies" | ca::P_ARRAY_IDS => true, ca::cmd_array_explode;
+    "array.copy" | "Instance Copy" | "Get or set one copy's transform, colour, visibility or selection" | ca::P_ARRAY_COPY => true, ca::cmd_array_copy;
     "edit.explode" | "Explode" | "Split polylines into lines, BReps/meshes into faces, clouds into points" | &[] => true, cexp::cmd_edit_explode;
     "edit.trim" | "Trim" | "Trim selected curve or line to normalized sub-interval [t0, t1]" | cex::P_TRIM => true, cex::cmd_edit_trim;
     "edit.extend" | "Extend" | "Extend selected curve or line by distance (mm) or domain interval" | cex::P_EXTEND => true, cex::cmd_edit_extend;
@@ -194,7 +199,7 @@ mod tests {
 
     #[test]
     fn every_registered_command_obeys_dotted_lowercase_convention() {
-        assert_eq!(COMMANDS.len(), 114);
+        assert_eq!(COMMANDS.len(), 118);
         for spec in COMMANDS {
             assert!(
                 CommandId::parse(spec.id).is_ok(),

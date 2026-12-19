@@ -9,7 +9,7 @@ use eframe::egui;
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::project_anchored_pixels;
 use laika_viewer_mesh::FLAG_HIDDEN;
-use laika_viewer_model::EntityId;
+use laika_viewer_model::PickTarget;
 use laika_viewer_render::ScenePacket;
 
 const MIN_SPACING_PT: f32 = 2.0;
@@ -143,7 +143,7 @@ fn select_entities_in_lasso(
     pkt: &ScenePacket,
     vp_rect: egui::Rect,
     poly: &[[f64; 2]],
-) -> Vec<EntityId> {
+) -> Vec<PickTarget> {
     let (vw, vh) = (
         f64::from(vp_rect.width().max(1.0)),
         f64::from(vp_rect.height().max(1.0)),
@@ -166,10 +166,12 @@ fn select_entities_in_lasso(
         if (inst.flags & FLAG_HIDDEN) != 0 || !has_spans {
             continue;
         }
-        let Some(id) = EntityId::from_pick_slot(inst.entity_slot) else {
+        let Some(id) = pkt.pick_target(inst.entity_slot) else {
             continue;
         };
-        let Some(rec) = doc.record(id) else { continue };
+        let Some(rec) = doc.record(id.entity) else {
+            continue;
+        };
         if !rec.visible
             || !vis_map.get(&rec.layer).copied().unwrap_or(true)
             || lock_map.get(&rec.layer).copied().unwrap_or(false)

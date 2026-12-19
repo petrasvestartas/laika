@@ -14,7 +14,7 @@ Lower layers never depend on higher layers (`apps/laika-viewer-cli` enforces thi
 | `L1` | `laika-viewer-render` | `crates/render` | `wgpu` 29 Reverse-Z passes, analytical AA WGSL, `19×19` `Rg32Uint` pick, PNG readback, vector technical sheets |
 | `L3` | `laika-viewer-doc` | `crates/doc` | `Document` over `laika_rs::Session`, `Layer` tree, `SelectionState`, `64`-step protobuf `undo_stack` |
 | `L4` | `laika-viewer-io` | `crates/io` | `128 MiB` & `500k`-object guards, Potree 2.0 octrees, `laika_proto` `.pb`/`.json`, `.ply`/`.obj`/`.xyz`, `.laika` archives |
-| `L5` | `laika-viewer-engine` | `crates/engine` | `114` dotted lowercase `<area>.<thing>` commands, dual JSON/shorthand parser, JSON Schema |
+| `L5` | `laika-viewer-engine` | `crates/engine` | `118` dotted lowercase `<area>.<thing>` commands, dual JSON/shorthand parser, JSON Schema |
 | `L6` | `laika-viewer-ui-egui` | `crates/ui-egui` | Serde `UiState`, `ThemeTokens` styling, offscreen Reverse-Z `egui` viewport, Command Dock, desktop & touch 3D Gumball |
 | `L6` | `laika-viewer-stage` | `crates/stage` | OpenType `MATH` TeX typesetter (`NewCM` + `swash`), Force Density & Thrust Network Analysis, `Scene3` 3D/2D presentations |
 | `L6` | `laika-viewer-mcp` | `crates/mcp` | Pure-Rust JSON-RPC 2.0 MCP server (`initialize`, `tools/*`, `resources/*`) |

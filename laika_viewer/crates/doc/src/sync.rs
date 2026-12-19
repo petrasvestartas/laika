@@ -58,7 +58,7 @@ impl Document {
         for (row_idx, rec) in self.records.iter().enumerate() {
             let row = row_idx as u32;
             let (Some(geo), Some(raw_xf)) = (
-                row_geometry(&self.session, &rec.guid),
+                row_geometry(&self.session, &rec.guid).filter(|_| !self.is_instance_array(rec.id)),
                 world.world.get(row_idx).cloned(),
             ) else {
                 packet.local_bounds.push(None);
@@ -258,6 +258,14 @@ impl Document {
             });
             packet.world_translations_mm.push(world_trans);
         }
+        let tail = crate::array_sync::Tail {
+            trans_indices: &mut trans_indices,
+            trans_rows: &mut trans_row_idx,
+            trans_surfs: &mut trans_surfs,
+            bounds: &mut scene_bounds,
+            min_z: &mut solid_min_z,
+        };
+        self.append_array_rows(&mut packet, &mut cache, &world, tail);
         let opaque_idx = packet.indices.len() as u32;
         packet.opaque_index_count = opaque_idx;
         packet.indices.extend(trans_indices);

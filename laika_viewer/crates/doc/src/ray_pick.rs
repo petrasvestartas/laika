@@ -4,7 +4,7 @@
 use crate::document::Document;
 use laika_viewer_geometry::projection::{cross3, dot3};
 use laika_viewer_mesh::{FLAG_HIDDEN, GpuCurveSpan};
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{EntityId, PickTarget};
 use laika_viewer_render::{RowSpan, ScenePacket};
 
 #[derive(Clone, Copy)]
@@ -31,7 +31,7 @@ pub fn screen_ray_pick(
     ray_pick_packet(doc, pkt, origin_mm, dir, tol_mm)
 }
 
-/// Exact `RowSpan`-indexed Möller–Trumbore + segment/NURBS ray picker over `ScenePacket`.
+/// Closest object along the ray; a hit on an instance-array copy names the array.
 pub fn ray_pick_packet(
     doc: &Document,
     pkt: &ScenePacket,
@@ -39,6 +39,18 @@ pub fn ray_pick_packet(
     dir: [f64; 3],
     tol_mm: f64,
 ) -> Option<EntityId> {
+    ray_pick_target(doc, pkt, origin_mm, dir, tol_mm).map(|t| t.entity)
+}
+
+/// Exact `RowSpan`-indexed Möller–Trumbore + segment/NURBS ray picker over `ScenePacket`,
+/// returning the object or `(array, copy index)` hit first.
+pub fn ray_pick_target(
+    doc: &Document,
+    pkt: &ScenePacket,
+    origin_mm: [f64; 3],
+    dir: [f64; 3],
+    tol_mm: f64,
+) -> Option<PickTarget> {
     let opts = doc.display.to_render_options();
     let clips = &opts.clip_planes[..opts.clip_count];
     let rq = RayQuery {
@@ -49,16 +61,13 @@ pub fn ray_pick_packet(
     let pad = tol_mm.max(0.0) * 1.5;
     let has_bounds = pkt.local_bounds.len() == pkt.instances.len();
     let has_spans = pkt.row_spans.len() == pkt.instances.len();
-    let mut best: Option<(f64, EntityId)> = None;
+    let mut best: Option<(f64, u32)> = None;
     let mut consider = |t: f64, hit: [f64; 3], slot: u32| {
         let unclipped = clips
             .iter()
             .all(|c| c[0] * hit[0] + c[1] * hit[1] + c[2] * hit[2] + c[3] >= 0.0);
-        if unclipped
-            && best.is_none_or(|(bt, _)| t < bt)
-            && let Some(eid) = EntityId::from_pick_slot(slot)
-        {
-            best = Some((t, eid));
+        if unclipped && slot != 0 && best.is_none_or(|(bt, _)| t < bt) {
+            best = Some((t, slot));
         }
     };
 
@@ -113,7 +122,7 @@ pub fn ray_pick_packet(
             consider(t, hit, inst.entity_slot);
         });
     }
-    best.map(|(_, id)| id)
+    best.and_then(|(_, slot)| pkt.pick_target(slot))
 }
 
 fn pick_nurbs_row(

@@ -79,10 +79,11 @@ impl Document {
         let world_xforms = self.session.world_xforms();
         let mut sel = AABB::empty();
         for &id in &self.selection.selected {
-            if let Some(rec) = self.record(id) {
+            if let Some(rec) = self.record(id).filter(|_| !self.is_instance_array(id)) {
                 merge_guid_bounds(&mut sel, &self.session, &world_xforms, &rec.guid);
             }
         }
+        self.merge_copy_bounds(&mut sel, false);
         if sel.is_valid() {
             return sel;
         }
@@ -92,11 +93,12 @@ impl Document {
             if !rec.visible || !vis_layers.get(&rec.layer).copied().unwrap_or(true) {
                 continue;
             }
-            if is_clipping_plane_name(&rec.name) {
+            if is_clipping_plane_name(&rec.name) || self.is_instance_array(rec.id) {
                 continue;
             }
             merge_guid_bounds(&mut all, &self.session, &world_xforms, &rec.guid);
         }
+        self.merge_copy_bounds(&mut all, true);
         all
     }
 
@@ -121,21 +123,19 @@ impl Document {
 
     /// `O(selected)` Gumball placement using precomputed `pkt.local_bounds` (zero BRep tessellation).
     pub fn active_gizmo_with_packet(&self, pkt: &ScenePacket) -> Option<Gizmo> {
-        if self.selection.selected.is_empty() {
+        if self.selection.is_empty() {
             return None;
         }
-        if pkt.instances.len() != self.records.len() || pkt.local_bounds.len() != self.records.len()
-        {
+        let n = self.packet_row_count();
+        if pkt.instances.len() != n || pkt.local_bounds.len() != n {
             return self.active_gizmo();
         }
         let origin_mm = match self.gizmo.custom_pivot_mm {
             Some(p) => p,
             None => {
                 let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-                for &id in &self.selection.selected {
-                    if let Some(row) = self.row_of(id)
-                        && let Some((r_lo, r_hi)) = pkt.row_world_bounds(row)
-                    {
+                for row in self.selected_rows(pkt) {
+                    if let Some((r_lo, r_hi)) = pkt.row_world_bounds(row) {
                         for k in 0..3 {
                             lo[k] = lo[k].min(r_lo[k]);
                             hi[k] = hi[k].max(r_hi[k]);
@@ -160,7 +160,7 @@ impl Document {
 
     /// Resolve the active 13-handle `Gizmo` for the current selection, `GizmoAlign`, and `custom_pivot_mm`.
     pub fn active_gizmo(&self) -> Option<Gizmo> {
-        if self.selection.selected.is_empty() {
+        if self.selection.is_empty() {
             return None;
         }
         let origin_mm = match self.gizmo.custom_pivot_mm {

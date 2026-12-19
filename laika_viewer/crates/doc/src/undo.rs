@@ -6,8 +6,8 @@ use crate::document::{Document, EntityRecord};
 use crate::layer::Layer;
 use laika_rs::Session;
 use laika_rs::history::Transaction;
-use laika_viewer_model::{LayerId, Result};
-use std::collections::HashSet;
+use laika_viewer_model::{EntityId, InstanceArray, LayerId, Result};
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 /// Maximum undo/redo snapshots retained in memory (`AGENTS.md`: bounded collections).
@@ -33,6 +33,7 @@ pub(crate) struct UndoEntry {
     pub gizmo: GizmoSettings,
     pub next_entity: u64,
     pub next_layer: u32,
+    pub arrays: BTreeMap<EntityId, Rc<InstanceArray>>,
 }
 
 impl UndoEntry {
@@ -218,11 +219,14 @@ impl Document {
             gizmo: self.gizmo,
             next_entity: self.next_entity,
             next_layer: self.next_layer,
+            arrays: self.arrays_snapshot(),
         }
     }
 
     fn apply_meta(&mut self, entry: &UndoEntry, xform_only: bool) {
+        let arrays_resized = self.restore_arrays(&entry.arrays);
         let same_meta = xform_only
+            && !arrays_resized
             && self.records.as_slice() == &*entry.records
             && self.layers.as_slice() == &*entry.layers;
         self.records = entry.records.to_vec();
@@ -249,6 +253,12 @@ impl Document {
         self.rebuild_record_index();
         let id_map = &self.id_index;
         self.selection.selected.retain(|id| id_map.contains_key(id));
+        let arrays = &self.arrays.map;
+        (self.selection.copies).retain(|c| {
+            arrays
+                .get(&c.entity)
+                .is_some_and(|a| c.index < a.len() as u32)
+        });
         self.sync_clipping_planes();
         if same_meta && self.display.section_plane.is_none() {
             self.bump_instance_revision();

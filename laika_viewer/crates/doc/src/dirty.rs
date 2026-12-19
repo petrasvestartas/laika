@@ -99,7 +99,7 @@ impl Document {
     /// Mark `rows` as changed by `change` and bump `revision`; the next refresh rewrites only
     /// these rows plus those whose selection, hover or layer lamp it finds changed.
     pub fn touch_rows(&mut self, change: RowChange, rows: impl IntoIterator<Item = usize>) {
-        let n = self.records.len();
+        let n = self.packet_row_count();
         let dirty = self.row_dirty.get_mut();
         dirty.kinds |= change as u8;
         for r in rows {
@@ -122,7 +122,7 @@ impl Document {
     /// Set a row's LOCAL transform (undo-recorded when `record`), keep `WorldRows` exact and
     /// mark the row with every row below it in the session tree.
     pub(crate) fn put_local_xform(&mut self, row: usize, m: [f64; 16], record: bool) {
-        let (key, n) = (self.world_key(), self.records.len());
+        let (key, n) = (self.world_key(), self.packet_row_count());
         let Some(rec) = self.records.get(row) else {
             return;
         };
@@ -183,7 +183,7 @@ impl Document {
     /// Mark the rows at and below `node`; when `WorldRows` was exact before the edit, recompute
     /// their world transforms top-down (the same products as `world_rows`) to keep it exact.
     fn mark_subtree(&mut self, node: &Node, exact: bool) {
-        let n = self.records.len();
+        let n = self.packet_row_count();
         let up = node.borrow().parent();
         let depth = node.borrow().ancestors().len();
         let mut memo = HashMap::new();
@@ -214,7 +214,11 @@ impl Document {
             stack.extend(b.children().into_iter().map(|c| (c, world, d + 1)));
         }
         if exact {
-            rows.key = (self.geom_revision, self.session.revision, n);
+            rows.key = (
+                self.geom_revision,
+                self.session.revision,
+                self.records.len(),
+            );
         }
     }
 }

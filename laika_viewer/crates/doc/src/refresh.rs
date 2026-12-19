@@ -2,6 +2,7 @@
 //! an untracked edit), keep `SolidBlocks` and `solid_min_z_mm` exact, and hand the changed row
 //! ranges to `SceneGpu::upload`.
 
+use crate::array_refresh::CopyCtx;
 use crate::dirty::{RowChange, Shown, dirty_row_cap};
 use crate::document::Document;
 use crate::world::WorldRows;
@@ -10,7 +11,7 @@ use laika_viewer_mesh::{
     FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_SELECTED,
     split_world_xform,
 };
-use laika_viewer_model::{EntityId, LayerId};
+use laika_viewer_model::{CopyRef, EntityId, LayerId};
 use laika_viewer_render::ScenePacket;
 use laika_viewer_render::dirty_rows::{RANGE_GAP_ROWS, SolidBlocks, row_ranges};
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ struct RowCtx<'a> {
     lamps: &'a HashMap<LayerId, bool>,
     selected: &'a [EntityId],
     hovered: Option<EntityId>,
+    copies: &'a [CopyRef],
 }
 
 impl Document {
@@ -36,21 +38,24 @@ impl Document {
     /// bounds: `O(changed rows)` after tracked edits, `O(records)` otherwise. `false` asks the
     /// caller to rebuild the packet (row count changed or a translucent row flipped visibility).
     pub fn refresh_packet_instances(&self, pkt: &mut ScenePacket) -> bool {
-        let n = self.records.len();
+        let n = self.packet_row_count();
         if pkt.instances.len() != n
             || pkt.world_translations_mm.len() != n
             || pkt.local_bounds.len() != n
+            || pkt.array_rows != *self.array_rows()
         {
             return false;
         }
         let (lamps, shown) = self.shown_state();
         let plan = self.plan_rows(pkt, &shown.0, &shown.2);
         let world = self.world_rows();
+        let copies = self.sorted_selection().1;
         let ctx = RowCtx {
             world: &world,
             lamps: &lamps,
             selected: &shown.0,
             hovered: shown.1,
+            copies: &copies,
         };
         let moved = match &plan {
             Plan::Rows(rows, kinds) => {
@@ -87,6 +92,7 @@ impl Document {
         pkt.solid_min_z_mm = pkt.solid_blocks.total().map(|(lo, _)| lo[2]);
         let mut dirty = self.row_dirty.borrow_mut();
         dirty.reset(self.revision, self.session.revision, shown);
+        self.remember_copies(copies);
         true
     }
 
@@ -97,6 +103,7 @@ impl Document {
         let (_, shown) = self.shown_state();
         let mut dirty = self.row_dirty.borrow_mut();
         dirty.reset(self.revision, self.session.revision, shown);
+        self.remember_copies(self.sorted_selection().1);
     }
 
     /// Layer lamps, and the selection, hover and lamps the refreshed packet shows.
@@ -116,7 +123,7 @@ impl Document {
         selected: &[EntityId],
         layers: &[(LayerId, bool)],
     ) -> Plan {
-        let n = self.records.len();
+        let n = self.packet_row_count();
         let d = self.row_dirty.borrow();
         if d.all
             || pkt.doc_id != self.doc_id
@@ -141,15 +148,15 @@ impl Document {
             .into_iter()
             .map(|(l, _)| l)
             .collect();
+        let mut fits = self.extend_copy_rows(&mut rows, cap);
         if !flipped.is_empty() {
             kinds |= RowChange::Visibility as u8;
-            for (r, rec) in self.records.iter().enumerate() {
-                if flipped.binary_search(&rec.layer).is_ok() && rows.len() <= cap {
-                    rows.push(r as u32);
-                }
+            match self.rows_on_layers(&flipped, cap.saturating_sub(rows.len())) {
+                Some(on) => rows.extend(on),
+                None => fits = false,
             }
         }
-        if d.overflow || rows.len() > cap {
+        if d.overflow || !fits || rows.len() > cap {
             return Plan::All {
                 moved: kinds & MOVED != 0,
             };
@@ -161,6 +168,23 @@ impl Document {
 
     /// Rewrite one row from the document; `false` when a translucent row flipped visibility.
     fn write_row(&self, pkt: &mut ScenePacket, row: usize, ctx: &RowCtx<'_>) -> bool {
+        if row >= self.records.len() {
+            let copy = CopyCtx {
+                lamps: ctx.lamps,
+                selected: ctx.selected,
+                hovered: ctx.hovered,
+                copies: ctx.copies,
+                hovered_copy: self.selection.hovered_copy,
+            };
+            return self.write_copy_row(pkt, row, ctx.world, &copy);
+        }
+        if self
+            .records
+            .get(row)
+            .is_some_and(|r| self.is_instance_array(r.id))
+        {
+            return true;
+        }
         let (Some(rec), Some(raw_xf), Some(&vis)) = (
             self.records.get(row),
             ctx.world.world.get(row),

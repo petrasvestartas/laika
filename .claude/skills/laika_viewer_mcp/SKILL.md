@@ -1,6 +1,6 @@
 ---
 name: laika_viewer_mcp
-description: Complete guide to configuring and calling Laika Viewer MCP servers (`laika-viewer-cli mcp` and Python `laika_mcp` FastMCP / stdlib JSON-RPC 2.0) from Claude Code, Antigravity, Cursor, and Python scripts - covering all 127 tools across 4 families and all 7 MCP resources.
+description: Complete guide to configuring and calling Laika Viewer MCP servers (`laika-viewer-cli mcp` and Python `laika_mcp` FastMCP / stdlib JSON-RPC 2.0) from Claude Code, Antigravity, Cursor, and Python scripts - covering all 131 tools across 4 families and all 7 MCP resources.
 argument-hint: [client or tool name]
 ---
 
@@ -8,8 +8,8 @@ argument-hint: [client or tool name]
 
 Laika Viewer provides **two interoperable MCP (`2024-11-05`) stdio servers** backed by the exact same Rust CAD engine (`laika-viewer-engine`):
 
-1. **`laika-viewer-cli mcp [--open <file>]`** (`crates/mcp` + `apps/laika-viewer-cli`): Single static Rust binary exposing all `114`+ engine commands (`solid.box`, `surface.loft`, `view.screenshot`, `measure.volume`, ...) plus `laika://document/summary` and `laika://ui/state`.
-2. **`laika_mcp` (`python3 -m laika_mcp.server`)**: Python `FastMCP` server (with automatic zero-dependency `_BuiltinFastMCP` stdlib fallback) wrapping `laika-viewer-cli mcp` and adding typed batch CLI/render wrappers, Stage YAML deck inspection/verification, 13-stage course & architecture audit tools, and repository skill discovery (`127` tools + `7` resources).
+1. **`laika-viewer-cli mcp [--open <file>]`** (`crates/mcp` + `apps/laika-viewer-cli`): Single static Rust binary exposing all `118`+ engine commands (`solid.box`, `surface.loft`, `view.screenshot`, `measure.volume`, ...) plus `laika://document/summary` and `laika://ui/state`.
+2. **`laika_mcp` (`python3 -m laika_mcp.server`)**: Python `FastMCP` server (with automatic zero-dependency `_BuiltinFastMCP` stdlib fallback) wrapping `laika-viewer-cli mcp` and adding typed batch CLI/render wrappers, Stage YAML deck inspection/verification, 13-stage course & architecture audit tools, and repository skill discovery (`131` tools + `7` resources).
 
 ## 1. Prerequisites
 
@@ -78,9 +78,9 @@ audit = srv.invoke_tool("course_audit_architecture", {}) # <= 280-line & --8<-- 
 skills = srv.invoke_tool("skills_list", {})              # .claude & .agents runbooks
 ```
 
-## 4. All 4 Tool Families (`127` Tools)
+## 4. All 4 Tool Families (`131` Tools)
 
-### Family 1 — `114` CAD Engine Commands + `command_run` (`115` tools)
+### Family 1 — `118` CAD Engine Commands + `command_run` (`119` tools)
 Registered with synthesized `inspect.Signature` parameters as `<area>_<thing>` (and `<area>.<thing>` aliases):
 - **Modeling:** `solid_box`, `solid_block_with_hole`, `solid_cylinder`, `solid_sphere`, `solid_cone`, `solid_torus`, `solid_cut_plane`, `solid_pyramid`, `solid_quad_sphere`, `solid_capsule`, `curve_point`, `curve_line`, `curve_arrow`, `curve_arc`, `curve_polyline`, `curve_nurbs`, `curve_circle`, `curve_ellipse`, `surface_extrude`, `surface_revolve`, `surface_loft`, `surface_sweep1`, `surface_sweep2`, `surface_network`, `surface_four_points`, `element_box`, `text_add`.
 - **Editing, Layers & Selection:** `transform_move`, `transform_copy`, `transform_rotate`, `transform_scale`, `transform_orient3`, `transform_delete`, `edit_explode`, `edit_trim`, `edit_extend`, `edit_split`, `edit_project`, `edit_color`, `edit_alpha`, `clip_add`, `clip_toggle`, `select_all`, `select_by_id`, `select_by_name`, `layer_create`, `layer_create_sublayer`, `layer_set_color`, `doc_undo`, `doc_redo`.

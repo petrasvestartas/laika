@@ -8,6 +8,7 @@ use laika_viewer_mesh::{
     CloudNode, FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, NurbsGpuTable,
     StrokeSegment,
 };
+use laika_viewer_model::{ArrayRows, PickTarget};
 
 /// Per-instance `[start, end)` primitive ranges inside `ScenePacket` for `O(hit)` CPU culling.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,9 +71,16 @@ pub struct ScenePacket {
     pub local_bounds: Vec<Option<([f64; 3], [f64; 3])>>,
     pub solid_rows: Vec<bool>,
     pub row_spans: Vec<RowSpan>,
+    /// Rows drawing instance-array copies; their pick slots carry `COPY_SLOT_TAG | row`.
+    pub array_rows: ArrayRows,
 }
 
 impl ScenePacket {
+    /// The object or array copy a pick slot (`InstanceRow::entity_slot`) names.
+    pub fn pick_target(&self, slot: u32) -> Option<PickTarget> {
+        self.array_rows.target(slot)
+    }
+
     /// Arvo exact `O(1)` affine transformation of `local_bounds[row]` into world space (`mm`).
     pub fn row_world_bounds(&self, row: usize) -> Option<([f64; 3], [f64; 3])> {
         let ([x0, y0, z0], [x1, y1, z1]) = (*self.local_bounds.get(row)?)?;

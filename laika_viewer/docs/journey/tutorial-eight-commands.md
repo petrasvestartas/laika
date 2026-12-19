@@ -1,14 +1,14 @@
-# Tutorial 8 · 114 CAD Engine Commands, NURBS Surfacing, Topological Editing, and Quadrature
+# Tutorial 8 · 118 CAD Engine Commands, NURBS Surfacing, Topological Editing, and Quadrature
 
 ## Goal
 
-Build `laika-viewer-engine` (`L5`, `32` files) registering `114` `<area>.<thing>` commands across `18` domains alongside CAD phrase aliases, `BRep` and welded `Mesh` solids, rational NURBS surfacing, rigid 3-point orientation, topological splitting and exploding, `8×8` Gauss–Legendre area quadrature, 3D math annotations, and deterministic `.laika` archive serialization.
+Build `laika-viewer-engine` (`L5`, `33` files) registering `118` `<area>.<thing>` commands across `19` domains alongside CAD phrase aliases, `BRep` and welded `Mesh` solids, rational NURBS surfacing, rigid 3-point orientation, topological splitting and exploding, `8×8` Gauss–Legendre area quadrature, 3D math annotations, and deterministic `.laika` archive serialization.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
 ## How it works
 
-`laika-viewer-engine` exposes a static `COMMANDS` slice of `114` `CommandSpec` handlers shared identically by the Command Dock, CLI scripts, `Viewer::run`, and MCP tools:
+`laika-viewer-engine` exposes a static `COMMANDS` slice of `118` `CommandSpec` handlers shared identically by the Command Dock, CLI scripts, `Viewer::run`, and MCP tools:
 
 - `spec.rs`, `registry.rs`, `aliases.rs`, `parse.rs`, and `canonical_laika.rs` pair `<area>.<thing>` IDs and JSON schemas with `PHRASE_ALIASES`, `CPlane`-aware token parsing (`≤ 64 KiB`), `Document::run_atomic` transactions whenever `mutates_doc` is `true`, and key-sorted `save_canonical_laika` serialization.
 - `commands_nurbs.rs`, `commands_curves_ext.rs`, `surfacing_ext.rs`, and `commands_surfaces_ext.rs` build exact conics, periodic splines, Newell-aligned `align_and_loft`, 4D homogeneous `sweep1`, auto-oriented `sweep2`, bipartite `network_surface`, `[a, d, b, c]` `four_points` patches, and `revolve`.
@@ -18,7 +18,7 @@ Build `laika-viewer-engine` (`L5`, `32` files) registering `114` `<area>.<thing>
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **32 files** in `crates/engine/`:
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **33 files** in `crates/engine/`:
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -52,6 +52,7 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 30. `crates/engine/src/tests_edit_query.rs`
 31. `crates/engine/src/tests_overlay_cull.rs`
 32. `crates/engine/src/bench_overlay_cull.rs`
+33. `crates/engine/src/commands_array.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -77,7 +78,7 @@ pub use laika_viewer_engine as engine;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### 18-domain Command Reference Table (`114` commands in `COMMANDS`)
+### 19-domain Command Reference Table (`118` commands in `COMMANDS`)
 
 | Domain | Count | Registered `<area>.<thing>` commands |
 | --- | ---: | --- |
@@ -87,6 +88,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 | `element.*` | `3` | `box`, `attributes`, `interactions` |
 | `transform.*` | `6` | `move`, `copy`, `rotate`, `scale`, `orient3`, `delete` |
 | `gumball.*` | `3` | `align`, `pivot`, `reset` |
+| `array.*` | `4` | `create`, `convert`, `explode`, `copy` |
 | `edit.*` | `8` | `arrowhead`, `explode`, `trim`, `extend`, `split`, `project`, `color`, `alpha` |
 | `clip.*` | `4` | `add`, `flip`, `toggle`, `clear` |
 | `group.*` | `1` | `add` |
@@ -100,7 +102,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 | `text.*` | `1` | `add` |
 | `doc.*` | `4` | `undo`, `redo`, `clear`, `demo_scene` |
 
-### Phrase resolution, `CPlane`-aware token parsing, atomic dispatch, and canonical `.laika` encoding (`crates/engine/src/parse.rs:15:147`, `crates/engine/src/registry.rs:151:189`, `crates/engine/src/canonical_laika.rs:9:28`)
+### Phrase resolution, `CPlane`-aware token parsing, atomic dispatch, and canonical `.laika` encoding (`crates/engine/src/parse.rs:15:147`, `crates/engine/src/registry.rs:156:194`, `crates/engine/src/canonical_laika.rs:9:29`)
 
 ![Phrase alias resolution, CPlane coordinate parser, and 18-domain command registry](../screenshots/tutorials/explain-08-command-dispatch.png)
 
@@ -112,17 +114,17 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 151–189 of `crates/engine/src/registry.rs`. Type the full file in [Step 10 · `registry.rs`](#step-10-cratesenginesrcregistryrs).
+    Read-only excerpt: lines 156–194 of `crates/engine/src/registry.rs`. Type the full file in [Step 10 · `registry.rs`](#step-10-cratesenginesrcregistryrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/registry.rs:151:189"
+--8<-- "laika_viewer/crates/engine/src/registry.rs:156:194"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 9–28 of `crates/engine/src/canonical_laika.rs`. Type the full file in [Step 28 · `canonical_laika.rs`](#step-28-cratesenginesrccanonical_laikars).
+    Read-only excerpt: lines 9–29 of `crates/engine/src/canonical_laika.rs`. Type the full file in [Step 28 · `canonical_laika.rs`](#step-28-cratesenginesrccanonical_laikars).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/canonical_laika.rs:9:28"
+--8<-- "laika_viewer/crates/engine/src/canonical_laika.rs:9:29"
 ```
 
 - `run_command_line` enforces a `65,536 B` cap, rewrites `Clipping Plane` / `View` / `Edge Color` phrases, dispatches `Gumball` shorthands, and resolves `PHRASE_ALIASES` before branching between JSON `{...}` payloads and whitespace tokens.
@@ -200,6 +202,20 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 
 `nurbs_surface_area` integrates `‖S_u(u, v) × S_v(u, v)‖` over each knot span `get_span_vector(0) × get_span_vector(1)`, mapping `GAUSS_8` nodes onto `[u0, u1] × [v0, v1]` (`64` evaluations per span, exact up to degree `15`). For polygonal `Mesh` and `BRep` faces without cached `mesh.triangulation`, `face_world_area` compares unsigned fan cross-product sum `unsigned = ∑ ‖(b - a) × (c - a)‖` against vector sum `‖summed‖`. If any fan triangle opposes `summed` (`dot < 0`, concave planar polygon), it returns `0.5 * ‖summed‖`; otherwise it returns `0.5 * unsigned`.
 
+### Instance arrays from the command line (`crates/engine/src/commands_array.rs:173:222`)
+
+`array.create` draws one object at a grid (`grid`, `spacing`), a translation list or a transform list; `array.convert` replaces selected identical copies by one array and `array.explode` gives the copies back; `array.copy` reads or edits one copy. `transform.move`, `transform.rotate` and `transform.scale` also move the copies selected alone (`SelectionState::copies`).
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 173–222 of `crates/engine/src/commands_array.rs`. Type the full file in [Step 33 · `commands_array.rs`](#step-33-cratesenginesrccommands_arrayrs).
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_array.rs:173:222"
+```
+
+- **One undo step:** every `array.*` command mutates the document, so `run_by_id` wraps it in `run_atomic`: a failed copy edit rolls back, and one `doc.undo()` reverts a whole convert.
+- **Example:** `array.create {"grid":[40,20,1],"spacing":[250,130,0]}` on a selected brick draws `800` copies; `array.copy {"id":2,"index":5,"translate":[0,0,7],"color":"red"}` moves and colours copy `5` only.
+
 ## Build
 
 ### Step 1 · `crates/engine/Cargo.toml`
@@ -276,7 +292,7 @@ Implement camera presets, `Orthographic`/`Perspective` projection, display style
 
 ### Step 10 · `crates/engine/src/registry.rs`
 
-Register all `114` `CommandSpec` entries in `COMMANDS`, prefix-ranked `matching_commands` autocomplete, and `mutates_doc`-gated `Document::run_atomic` dispatch in `run_by_id`.
+Register all `118` `CommandSpec` entries in `COMMANDS`, prefix-ranked `matching_commands` autocomplete, and `mutates_doc`-gated `Document::run_atomic` dispatch in `run_by_id`.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/registry.rs"
@@ -458,9 +474,17 @@ Times the overlay pass and the whole frame with GPU timestamps at `1920×1080` f
 --8<-- "laika_viewer/crates/engine/src/bench_overlay_cull.rs"
 ```
 
+### Step 33 · `crates/engine/src/commands_array.rs`
+
+Registers `array.create` (grid, translations or transforms), `array.convert`, `array.explode` and `array.copy` (get or set one copy's transform, colour, visibility and selection), with a test that creates, edits, explodes and converts back.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/commands_array.rs"
+```
+
 ## Run and observe
 
-Lint `laika-viewer-engine`, run all `11` unit tests (plus the ignored overlay benchmark) and the `lib.rs` doctest, and verify `wasm32` compilation:
+Lint `laika-viewer-engine`, run all `12` unit tests (plus the ignored overlay benchmark) and the `lib.rs` doctest, and verify `wasm32` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -475,7 +499,7 @@ cargo xtest -p laika-viewer-engine -- overlay_culling --nocapture
 LAIKA_BENCH_ADAPTER=nvidia cargo xtest -p laika-viewer-engine -- bench_overlay_culling --ignored --nocapture
 ```
 
-All `114` command IDs pass `CommandId::parse`, and the modeling, surfacing, topological editing, canonical `.laika` round-trip, and Gauss–Legendre suites run headlessly.
+All `118` command IDs pass `CommandId::parse`, and the modeling, surfacing, topological editing, canonical `.laika` round-trip, and Gauss–Legendre suites run headlessly.
 
 ## Predict and try
 
@@ -501,4 +525,4 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 ## Validation
 
-`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `114` dotted command IDs and JSON schemas across `18` domains, and passes all `11` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).
+`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `12` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).

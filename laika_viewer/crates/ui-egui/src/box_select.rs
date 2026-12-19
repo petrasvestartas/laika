@@ -8,7 +8,7 @@ use eframe::egui::{self, PointerButton};
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::project_anchored_pixels;
 use laika_viewer_mesh::FLAG_HIDDEN;
-use laika_viewer_model::EntityId;
+use laika_viewer_model::PickTarget;
 use laika_viewer_render::ScenePacket;
 
 /// Drag-direction selection rule matching Rhino3D and Session Viewer.
@@ -160,7 +160,7 @@ pub(crate) fn select_entities_in_box(
     vp: egui::Rect,
     sel: egui::Rect,
     mode: BoxMode,
-) -> Vec<EntityId> {
+) -> Vec<PickTarget> {
     let (vw, vh) = (
         f64::from(vp.width().max(1.0)),
         f64::from(vp.height().max(1.0)),
@@ -188,10 +188,12 @@ pub(crate) fn select_entities_in_box(
         if (inst.flags & FLAG_HIDDEN) != 0 || !has_spans {
             continue;
         }
-        let Some(id) = EntityId::from_pick_slot(inst.entity_slot) else {
+        let Some(id) = pkt.pick_target(inst.entity_slot) else {
             continue;
         };
-        let Some(rec) = doc.record(id) else { continue };
+        let Some(rec) = doc.record(id.entity) else {
+            continue;
+        };
         if !rec.visible
             || !vis_map.get(&rec.layer).copied().unwrap_or(true)
             || lock_map.get(&rec.layer).copied().unwrap_or(false)

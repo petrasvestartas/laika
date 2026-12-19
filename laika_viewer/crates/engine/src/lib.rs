@@ -7,7 +7,7 @@
 //! use laika_viewer_engine::{COMMANDS, run_command_line};
 //! let mut doc = Document::new();
 //! let out = run_command_line(&mut doc, "solid.box 100 200 300")?;
-//! assert_eq!(COMMANDS.len(), 114);
+//! assert_eq!(COMMANDS.len(), 118);
 //! assert_eq!(out.created.len(), 1);
 //! # Ok::<(), laika_viewer_model::Error>(())
 //! ```
@@ -18,6 +18,7 @@ pub mod aliases;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod bench_overlay_cull;
 pub mod canonical_laika;
+pub mod commands_array;
 pub mod commands_clip;
 pub mod commands_curves_ext;
 pub mod commands_edit;

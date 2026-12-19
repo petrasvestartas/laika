@@ -29,7 +29,7 @@ laika-mcp
 
 ### 3. `.mcp.json` Configuration (Claude Code / Cursor / Antigravity)
 
-Either point directly at the pure-Rust server (`laika-viewer-cli mcp`) or run `laika_mcp.server` for the full 4-family (`127`-tool) suite:
+Either point directly at the pure-Rust server (`laika-viewer-cli mcp`) or run `laika_mcp.server` for the full 4-family (`131`-tool) suite:
 
 ```json
 {
@@ -65,9 +65,9 @@ with ViewerCliClient() as client:
 
 `find_cli_binary()` checks `LAIKA_VIEWER_CLI` first, then scans `CARGO_TARGET_DIR` and `laika_viewer/target` across Linux, macOS, and Windows triples (`release` and `debug`), picking the newest binary by `st_mtime`.
 
-## Tool Families (`127` Tools) & `7` Resources
+## Tool Families (`131` Tools) & `7` Resources
 
-1. **Family 1 — All `114` CAD Engine Commands + `command_run` (`115` tools):** Dynamically synthesized from `laika-viewer-cli mcp` (`tools/list`, with a complete static fallback catalog) with typed `inspect.Signature` parameters (`solid_box`, `solid_block_with_hole`, `curve_nurbs`, `surface_loft`, `element_box`, `transform_move`, `edit_alpha`, `clip_add`, `select_all`, `layer_create`, `view_arctic`, `view_screenshot`, `measure_volume`, `file_open`, `file_save`, `file_import`, `file_export_obj`, `doc_undo`, `command_run`, ...).
+1. **Family 1 — All `118` CAD Engine Commands + `command_run` (`119` tools):** Dynamically synthesized from `laika-viewer-cli mcp` (`tools/list`, with a complete static fallback catalog) with typed `inspect.Signature` parameters (`solid_box`, `solid_block_with_hole`, `curve_nurbs`, `surface_loft`, `element_box`, `transform_move`, `edit_alpha`, `clip_add`, `select_all`, `layer_create`, `view_arctic`, `view_screenshot`, `measure_volume`, `file_open`, `file_save`, `file_import`, `file_export_obj`, `doc_undo`, `command_run`, ...).
 2. **Family 2 — Headless CLI, Render & Schema (`3` tools):** `cli_exec` (`--cmd` / `--op` batch runs), `render_pb` (`VIEWER_*` headless `.pb` → `.png`/`.ppm` renderer), and `engine_schema` (filterable by `<area>`).
 3. **Family 3 — Stage Mathematical Presentations (`3` tools):** `stage_list_decks` (`14` decks), `stage_inspect_deck` (zero-PyYAML-required YAML reader), and `stage_verify_decks`.
 4. **Family 4 — 13-Stage Course, Architecture Audit & Skills (`6` tools):** `course_list_stages` (`01-model` .. `13-web-stage-complete`), `course_get_stage`, `course_audit_architecture` (`<= 280`-line cap, `--8<--` single ownership, `L0..L6` DAG), `course_verify_stages`, `course_render_tutorials`, and `skills_list`.

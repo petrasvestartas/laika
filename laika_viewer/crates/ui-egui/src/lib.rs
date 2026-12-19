@@ -27,6 +27,8 @@ pub mod picking;
 pub mod stage_ext;
 pub mod state;
 #[cfg(test)]
+mod tests_array_select;
+#[cfg(test)]
 mod tests_select_drag;
 pub mod theme;
 pub mod touch;

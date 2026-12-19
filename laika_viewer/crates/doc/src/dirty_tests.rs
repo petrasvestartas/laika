@@ -74,7 +74,7 @@ fn row_bytes(p: &ScenePacket, r: usize) -> (&[u8], [f64; 3]) {
 fn random_edit(doc: &mut Document, rng: &mut Rng, groups: &[Node; 2]) {
     let n = doc.records.len();
     let id = doc.records[rng.below(n)].id;
-    match rng.below(12) {
+    match rng.below(14) {
         0 => {
             let ids: Vec<(EntityId, Xform)> = (0..1 + rng.below(3))
                 .map(|_| doc.records[rng.below(n)].clone())
@@ -122,6 +122,7 @@ fn random_edit(doc: &mut Document, rng: &mut Rng, groups: &[Node; 2]) {
             doc.place_node_xform(&groups[rng.below(2)], at, rng.below(2) == 0);
         }
         8 => _ = doc.undo().unwrap(),
+        12 | 13 => crate::array_tests::copy_edit(doc, rng.next()),
         9 => _ = doc.redo().unwrap(),
         10 => {
             let guid = doc.record(id).unwrap().guid.clone();
@@ -139,6 +140,7 @@ fn random_edit(doc: &mut Document, rng: &mut Rng, groups: &[Node; 2]) {
 fn random_edits_refresh_to_the_same_rows_as_a_rebuild() {
     for seed in [1_u64, 7, 2026] {
         let (mut doc, groups) = scene(12);
+        crate::array_tests::add_array(&mut doc, 40);
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (mut pkt, _, _) = doc.build_scene_packet().unwrap();
         let (mut incremental, mut rebuilds) = (0, 0);

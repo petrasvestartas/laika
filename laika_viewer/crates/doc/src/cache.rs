@@ -239,8 +239,7 @@ impl Document {
         self.records = kept;
         if removed > 0 {
             self.rebuild_record_index();
-            let id_map = &self.id_index;
-            self.selection.selected.retain(|s| id_map.contains_key(s));
+            self.prune_to_records();
             if had_clip {
                 self.sync_clipping_planes();
             }

@@ -18,8 +18,8 @@ pub mod potree;
 pub mod potree_meta;
 
 pub use archive::{
-    LaikaArchive, SceneManifest, StageSlideSummary, load_laika_archive, parse_scene_manifest,
-    parse_stage_deck_summary, save_laika_archive,
+    LaikaArchive, SavedArray, SceneManifest, StageSlideSummary, load_laika_archive,
+    parse_scene_manifest, parse_stage_deck_summary, save_laika_archive, saved_arrays,
 };
 pub use driver::{
     FORMAT_DRIVERS, FormatDriver, accepted_extensions, companion_urls, is_archive_name,

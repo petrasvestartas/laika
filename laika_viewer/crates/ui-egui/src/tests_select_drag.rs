@@ -34,11 +34,17 @@ fn window_vs_crossing_and_liang_barsky_clipping_classify_objects_accurately() {
     let vp = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
     let b = egui::Rect::from_min_max(egui::pos2(300.0, 200.0), egui::pos2(500.0, 400.0));
     assert_eq!(
-        select_entities_in_box(&doc, &pkt, vp, b, BoxMode::Window),
+        select_entities_in_box(&doc, &pkt, vp, b, BoxMode::Window)
+            .iter()
+            .map(|t| t.entity)
+            .collect::<Vec<_>>(),
         vec![inside]
     );
     assert_eq!(
-        select_entities_in_box(&doc, &pkt, vp, b, BoxMode::Crossing),
+        select_entities_in_box(&doc, &pkt, vp, b, BoxMode::Crossing)
+            .iter()
+            .map(|t| t.entity)
+            .collect::<Vec<_>>(),
         vec![inside, across]
     );
 }

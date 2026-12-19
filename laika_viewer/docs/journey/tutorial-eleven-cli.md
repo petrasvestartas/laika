@@ -12,7 +12,7 @@ Build `apps/laika-viewer-cli` (`9` files) providing headless batch execution (`e
 
 - **Batch modeling, inspection, conversion, and `.pb` stills (`main.rs`, `cli_ops.rs`, `render_pb.rs`):** `exec` interleaves positional inputs, `--open`, `--cmd` phrases, and `--op` JSON objects before writing `--save` canonical `.laika` archives, `--export-obj`, and `--render` `.png` or binary `P6` `.ppm` images (`--gizmo-handle <0..=12>`); `inspect` prints scene counts, layers, and `bounds_mm`; `convert` translates inputs to `.laika`, `.session`, or `.obj`; `render-pb` decodes `.pb`/`.pb.gz` via `decode_session_pb` (`512 MiB` cap) with `VIEWER_*` overrides.
 - **26-figure baseline gallery (`sheets.rs`, `scenes.rs`, `gallery.rs`):** `render-tutorials` loads a `.ttf` via `load_diagram_font`, rasterizes `13` 3-card `TechnicalSheet` `explain-<slug>.png` summaries, and renders `13` `t01..t13.png` `wgpu` scenes via `RenderDevice::open_headless()`, complementing the multi-panel 3D geometric plates rendered directly in Laika Viewer across `docs/screenshots/tutorials/`.
-- **Static audit and 13-stage verifier (`audit.rs`, `verify.rs`, `/laika_viewer_stages`):** `audit_retypeability_and_snippets` enforces `<= 280` lines across all `304` workspace files, `1:1` `### Step` `--8<--` parity, and `L0`–`L6` `Cargo.toml` rules; `verify-stages` materializes and compiles Stages `01..=13` against a shared `CARGO_TARGET_DIR`.
+- **Static audit and 13-stage verifier (`audit.rs`, `verify.rs`, `/laika_viewer_stages`):** `audit_retypeability_and_snippets` enforces `<= 280` lines across all `316` workspace files, `1:1` `### Step` `--8<--` parity, and `L0`–`L6` `Cargo.toml` rules; `verify-stages` materializes and compiles Stages `01..=13` against a shared `CARGO_TARGET_DIR`.
 
 ## Prerequisites and owned files
 
@@ -50,7 +50,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 | `convert` | `<in> <out.laika\|out.session\|out.obj>` — opens any supported CAD/scan input and writes canonical `.laika`/`.session` or Wavefront `.obj` |
 | `render-pb` | `<out.png\|out.ppm> <in.pb>` — renders `.pb`/`.pb.gz` (`512 MiB` cap) honoring `VIEWER_ARCTIC`, `VIEWER_W`, `VIEWER_H`, `VIEWER_VIEW`, `VIEWER_TARGET`, `VIEWER_EDL`, `VIEWER_OPACITY`, `VIEWER_PERSP`, `VIEWER_OUTLINES`, `VIEWER_LIT`, `VIEWER_NO_GRID`, and `VIEWER_GROUND` |
 | `mcp` / `serve` | `mcp [--open <file>]` or `serve [--stdio] [--open <file>]` — runs `McpServer` over newline-delimited JSON-RPC 2.0 stdio |
-| `schema` | Emits pretty JSON Schema descriptors for all `114` `COMMANDS` |
+| `schema` | Emits pretty JSON Schema descriptors for all `118` `COMMANDS` |
 | `render-tutorials` | `[out_dir]` — headlessly renders `26` baseline verification PNGs (`13` `TechnicalSheet` summaries + `13` `t01..t13.png` `wgpu` scenes) |
 | `verify-stages` | Materializes and verifies all `13` isolated stages (`clippy -D warnings`, `cargo test`, `wasm32` check, and Stage `13` `trunk build`; see `/laika_viewer_stages`) |
 
@@ -108,7 +108,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 --8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:106:216"
 ```
 
-`audit_retypeability_and_snippets` scans all `304` `.rs`, `.wgsl`, `.toml`, and `.html` workspace files, checking `line_count <= 280`, ranged `--8<--` bounds, `step_count == full_in_build`, and unique file ownership across Tutorials `1..=13`. In `verify.rs`, `materialize_stage` copies cumulative crates from `ALL_CRATE_DIRS`, emitting the Stage `04` pass/shader subset of `crates/render` before Stage `05` adds GPU picking and running a standalone `trunk build` at Stage `13` (see `/laika_viewer_stages`).
+`audit_retypeability_and_snippets` scans all `316` `.rs`, `.wgsl`, `.toml`, and `.html` workspace files, checking `line_count <= 280`, ranged `--8<--` bounds, `step_count == full_in_build`, and unique file ownership across Tutorials `1..=13`. In `verify.rs`, `materialize_stage` copies cumulative crates from `ALL_CRATE_DIRS`, emitting the Stage `04` pass/shader subset of `crates/render` before Stage `05` adds GPU picking and running a standalone `trunk build` at Stage `13` (see `/laika_viewer_stages`).
 
 ## Build
 

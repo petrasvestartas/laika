@@ -3,7 +3,7 @@
 
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{Gizmo, GizmoDrag, GizmoHandle, RayMm, laika_rs::Xform};
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{CopyRef, EntityId};
 
 #[inline]
 pub(crate) fn xform_point3(xf: &Xform, [x, y, z]: [f64; 3]) -> [f64; 3] {
@@ -20,6 +20,8 @@ pub(crate) fn xform_point3(xf: &Xform, [x, y, z]: [f64; 3]) -> [f64; 3] {
 pub struct GizmoDragSession {
     pub drag: GizmoDrag,
     pub initial_xforms: Vec<(EntityId, Xform)>,
+    /// Selected instance-array copies and their pre-drag transforms.
+    pub initial_copies: Vec<(CopyRef, [f64; 16])>,
     pub last_delta: Option<Xform>,
     pub initial_custom_pivot: Option<[f64; 3]>,
     pub undo_pushed: bool,
@@ -42,9 +44,13 @@ impl GizmoDragSession {
             .filter(|rec| !doc.is_layer_locked(rec.layer))
             .map(|rec| (rec.id, doc.session.xform(&rec.guid)))
             .collect();
-        (!initial_xforms.is_empty()).then_some(Self {
+        let initial_copies: Vec<(CopyRef, [f64; 16])> = (doc.selection.copies.iter())
+            .filter_map(|&c| Some((c, *doc.instance_array(c.entity)?.xform(c.index as usize)?)))
+            .collect();
+        (!initial_xforms.is_empty() || !initial_copies.is_empty()).then_some(Self {
             drag,
             initial_xforms,
+            initial_copies,
             last_delta: None,
             initial_custom_pivot: doc.gizmo.custom_pivot_mm,
             undo_pushed: false,
@@ -75,6 +81,7 @@ impl GizmoDragSession {
     fn place(&self, doc: &mut Document, delta: &Xform, record: bool) {
         let bases = self.initial_xforms.iter().map(|(id, xf)| (*id, xf));
         doc.place_xforms(delta, bases, record);
+        doc.place_copies(delta, &self.initial_copies);
     }
 
     /// Record the final pose so redo replays the whole drag, not only its first frame.

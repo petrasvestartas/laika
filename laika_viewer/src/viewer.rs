@@ -234,7 +234,8 @@ impl Viewer {
                     &opts,
                     None,
                 );
-                pick_id_at(rd, &comp.gpu, vw, vh, x_px, y_px)
+                let hit = pick_id_at(rd, &comp.gpu, vw, vh, x_px, y_px)?;
+                Ok(hit.and_then(|h| h.resolve(&pkt.array_rows)))
             })
         })?
     }

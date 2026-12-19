@@ -221,7 +221,7 @@ pub fn cmd_edit_alpha(doc: &mut Document, args: &Value) -> Result<CommandOutput>
     )
 }
 
-fn parse_rgba8(s: &str) -> Result<[u8; 4]> {
+pub(crate) fn parse_rgba8(s: &str) -> Result<[u8; 4]> {
     let t = s.trim();
     if let Some(hex) = t.strip_prefix('#') {
         let b = |i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| Error::invalid("bad hex"));

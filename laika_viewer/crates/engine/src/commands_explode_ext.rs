@@ -14,6 +14,9 @@ const MAX_PARTS: usize = 4_096;
 
 pub fn cmd_edit_explode(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let targets = target_ids(doc, args);
+    if targets.iter().any(|&id| doc.is_instance_array(id)) {
+        return crate::commands_array::cmd_array_explode(doc, args);
+    }
     if targets.is_empty() {
         return Err(Error::invalid(
             "select an object before running `edit.explode`",

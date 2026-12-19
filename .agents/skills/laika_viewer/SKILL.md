@@ -1,6 +1,6 @@
 ---
 name: laika_viewer
-description: Complete user & developer guide to Laika Viewer - End-User Rust Viewer API (laika_viewer::prelude::*, Viewer::open/add_*/set_arctic/pick_*/save_png), native Desktop app, Headless CLI (render, render-pb, inspect, convert, exec, mcp), WebAssembly JS API, all 18 command namespaces (114 CAD commands), and file formats. Use when embedding, running, scripting, or querying Laika Viewer.
+description: Complete user & developer guide to Laika Viewer - End-User Rust Viewer API (laika_viewer::prelude::*, Viewer::open/add_*/set_arctic/pick_*/save_png), native Desktop app, Headless CLI (render, render-pb, inspect, convert, exec, mcp), WebAssembly JS API, all 19 command namespaces (118 CAD commands), and file formats. Use when embedding, running, scripting, or querying Laika Viewer.
 argument-hint: [topic or command]
 ---
 
@@ -75,7 +75,7 @@ Build once with `cargo build --manifest-path laika_viewer/Cargo.toml --target x8
 | `inspect` | Inspect scene object counts, layer hierarchy, world AABB extents (mm & m), and entity kinds |
 | `convert` | Convert between `.pb` / `.pb.gz`, `.json`, `.laika` / `.session`, `.obj`, `.ply`, and `.xyz` |
 | `mcp` / `serve` | `laika-viewer-cli mcp [--open <file>]` (or `serve --stdio [--open <file>]`) — newline-delimited JSON-RPC 2.0 MCP server |
-| `schema` | Emit pretty JSON Schema descriptors for all `114`+ engine commands |
+| `schema` | Emit pretty JSON Schema descriptors for all `118`+ engine commands |
 | `render-tutorials` | Headlessly render all 26 Wood-style tutorial figures into `target/tutorials` |
 | `verify-stages` | Materialize and verify all 13 cumulative tutorial stages (`clippy`, `test`, `wasm32`, Stage 13 `trunk build`) |
 
@@ -97,7 +97,7 @@ Exported `#[wasm_bindgen]` JS functions (`src/web_app.rs`):
 - `ui_state_json() -> String` — read full serialized `UiState` JSON.
 - `reload_scene(url: Option<String>)` — hot-swap scene geometry while preserving camera and display settings (also triggered via `window.postMessage`).
 
-## 5. All 18 Engine Command Namespaces (`114` CAD Commands + `command.run`)
+## 5. All 19 Engine Command Namespaces (`118` CAD Commands + `command.run`)
 
 Every command accepts shorthand tokens (`solid.box 0,0,0 180 240 600`), Rhino-style phrases (`Block With Hole`, `View Isometric`), or JSON (`solid.box {"dx":180,"dy":240,"dz":600}`):
 
@@ -110,6 +110,7 @@ Every command accepts shorthand tokens (`solid.box 0,0,0 180 240 600`), Rhino-st
 | `text.*` | 1 | `add` (3D prose or OpenType `MATH` `$TeX$` label) |
 | `transform.*` | 6 | `move`, `copy`, `rotate`, `scale`, `orient3`, `delete` |
 | `gumball.*` | 3 | `align` (`world\|object\|cplane`), `pivot`, `reset` |
+| `array.*` | 4 | `create` (grid, translations or transforms), `convert` (identical copies → one instance array), `explode`, `copy` (get/set one copy's transform, colour, visibility) |
 | `edit.*` | 8 | `arrowhead`, `explode`, `trim`, `extend`, `split`, `project`, `color`, `alpha` |
 | `clip.*` | 4 | `add` (`<= 6` planes), `flip`, `toggle` (solid section caps), `clear` |
 | `group.*` | 1 | `add` (`Session.tree` hierarchy group) |

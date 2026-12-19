@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-model` (`error`, `units`, `id`, `theme`) and the WebAssembly-first Cargo workspace with panic-free lints, `+Z`-up SI `Metres` and CAD `Millimetres` guards, 1-based `EntityId` pick slots, `<area>.<thing>` `CommandId` validation, and `ThemeTokens`.
+Build `laika-viewer-model` (`error`, `units`, `id`, `theme`, `instance_array`, `array_rows`) and the WebAssembly-first Cargo workspace with panic-free lints, `+Z`-up SI `Metres` and CAD `Millimetres` guards, 1-based `EntityId` pick slots, `<area>.<thing>` `CommandId` validation, and `ThemeTokens`.
 
 ![BRep box, block with hole, and BRep sphere in the Z-up studio viewport](../screenshots/tutorials/t01.png)
 
@@ -13,11 +13,12 @@ Build `laika-viewer-model` (`error`, `units`, `id`, `theme`) and the WebAssembly
 1. **Recoverable errors (`error.rs`):** Interactive CAD commands and file importers encounter malformed coordinates, singular frames, and missing adapters at runtime. `Result<T>` and `Error` (`ErrorKind`) represent recoverable failures explicitly under workspace `deny` lints (`unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `unsafe_code`).
 2. **Survey-bounded units (`units.rs`):** Camera optics and structural schedules work in SI `Metres` (`1 m = 1,000 mm`) and `VolumeM3` (`1 m³ = 10⁹ mm³`), while CAD coordinates enter in `+Z`-up `Millimetres` checked by `ensure_finite3` and `ensure_bounded_mm` (`|c| ≤ 10¹⁰ mm`).
 3. **Typed identifiers (`id.rs`):** 1-based `EntityId(u64)` reserves GPU pick slot `0` for empty background pixels, 0-based `LayerId(u32)` starts at `LayerId::DEFAULT`, and `CommandId::parse` validates `<area>.<thing>[.<variant>]` names.
-4. **Drafting palette (`theme.rs`):** `ThemeTokens::wood_light()` defines `22` `Rgba8` colour slots (`to_f32_array`) and `5` pixel layout constants shared across `render`, `ui-egui`, and CLI technical sheets.
+4. **Instance arrays (`instance_array.rs`, `array_rows.rs`):** `InstanceArray` holds the `f64` placements of one geometry with optional per-copy `Rgba8` colours, hidden flags and names (`≤ MAX_COPIES`); `CopyRef`, `PickTarget` and `ArrayRows` name one copy and map a tagged pick slot back to `(EntityId, copy index)`.
+5. **Drafting palette (`theme.rs`):** `ThemeTokens::wood_light()` defines `22` `Rgba8` colour slots (`to_f32_array`) and `5` pixel layout constants shared across `render`, `ui-egui`, and CLI technical sheets.
 
 ## Prerequisites and owned files
 
-Starts from an empty directory and owns **7 workspace files**:
+Starts from an empty directory and owns **9 workspace files**:
 
 1. `.cargo/config.toml`
 2. `crates/model/Cargo.toml`
@@ -26,6 +27,8 @@ Starts from an empty directory and owns **7 workspace files**:
 5. `crates/model/src/units.rs`
 6. `crates/model/src/id.rs`
 7. `crates/model/src/theme.rs`
+8. `crates/model/src/instance_array.rs`
+9. `crates/model/src/array_rows.rs`
 
 ### Bootstrapping the cumulative workspace
 
@@ -183,6 +186,28 @@ Offscreen GPU ID buffers clear to `0` at the start of a pick pass. Making `Entit
 - **`LayerId(u32)`:** Starts at `LayerId::DEFAULT = LayerId(0)` inside a distinct newtype so entity and layer indices cannot be mixed.
 - **`CommandId`:** `CommandId::parse` requires `2` or `3` dot-separated segments, each starting with `'a'..='z'` followed by `'a'..='z'`, `'0'..='9'`, or `'_'`.
 
+### Instance arrays and copy pick slots (`crates/model/src/instance_array.rs:12:23`, `crates/model/src/array_rows.rs:7:34`)
+
+A wall of identical bricks is one geometry at many placements. `InstanceArray` stores those placements once per copy (`128 B`), and leaves the colour, hidden and name columns empty until a copy sets one.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 12–23 of `crates/model/src/instance_array.rs`. Type the full file in [Step 8 · `instance_array.rs`](#step-8-cratesmodelsrcinstance_arrayrs).
+
+```rust
+--8<-- "laika_viewer/crates/model/src/instance_array.rs:12:23"
+```
+
+Each copy draws as its own GPU row, so a pick must say which copy it hit. A copy row's pick slot sets the top bit (`COPY_SLOT_TAG`) over its row number; `EntityId` slots stay below `2³¹`, and `ArrayRows::target` turns either kind of slot into a `PickTarget`.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 7–34 of `crates/model/src/array_rows.rs`. Type the full file in [Step 9 · `array_rows.rs`](#step-9-cratesmodelsrcarray_rowsrs).
+
+```rust
+--8<-- "laika_viewer/crates/model/src/array_rows.rs:7:34"
+```
+
+- **Hostile input:** `validate` rejects more than `MAX_COPIES` copies, columns whose length differs from the copy count, and non-finite or out-of-bounds placements, so `.laika` loading can trust a checked array.
+
 ## Build
 
 ### Step 1 · `.cargo/config.toml`
@@ -241,6 +266,22 @@ Defines `Rgba8` sRGB normalization and `ThemeTokens::wood_light()` (`corner_radi
 --8<-- "laika_viewer/crates/model/src/theme.rs"
 ```
 
+### Step 8 · `crates/model/src/instance_array.rs`
+
+Defines `InstanceArray`: column-major `f64` copy transforms with sparse per-copy colours, hidden flags and names, bounds checks, and per-copy getters and setters.
+
+```rust
+--8<-- "laika_viewer/crates/model/src/instance_array.rs"
+```
+
+### Step 9 · `crates/model/src/array_rows.rs`
+
+Defines tagged copy pick slots (`COPY_SLOT_TAG`, `copy_slot`), `CopyRef`, `PickTarget`, and `ArrayRows`, the packet row ranges that resolve a pick slot to `(EntityId, copy index)`.
+
+```rust
+--8<-- "laika_viewer/crates/model/src/array_rows.rs"
+```
+
 ## Run and observe
 
 Lint on the host target, run native unit and doc tests via `cargo xtest`, and check `wasm32-unknown-unknown`:
@@ -251,7 +292,7 @@ cargo xtest -p laika-viewer-model
 cargo check -p laika-viewer-model --target wasm32-unknown-unknown
 ```
 
-All four unit tests (`unfinished_feature_uses_explicit_not_supported_message`, `si_metres_and_millimetres_round_trip_and_reject_hostile_floats`, `command_id_enforces_dotted_lowercase_grammar`, `theme_tokens_provide_high_contrast_drafting_defaults`) and the `lib.rs` doc-test pass.
+All six unit tests (`unfinished_feature_uses_explicit_not_supported_message`, `si_metres_and_millimetres_round_trip_and_reject_hostile_floats`, `command_id_enforces_dotted_lowercase_grammar`, `theme_tokens_provide_high_contrast_drafting_defaults`, `copies_validate_and_store_sparse_columns`, `rows_resolve_tagged_slots_to_array_copies`) and the `lib.rs` doc-test pass.
 
 ## Predict and try
 

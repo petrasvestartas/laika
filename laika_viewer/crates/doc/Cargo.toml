@@ -22,4 +22,5 @@ serde.workspace = true
 
 [dev-dependencies]
 bytemuck.workspace = true
+pollster.workspace = true
 wgpu.workspace = true

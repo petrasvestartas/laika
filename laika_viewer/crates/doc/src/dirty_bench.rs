@@ -17,7 +17,7 @@ const GROUP: usize = 10_000;
 const FRAMES: usize = 30;
 
 /// `rows` one-triangle instances on a grid, `GROUP` per group and layer.
-fn scene(rows: usize) -> (Document, Vec<Node>) {
+pub(crate) fn scene(rows: usize) -> (Document, Vec<Node>) {
     let mut s = Session::new("bench");
     let p = |x, y, z| Point::new(x, y, z);
     let tri = Mesh::from_vertices_and_faces(

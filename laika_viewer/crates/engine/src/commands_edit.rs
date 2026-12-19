@@ -35,10 +35,12 @@ fn selection_pivot(doc: &Document) -> Point {
 pub fn cmd_transform_move(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let d = req_vec3(args, "delta")?;
     let targets = target_ids(doc, args);
-    if targets.is_empty() {
+    let copies = doc.selection.copies.clone();
+    if targets.is_empty() && copies.is_empty() {
         return Err(Error::invalid("nothing selected to move"));
     }
-    let count = doc.transform_entities(&targets, &Xform::translation(d[0], d[1], d[2]));
+    let xf = Xform::translation(d[0], d[1], d[2]);
+    let count = doc.transform_entities(&targets, &xf) + doc.transform_copies(&copies, &xf);
     let msg = format!("Moved {count} object(s) by {d:?} mm");
     ok_edit("transform.move", msg, json!({ "moved": count }))
 }
@@ -55,13 +57,14 @@ pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandO
         .ok_or_else(|| Error::invalid("missing `angle_deg`"))?;
     ensure_finite(deg, "angle_deg")?;
     let targets = target_ids(doc, args);
-    if targets.is_empty() {
+    let copies = doc.selection.copies.clone();
+    if targets.is_empty() && copies.is_empty() {
         return Err(Error::invalid("nothing selected to rotate"));
     }
     let unit = Vector::new(axis[0] / axis_len, axis[1] / axis_len, axis[2] / axis_len);
     let rot = Xform::rotation(&unit, deg.to_radians(), false);
-    let count =
-        doc.transform_entities(&targets, &Gizmo::centred_about(&rot, &selection_pivot(doc)));
+    let xf = Gizmo::centred_about(&rot, &selection_pivot(doc));
+    let count = doc.transform_entities(&targets, &xf) + doc.transform_copies(&copies, &xf);
     ok_edit(
         "transform.rotate",
         format!("Rotated {count} object(s) by {deg} deg"),
@@ -81,11 +84,12 @@ pub fn cmd_transform_scale(doc: &mut Document, args: &Value) -> Result<CommandOu
         ));
     }
     let targets = target_ids(doc, args);
-    if targets.is_empty() {
+    let copies = doc.selection.copies.clone();
+    if targets.is_empty() && copies.is_empty() {
         return Err(Error::invalid("nothing selected to scale"));
     }
     let xf = Gizmo::centred_about(&Xform::scale_xyz(s, s, s), &selection_pivot(doc));
-    let count = doc.transform_entities(&targets, &xf);
+    let count = doc.transform_entities(&targets, &xf) + doc.transform_copies(&copies, &xf);
     ok_edit(
         "transform.scale",
         format!("Scaled {count} object(s) by {s}x"),

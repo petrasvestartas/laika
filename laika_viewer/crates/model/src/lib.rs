@@ -14,13 +14,17 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod array_rows;
 pub mod error;
 pub mod id;
+pub mod instance_array;
 pub mod theme;
 pub mod units;
 
+pub use array_rows::{ArrayRows, ArraySpan, COPY_SLOT_TAG, CopyRef, PickTarget, copy_slot};
 pub use error::{Error, ErrorKind, Result};
 pub use id::{CommandId, EntityId, LayerId};
+pub use instance_array::{InstanceArray, MAX_COPIES};
 pub use theme::{Rgba8, ThemeTokens};
 pub use units::{
     MAX_COORD_MM, MAX_ITERATIONS, MM_PER_METRE, Metres, Millimetres, VolumeM3, ensure_bounded_mm,

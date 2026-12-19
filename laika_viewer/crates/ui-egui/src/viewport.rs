@@ -33,6 +33,8 @@ pub struct ViewportTarget {
     pub(crate) cached_geom_revision: u64,
     pub(crate) last_render_sig: u64,
     pub(crate) last_click_pos: Option<egui::Pos2>,
+    /// The queued click was a double-click: a copy hit selects its whole array.
+    pub(crate) last_click_whole: bool,
     pub(crate) gizmo_drag: Option<GizmoDragSession>,
     pub(crate) drag_cancelled: bool,
     pub(crate) last_nb_rect: Option<egui::Rect>,
@@ -74,6 +76,7 @@ impl ViewportTarget {
             cached_geom_revision: 0,
             last_render_sig: 0,
             last_click_pos: None,
+            last_click_whole: false,
             gizmo_drag: None,
             drag_cancelled: false,
             last_nb_rect: None,
@@ -190,7 +193,7 @@ impl ViewportTarget {
         shift: bool,
         ctrl: bool,
     ) {
-        self.last_click_pos = Some(pos);
+        (self.last_click_pos, self.last_click_whole) = (Some(pos), false);
         let px = ((pos.x - rect.left()).max(0.0) * ppp).round() as u32;
         let py = ((pos.y - rect.top()).max(0.0) * ppp).round() as u32;
         self.picker.request_click(

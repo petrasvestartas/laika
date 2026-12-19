@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-mcp` (`Cargo.toml`, `lib.rs`, and `server.rs`) implementing Model Context Protocol (`2024-11-05`) over synchronous newline-delimited JSON-RPC 2.0, and connect it to `.mcp.json` and the `127`-tool Python `FastMCP` server (`laika_mcp/`).
+Build `laika-viewer-mcp` (`Cargo.toml`, `lib.rs`, and `server.rs`) implementing Model Context Protocol (`2024-11-05`) over synchronous newline-delimited JSON-RPC 2.0, and connect it to `.mcp.json` and the `131`-tool Python `FastMCP` server (`laika_mcp/`).
 
 ![Agent-authored timber portal frame — perforated steel BRep anchor plates, timber Element posts, mortised tie beams, transverse rafters, lofted NURBS barrel roof, and point-load arrows](../screenshots/tutorials/t10.png)
 
@@ -10,7 +10,7 @@ Build `laika-viewer-mcp` (`Cargo.toml`, `lib.rs`, and `server.rs`) implementing 
 
 `McpServer` pairs a `laika_viewer_doc::Document` with a `ui_state: serde_json::Value` snapshot behind `handle_line(&mut self, line: &str) -> Option<String>`, serving as both a standalone Rust stdio MCP server (`laika-viewer-cli mcp`) and the execution engine behind Python `laika_mcp/`:
 
-- **Compile-time schema synthesis and dual naming (`tools/list`, `tools/call`):** Maps `laika_viewer_engine::COMMANDS` (`114` commands) plus `command.run` into `115` MCP tool descriptors via `spec.json_schema()`, accepting both dotted `<area>.<thing>` (`solid.box`) and underscore `<area>_<thing>` (`solid_box`) tool names alongside `command.run` / `command_run`.
+- **Compile-time schema synthesis and dual naming (`tools/list`, `tools/call`):** Maps `laika_viewer_engine::COMMANDS` (`118` commands) plus `command.run` into `119` MCP tool descriptors via `spec.json_schema()`, accepting both dotted `<area>.<thing>` (`solid.box`) and underscore `<area>_<thing>` (`solid_box`) tool names alongside `command.run` / `command_run`.
 - **Silent notifications and two-tier errors (`handle_line`, `dispatch`):** Returns `None` for `notifications/*`, top-level JSON-RPC errors (`-32700`, `-32601`, `-32602`) for transport or URI faults, and `"isError": true` tool results when `run_by_id` or `run_command_line` rejects invalid domain inputs.
 - **Live state resources (`resources/list`, `resources/read`):** Serves `laika://document/summary` (aliased at `scene://inspect` with `revision`, `object_count`, `objects`, `layers`, `selection`, `camera`, `cplane`, `snap`, `display`, and `bounds_mm`), `laika://ui/state`, and `scene://objects`.
 
@@ -65,8 +65,8 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 
 Laika Viewer supports two interoperable stdio MCP workflows documented in `/laika_viewer_mcp`:
 
-1. **Pure-Rust `laika-viewer-cli mcp [--open <file>]` (`serve --stdio`):** Runs `McpServer` directly inside a single static Rust binary ([Tutorial 11](tutorial-eleven-cli.md)), preloading an optional `.laika`, `.pb`, `.yaml`, or `.obj` scene and serving all `114` `<area>.<thing>` / `<area>_<thing>` commands, `command.run`, `laika://document/summary`, `laika://ui/state`, `scene://inspect`, and `scene://objects` with zero Python runtime.
-2. **Client `.mcp.json` configuration (Claude Code, Antigravity, Desktop):** Register either `python3 -m laika_mcp.server` (full `127`-tool suite, running on Python 3.11+ stdlib or `pip install -e "./laika_mcp[fastmcp]"`) or `laika-viewer-cli mcp`:
+1. **Pure-Rust `laika-viewer-cli mcp [--open <file>]` (`serve --stdio`):** Runs `McpServer` directly inside a single static Rust binary ([Tutorial 11](tutorial-eleven-cli.md)), preloading an optional `.laika`, `.pb`, `.yaml`, or `.obj` scene and serving all `118` `<area>.<thing>` / `<area>_<thing>` commands, `command.run`, `laika://document/summary`, `laika://ui/state`, `scene://inspect`, and `scene://objects` with zero Python runtime.
+2. **Client `.mcp.json` configuration (Claude Code, Antigravity, Desktop):** Register either `python3 -m laika_mcp.server` (full `131`-tool suite, running on Python 3.11+ stdlib or `pip install -e "./laika_mcp[fastmcp]"`) or `laika-viewer-cli mcp`:
 
 ```json
 {
@@ -82,8 +82,8 @@ Laika Viewer supports two interoperable stdio MCP workflows documented in `/laik
 }
 ```
 
-3. **Python `laika_mcp/` (`FastMCP` server & `laika_mcp.ViewerCliClient`):** Wraps a persistent `laika-viewer-cli mcp` subprocess in `laika_mcp.ViewerCliClient` and exposes **`127` typed tools** and **`7` resources**:
-   - **`115` CAD & command tools:** All `114` engine commands synthesized with `inspect.Signature` parameters (`solid_box(...)`, `surface_loft(...)`, `transform_move(...)`, `view_arctic(...)`, `view_screenshot(...)`, `measure_volume()`, `file_save(...)`, ...) plus `command_run(...)`.
+3. **Python `laika_mcp/` (`FastMCP` server & `laika_mcp.ViewerCliClient`):** Wraps a persistent `laika-viewer-cli mcp` subprocess in `laika_mcp.ViewerCliClient` and exposes **`131` typed tools** and **`7` resources**:
+   - **`119` CAD & command tools:** All `118` engine commands synthesized with `inspect.Signature` parameters (`solid_box(...)`, `surface_loft(...)`, `transform_move(...)`, `view_arctic(...)`, `view_screenshot(...)`, `measure_volume()`, `file_save(...)`, ...) plus `command_run(...)`.
    - **`3` CLI, render & schema tools:** `cli_exec(...)`, `render_pb(...)`, and `engine_schema(...)`.
    - **`3` Stage presentation tools:** `stage_list_decks()`, `stage_inspect_deck(...)`, and `stage_verify_decks(...)`.
    - **`6` course, audit & skill tools:** `course_list_stages()`, `course_get_stage(...)`, `course_audit_architecture(...)`, `course_verify_stages()`, `course_render_tutorials(...)`, and `skills_list()`.

@@ -54,6 +54,7 @@ const OPT_CLIP: &[(&str, &str)] = &[
 pub(crate) const CLASSIC_VERBS: &[ClassicVerb] = &[
     v("Arc", "curve.arc", true, NO_OPT),
     v("Arctic", "view.arctic", false, OPT_ARCTIC),
+    v("Array", "array.create", false, NO_OPT),
     v("Back", "view.standard", false, NO_OPT),
     v("BlockWithHole", "solid.block_with_hole", true, NO_OPT),
     v("BoundingBox", "measure.bounding_box", false, NO_OPT),
@@ -62,6 +63,7 @@ pub(crate) const CLASSIC_VERBS: &[ClassicVerb] = &[
     v("Clear", "doc.clear", false, NO_OPT),
     v("ClippingPlane", "clip.add", false, OPT_CLIP),
     v("Cone", "solid.cone", true, NO_OPT),
+    v("ConvertToArray", "array.convert", false, NO_OPT),
     v("Copy", "transform.copy", true, NO_OPT),
     v("CPlane", "view.cplane", false, OPT_CPLANE),
     v("CutPlane", "solid.cut_plane", true, NO_OPT),

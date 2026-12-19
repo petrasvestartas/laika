@@ -20,7 +20,7 @@ Lower layers NEVER depend on higher layers, nothing below `L6` depends on `egui`
 | `L1` | `laika-viewer-render` | `crates/render` | `wgpu` 29 Reverse-Z passes, analytical AA WGSL, `19×19` `Rg32Uint` pick, PNG/PPM readback, Arctic GTAO, `Realistic` PBR + studio IBL + cached key-light shadow map, `SectionPass`, vector sheets |
 | `L3` | `laika-viewer-doc` | `crates/doc` | `Document` over `laika_rs::Session`, `Layer` tree, `SelectionState`, control cages, `64`-step protobuf `undo_stack` |
 | `L4` | `laika-viewer-io` | `crates/io` | `128 MiB` & `500k`-object guards, Potree 2.0 octrees, `laika_proto` `.pb`/`.pb.gz`/`.json`, `.ply`/`.obj`/`.xyz`, `.laika` archives |
-| `L5` | `laika-viewer-engine` | `crates/engine` | `114` dotted `<area>.<thing>` commands + `command.run`, Rhino/Session phrase aliases, shorthand + JSON parser, JSON Schema |
+| `L5` | `laika-viewer-engine` | `crates/engine` | `118` dotted `<area>.<thing>` commands + `command.run`, Rhino/Session phrase aliases, shorthand + JSON parser, JSON Schema |
 | `L6` | `laika-viewer-ui-egui` | `crates/ui-egui` | `serde` `UiState`, `ThemeTokens` styling, offscreen Reverse-Z viewport, Command Dock, Layers tree, desktop & touch 3D Gumball |
 | `L6` | `laika-viewer-stage` | `crates/stage` | OpenType `MATH` TeX typesetter (`NewCM` + `swash`), Force Density & Thrust Network Analysis, `Presentation` 3D/2D decks |
 | `L6` | `laika-viewer-mcp` | `crates/mcp` | Pure-Rust JSON-RPC 2.0 MCP server (`initialize`, `tools/list`, `tools/call`, `resources/list`, `resources/read`) |

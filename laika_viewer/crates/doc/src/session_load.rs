@@ -14,6 +14,7 @@ impl Document {
         self.batch_cache.borrow_mut().clear();
         self.session = session;
         self.records.clear();
+        self.arrays.map.clear();
         self.selection.clear();
         self.next_entity = 1;
         let colour = self

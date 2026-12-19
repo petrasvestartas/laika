@@ -1,7 +1,7 @@
 //! Object, sub-object (`Edge`, `Face`), and `Controls` (`F10`) `SelectionState`.
 
 pub use crate::control_net::{ControlId, ControlNet};
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{CopyRef, EntityId};
 use serde::{Deserialize, Serialize};
 
 /// Granularity of viewport click picking (`Object`, sharp `Edge`, source `Face`, or `Controls`).
@@ -33,16 +33,22 @@ pub struct SelectionState {
     pub sub_target: Option<SubTarget>,
     #[serde(default)]
     pub lasso_armed: bool,
+    /// Single copies of instance arrays; a whole array is selected through `selected`.
+    #[serde(default)]
+    pub copies: Vec<CopyRef>,
+    #[serde(default)]
+    pub hovered_copy: Option<CopyRef>,
 }
 
 impl SelectionState {
     pub fn clear(&mut self) {
         self.selected.clear();
+        self.copies.clear();
         (self.active_sub_id, self.sub_target) = (None, None);
     }
 
     pub fn select_single(&mut self, id: EntityId, sub_id: Option<u32>) {
-        self.selected.clear();
+        self.clear();
         self.selected.push(id);
         (self.active_sub_id, self.sub_target) = (sub_id, None);
     }
@@ -70,6 +76,29 @@ impl SelectionState {
         self.selected.contains(&id)
     }
 
+    pub fn select_copy(&mut self, c: CopyRef) {
+        self.clear();
+        self.copies.push(c);
+    }
+
+    pub fn toggle_copy(&mut self, c: CopyRef) {
+        if let Some(pos) = self.copies.iter().position(|&x| x == c) {
+            self.copies.remove(pos);
+        } else {
+            self.copies.push(c);
+        }
+        self.sub_target = None;
+    }
+
+    /// `c` alone or its whole array is selected.
+    pub fn contains_copy(&self, c: CopyRef) -> bool {
+        self.copies.contains(&c) || self.selected.contains(&c.entity)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.selected.is_empty() && self.copies.is_empty()
+    }
+
     pub fn primary(&self) -> Option<EntityId> {
         self.selected.last().copied()
     }
@@ -84,7 +113,7 @@ impl SelectionState {
             (self.active_sub_id, self.mode) = (None, SelectionMode::Object);
             return true;
         }
-        let had = !self.selected.is_empty();
+        let had = !self.is_empty();
         self.clear();
         had
     }

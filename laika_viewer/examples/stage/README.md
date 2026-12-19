@@ -17,7 +17,7 @@ https://petrasvestartas.github.io/laika/?stage=thrust-network_analysis_horizonta
 https://petrasvestartas.github.io/laika/?stage=thrust-network_analysis_geometries 10 · which plans stand, repairing a plan (Vouga et al. 2012), and the vaults
 https://petrasvestartas.github.io/laika/?stage=tutorials-foundations          11 · viewer architecture foundations (Tutorials 1–5)
 https://petrasvestartas.github.io/laika/?stage=tutorials-interaction          12 · picking, gumball, layers and display modes (Tutorials 6–11)
-https://petrasvestartas.github.io/laika/?stage=tutorials-systems              13 · visibility, 114-command engine, FastMCP and formats (Tutorials 12–17)
+https://petrasvestartas.github.io/laika/?stage=tutorials-systems              13 · visibility, 118-command engine, FastMCP and formats (Tutorials 12–17)
 &chapter=7&step=3                                                           open at chapter 7, after its third step
 ```
 

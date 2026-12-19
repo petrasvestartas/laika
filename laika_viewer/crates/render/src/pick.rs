@@ -4,7 +4,7 @@
 pub(crate) use crate::pick_pipes::PickPipelines;
 use crate::pipelines::begin_cad_pass;
 use crate::scene_gpu::SceneGpu;
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{ArrayRows, EntityId};
 #[cfg(not(target_arch = "wasm32"))]
 use {
     crate::device::RenderDevice,
@@ -61,13 +61,27 @@ impl PickWindow {
     }
 }
 
-/// Closest GPU object/sub-object hit within the cursor pick window.
+/// Closest GPU object/sub-object hit within the cursor pick window. A decoded copy row keeps its
+/// tagged slot in `entity` until `resolve` names the array and the copy `index`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PickHit {
     pub entity: EntityId,
     pub sub_id: u32,
     pub distance_px_sq: u32,
     pub is_edge: bool,
+    pub index: Option<u32>,
+}
+
+impl PickHit {
+    /// Map a tagged copy row to `(array entity, copy index)`; `None` for a row `rows` lacks.
+    pub fn resolve(self, rows: &ArrayRows) -> Option<Self> {
+        let t = rows.target(self.entity.to_pick_slot())?;
+        Some(Self {
+            entity: t.entity,
+            index: t.index,
+            ..self
+        })
+    }
 }
 
 pub(crate) fn encode_pick_pass(
@@ -177,6 +191,7 @@ pub fn decode_pick_window(raw: &[u8], win: PickWindow, filter: PickFilter) -> Op
                     sub_id: raw_sub & !EDGE_SUB_TAG,
                     distance_px_sq,
                     is_edge,
+                    index: None,
                 });
             }
         }

@@ -245,6 +245,7 @@ impl ViewportTarget {
             }
             close_number_box(state);
             self.queue_click(pos, rect, ppp, doc, mods.shift, ctrl);
+            self.last_click_whole = resp.double_clicked_by(prim);
         } else {
             let (hp, dn) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
             if !dn {

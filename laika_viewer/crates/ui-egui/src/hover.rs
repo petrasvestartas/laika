@@ -9,7 +9,7 @@ use eframe::egui;
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::FLAG_HIDDEN;
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{CopyRef, EntityId};
 use laika_viewer_render::{PickHit, RenderDevice, SceneGpu, ScenePacket};
 use std::collections::HashSet;
 
@@ -43,15 +43,25 @@ pub fn apply_harvested_hover(
     gpu: &SceneGpu,
     hit: Option<PickHit>,
 ) -> bool {
-    let next = hit
-        .map(|h| h.entity)
-        .filter(|&id| !doc.selection.contains(id) && is_selectable(doc, id));
-    if next == doc.selection.hovered {
+    let hit = hit.filter(|h| !doc.selection.contains(h.entity) && is_selectable(doc, h.entity));
+    let copy = hit.and_then(|h| {
+        h.index.map(|index| CopyRef {
+            entity: h.entity,
+            index,
+        })
+    });
+    let next_copy = copy.filter(|&c| !doc.selection.contains_copy(c));
+    let next = hit.filter(|h| h.index.is_none()).map(|h| h.entity);
+    let sel = &mut doc.selection;
+    if next == sel.hovered && next_copy == sel.hovered_copy {
         return false;
     }
-    let prev = std::mem::replace(&mut doc.selection.hovered, next);
+    let prev = std::mem::replace(&mut sel.hovered, next);
+    let prev_copy = std::mem::replace(&mut sel.hovered_copy, next_copy);
     let ids: Vec<EntityId> = prev.into_iter().chain(next).collect();
-    let rows = doc.refresh_packet_flags(pkt, &ids);
+    let copies: Vec<CopyRef> = prev_copy.into_iter().chain(next_copy).collect();
+    let mut rows = doc.refresh_packet_flags(pkt, &ids);
+    rows.extend(doc.refresh_copy_flags(pkt, &copies));
     gpu.write_instance_rows(rd, &pkt.instances, &rows);
     true
 }
@@ -87,7 +97,7 @@ pub(crate) fn collect_packet_snaps(
     for r in 0..pkt.instances.len() {
         let inst = &pkt.instances[r];
         let ok = (inst.flags & FLAG_HIDDEN) == 0
-            && EntityId::from_pick_slot(inst.entity_slot).is_some_and(|id| !sel_set.contains(&id));
+            && (pkt.pick_target(inst.entity_slot)).is_some_and(|t| !sel_set.contains(&t.entity));
         if !ok {
             continue;
         }

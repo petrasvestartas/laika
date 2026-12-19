@@ -265,4 +265,27 @@ Median of 30 frames on a local RTX 4080 Laptop GPU (Vulkan, Linux, one-triangle 
 | same | move a group of `10,000` children | 1,639 ms | 6.85 ms | 81.6 ms | 1.90 ms | 122 MiB | 1.2 MiB |
 | same | drag frame, `Shaded` / `Realistic` | 191 / 299 ms | 5.73 / 79.3 ms | | | | |
 
-"Before" is `origin/main` at `ac241d00` running the same benchmark with `bump_instance_revision()` in place of the new marking calls (its group move sets the group transform with `Session::set_xform`, which made the next refresh recompute every world row). The `Realistic` drag frame at `1,000,000` rows is the shadow map: a moved row must redraw it, and the depth-only pass draws every opaque row. Hiding a layer still scans every record for the layer's rows (`9 ms` at `1,000,000`). Reproduce with `CARGO_PROFILE_DEV_OPT_LEVEL=2 LAIKA_BENCH_ROWS=100,1000 cargo xtest -p laika-viewer-doc -- rows_benchmark --ignored --nocapture`.
+"Before" is `origin/main` at `ac241d00` running the same benchmark with `bump_instance_revision()` in place of the new marking calls (its group move sets the group transform with `Session::set_xform`, which made the next refresh recompute every world row). The `Realistic` drag frame at `1,000,000` rows is the shadow map: a moved row must redraw it, and the depth-only pass draws every opaque row. Hiding a layer scanned every record for the layer's rows; the layer row index below removes that scan. Reproduce with `CARGO_PROFILE_DEV_OPT_LEVEL=2 LAIKA_BENCH_ROWS=100,1000 cargo xtest -p laika-viewer-doc -- rows_benchmark --ignored --nocapture`.
+
+## Instance arrays
+
+An instance array is one record and one session object drawn at `N` copy transforms ([Tutorial 6](journey/tutorial-six-document.md), `array.rs`). Its copies still take one packet row each, after every record row, so each copy keeps its own transform, colour, visibility, highlight and pick slot; they share the record's cached batch, so a copy costs the same packet vertices as a plain copy today. What an array saves is the per-object document state: no record, guid, session object or session-tree node per copy, only `128 B` of transform (colour, hidden and name columns stay empty until a copy sets one).
+
+Median of 30 edits, local laptop (Linux, `CARGO_PROFILE_DEV_OPT_LEVEL=2`), one-triangle copies on a grid. Plain copies are session instances of one definition loaded with `load_session`, the cheapest plain form; the array is `add_instance_array_from`. Load is building the document; packet is `build_scene_packet`; memory is the resident-set growth during each step, measured in a fresh process per kind; select and move are the edit plus `refresh_packet_instances`:
+
+| Copies | Kind | Load | Packet | Document memory | Packet memory | Select one copy | Move one copy |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `100,000` | plain records | 631 ms | 386 ms | 223 MiB | 117 MiB | 0.001 ms | 0.001 ms |
+| same | one array | 16 ms | 151 ms | 14 MiB | 49 MiB | 0.001 ms | 0.001 ms |
+| `1,000,000` | plain records | 8,457 ms | 4,122 ms | 2,253 MiB | 891 MiB | 0.001 ms | 0.001 ms |
+| same | one array | 140 ms | 1,497 ms | 122 MiB | 457 MiB | 0.001 ms | 0.001 ms |
+
+Selecting or moving one copy marks one row in both forms, so both stay at the dirty-row floor. The packet saving comes from the per-row work an array skips (no session lookup, colour resolution or world-row walk per copy), not from fewer vertices.
+
+**Layer row index.** A layer toggle used to scan every record for the layer's rows. `LayerRows` (`layer_rows.rs`) keeps each layer's record rows as coalesced ranges plus its arrays, appended by `register_object` as objects arrive and rebuilt once after other structure changes. Hiding and showing a `10,000`-row layer in the `1,000,000`-row dirty-row scene (edit plus refresh, median of 30):
+
+| Rows | Record scan (before) | Layer index (after) |
+| ---: | ---: | ---: |
+| `1,000,000` | 7.66 ms | 1.46 ms |
+
+The remaining `1.46 ms` is rewriting the layer's `10,000` rows. Reproduce each table in its own process: `CARGO_PROFILE_DEV_OPT_LEVEL=2 LAIKA_BENCH_COPIES=100,1000 cargo xtest -p laika-viewer-doc --lib -- --ignored --nocapture --exact array_bench::plain_copies_benchmark` (then `array_bench::array_copies_benchmark`), and `LAIKA_BENCH_ROWS=1000 … --exact array_bench::layer_toggle_benchmark`.

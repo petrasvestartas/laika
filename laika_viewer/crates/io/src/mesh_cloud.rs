@@ -78,7 +78,6 @@ pub fn export_document_obj(doc: &Document) -> String {
     let mut out = String::with_capacity(doc.records.len().saturating_mul(256).max(64));
     out.push_str("# Exported by Laika Viewer\n");
     let mut vertex_offset = 1_usize;
-    let world = doc.session.world_xforms();
 
     for rec in &doc.records {
         let mesh_opt = match doc.session.get_object(&rec.guid) {
@@ -92,29 +91,30 @@ pub fn export_document_obj(doc: &Document) -> String {
             },
             _ => None,
         };
-        let Some(mut m) = mesh_opt else {
+        let Some(m0) = mesh_opt else {
             continue;
         };
-        if let Some(xf) = world.get(&rec.guid) {
-            m.transform(xf);
-        }
-        let (verts, faces) = m.to_vertices_and_faces();
-        if faces.is_empty() {
-            continue;
-        }
-        out.reserve(verts.len() * 32 + faces.len() * 24);
-        let _ = writeln!(out, "o {}", rec.name);
-        for p in &verts {
-            let _ = writeln!(out, "v {} {} {}", p[0], p[1], p[2]);
-        }
-        for f in faces.iter().filter(|f| f.len() >= 3) {
-            out.push('f');
-            for &vi in f {
-                let _ = write!(out, " {}", vertex_offset + vi);
+        for (name, xf) in doc.placements(rec.id) {
+            let mut m = m0.clone();
+            m.transform(&xf);
+            let (verts, faces) = m.to_vertices_and_faces();
+            if faces.is_empty() {
+                continue;
             }
-            out.push('\n');
+            out.reserve(verts.len() * 32 + faces.len() * 24);
+            let _ = writeln!(out, "o {name}");
+            for p in &verts {
+                let _ = writeln!(out, "v {} {} {}", p[0], p[1], p[2]);
+            }
+            for f in faces.iter().filter(|f| f.len() >= 3) {
+                out.push('f');
+                for &vi in f {
+                    let _ = write!(out, " {}", vertex_offset + vi);
+                }
+                out.push('\n');
+            }
+            vertex_offset += verts.len();
         }
-        vertex_offset += verts.len();
     }
     out
 }

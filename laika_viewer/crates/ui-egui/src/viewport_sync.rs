@@ -9,7 +9,9 @@ use crate::viewport::ViewportTarget;
 use eframe::egui;
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
-use laika_viewer_render::{DEPTH_FORMAT, FrameUniform, GizmoDrawState, PickKind, RenderOptions};
+use laika_viewer_render::{
+    DEPTH_FORMAT, FrameUniform, GizmoDrawState, PickHit, PickKind, RenderOptions,
+};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) fn alloc_targets(
@@ -162,9 +164,16 @@ impl ViewportTarget {
         doc: &mut Document,
         state: &mut UiState,
     ) {
-        let Some(h) = self.picker.poll_harvest(&self.rd) else {
+        let Some(mut h) = self.picker.poll_harvest(&self.rd) else {
             return;
         };
+        h.hit = h
+            .hit
+            .and_then(|x| x.resolve(&self.cached_packet.array_rows));
+        if self.last_click_whole && matches!(h.kind, PickKind::Click { .. }) {
+            // Double-click on a copy selects its whole instance array.
+            h.hit = h.hit.map(|x| PickHit { index: None, ..x });
+        }
         match h.kind {
             PickKind::Hover => {
                 if apply_harvested_hover(

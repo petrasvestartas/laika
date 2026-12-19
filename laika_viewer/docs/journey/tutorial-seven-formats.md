@@ -124,7 +124,7 @@ Potree 2.0 splits an octree across three sibling files: `metadata.json` (attribu
 - **Pre-sized `ProtoCloud` & strides (`potree_meta.rs`):** `PotreeLayout::alloc_proto` bounds capacity by `meta.points.min(max_pts).min(oct_len / stride)` (`max_points = 12,000,000`), `from_metadata` validates `"DEFAULT"` uncompressed strides (`1..=4,096 B`), and `build_default_lod` builds `4,096`-point-leaf octrees for flat `.ply` and `.xyz` imports.
 - **Proxy-guarded BFS (`potree.rs`) & batch pairing (`lib.rs`):** `decode_potree2` walks `22`-byte `hierarchy.bin` records (`as_chunks::<RECORD_BYTES>()`), tracks `visited_chunks` to reject cyclic `node_type == 2` proxy pointers, converts `node_type ≤ 1` points to millimetres, and shifts high-byte `uint16` RGB channels (`*chan >>= 8`). `import_byte_batch` and `load_potree_pair` borrow sibling `hierarchy.bin` and `octree.bin` `&[u8]` slices directly from `pairs`.
 
-### `PlyVertexLayout` header parsing, `.ply`/`.obj` decoding, `.laika` archives & YAML manifests (`crates/io/src/ply_header.rs:75:202`, `crates/io/src/ply.rs:9:134`, `crates/io/src/mesh_cloud.rs:12:74`, `crates/io/src/archive.rs:49:119`, `crates/io/src/manifest.rs:41:137`)
+### `PlyVertexLayout` header parsing, `.ply`/`.obj` decoding, `.laika` archives & YAML manifests (`crates/io/src/ply_header.rs:75:202`, `crates/io/src/ply.rs:9:134`, `crates/io/src/mesh_cloud.rs:12:74`, `crates/io/src/archive.rs:73:154`, `crates/io/src/manifest.rs:41:137`)
 
 Separating Stanford `.ply` header layout (`ply_header.rs`) from vertex body decoding (`ply.rs`) isolates property offsets and trailing `element face` sections cleanly before reading ASCII or little-endian binary rows.
 
@@ -154,10 +154,10 @@ Separating Stanford `.ply` header layout (`ply_header.rs`) from vertex body deco
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 49–119 of `crates/io/src/archive.rs`. Type the full file in [Step 10 · `archive.rs`](#step-10-cratesiosrcarchivers).
+    Read-only excerpt: lines 73–154 of `crates/io/src/archive.rs`. Type the full file in [Step 10 · `archive.rs`](#step-10-cratesiosrcarchivers).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/archive.rs:49:119"
+--8<-- "laika_viewer/crates/io/src/archive.rs:73:154"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -169,6 +169,7 @@ Separating Stanford `.ply` header layout (`ply_header.rs`) from vertex body deco
 
 - **Streaming `.obj` (`mesh_cloud.rs`):** `import_obj_str` clones a prototype `Point` on each `"v"` line and resolves positive `1`-based and negative relative `"f"` indices (`≤ 256` vertices per polygon) into `Mesh`, while `export_document_obj` writes world-transformed meshes, `BRep`s, and surfaces via `writeln!`.
 - **`.laika` / `.session` symmetry (`archive.rs`, `manifest.rs`):** `save_laika_archive` and `load_laika_archive` round-trip `LaikaArchive` JSON envelopes (`format = "laika-viewer-project"`, `version = 1`), checking camera and `CPlane` finiteness and restoring `EntityRecord` overrides in `O(N)` via `saved_by_guid: HashMap<&str, &EntityRecord>`. `open_document_bytes` adopts the full archive (`doc.adopt_loaded`), whereas `import_into_document_bytes` grafts `archive.session` onto `doc.active_layer`.
+- **Instance arrays in `.laika` (`archive.rs`):** `instance_arrays` stores each array's record guid and copy columns (`SavedArray`), skipped when empty so older archives load unchanged; loading validates every array, caps the copies at `MAX_COPIES` in total, and attaches each to the record that holds its geometry. The session protobuf keeps the geometry once, so arrays need no `laika_proto` change. `export_document_obj` writes every shown copy at its world placement.
 - **YAML scene manifests (`manifest.rs`):** `ManifestItem::placement` validates finite `at` translations and affine `4×4` `xform` matrices (`[m[3], m[7], m[11], m[15] - 1.0] == [0.0; 4]`), `load_scene_manifest_path` rejects `..` and root path components, and `load_manifest_with` (`≤ 4 MiB`, `≤ 100,000` items) merges multi-format assets via `Session::graft`.
 
 ## Build

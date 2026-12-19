@@ -114,8 +114,7 @@ impl Document {
             !doomed_rec
         });
         self.rebuild_record_index();
-        let id_map = &self.id_index;
-        self.selection.selected.retain(|s| id_map.contains_key(s));
+        self.prune_to_records();
         let before = self.layers.len();
         self.layers.retain(|l| !doomed.contains(&l.id));
         if doomed.contains(&self.active_layer) {

@@ -4,7 +4,7 @@
 use eframe::egui;
 use laika_viewer_doc::{ControlId, Document, SelectionMode, SubTarget};
 use laika_viewer_geometry::{Gizmo, project_anchored_pixels};
-use laika_viewer_model::EntityId;
+use laika_viewer_model::{CopyRef, EntityId, PickTarget};
 use laika_viewer_render::{PickFilter, PickHit, ScenePacket};
 use std::collections::HashSet;
 
@@ -55,6 +55,22 @@ pub fn apply_click_pick(
         }
         doc.selection.sub_target = None;
         return None;
+    }
+    if let Some(c) = hit.and_then(|h| {
+        h.index.map(|index| CopyRef {
+            entity: h.entity,
+            index,
+        })
+    }) {
+        if shift {
+            doc.selection.toggle_copy(c);
+        } else {
+            doc.selection.select_copy(c);
+        }
+        return Some(format!(
+            "Selected copy {} of instance array #{}",
+            c.index, c.entity.0
+        ));
     }
     match filter {
         PickFilter::Edges => hit.map(|h| {
@@ -146,28 +162,37 @@ pub fn paint_control_net(painter: &egui::Painter, doc: &Document, vp: egui::Rect
     }
 }
 
-/// Apply `found` IDs to `SelectionState` in `O(N)` (`Shift` adds, `Ctrl` removes, plain replaces).
+/// Apply `found` objects and array copies to `SelectionState` in `O(N)` (`Shift` adds, `Ctrl`
+/// removes, plain replaces).
 pub fn apply_selection_set(
     sel: &mut laika_viewer_doc::SelectionState,
-    found: &[EntityId],
+    found: &[PickTarget],
     shift: bool,
     ctrl: bool,
 ) -> usize {
+    let ids: Vec<EntityId> = found
+        .iter()
+        .filter(|t| t.index.is_none())
+        .map(|t| t.entity)
+        .collect();
+    let copies: Vec<CopyRef> = found.iter().filter_map(|t| t.copy()).collect();
     if ctrl {
-        let drop_set: HashSet<EntityId> = found.iter().copied().collect();
-        sel.selected.retain(|id| !drop_set.contains(id));
+        let drop_ids: HashSet<EntityId> = ids.into_iter().collect();
+        let drop_copies: HashSet<CopyRef> = copies.into_iter().collect();
+        sel.selected.retain(|id| !drop_ids.contains(id));
+        sel.copies.retain(|c| !drop_copies.contains(c));
     } else if shift {
         let mut seen: HashSet<EntityId> = sel.selected.iter().copied().collect();
-        for &id in found {
-            if seen.insert(id) {
-                sel.selected.push(id);
-            }
-        }
+        sel.selected
+            .extend(ids.into_iter().filter(|&id| seen.insert(id)));
+        let mut seen: HashSet<CopyRef> = sel.copies.iter().copied().collect();
+        sel.copies
+            .extend(copies.into_iter().filter(|&c| seen.insert(c)));
     } else {
-        sel.selected = found.to_vec();
+        (sel.selected, sel.copies) = (ids, copies);
     }
     (sel.sub_target, sel.active_sub_id) = (None, None);
-    sel.selected.len()
+    sel.selected.len() + sel.copies.len()
 }
 
 #[cfg(test)]
@@ -201,6 +226,7 @@ mod tests {
             sub_id: 3,
             distance_px_sq: 0,
             is_edge: true,
+            index: None,
         });
         apply_click_pick(&mut doc, vp, None, hit, PickFilter::Edges, false, true);
         assert_eq!(doc.selection.sub_target, Some(SubTarget::Edge(3)));

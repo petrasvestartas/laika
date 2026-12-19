@@ -1,6 +1,7 @@
 //! `Document`: authoritative CAD state wrapping `laika_rs::Session`, `Layer`s,
 //! `O(1)` entity/GUID lookup maps, `BatchCache`, `SelectionState`, and view settings.
 
+use crate::array::ArrayStore;
 use crate::cache::BatchCache;
 use crate::clip_doc::is_clipping_plane_name;
 use crate::dirty::RowDirty;
@@ -79,6 +80,7 @@ pub struct Document {
     pub(crate) batch_cache: RefCell<BatchCache>,
     pub(crate) world_rows: RefCell<WorldRows>,
     pub(crate) row_dirty: RefCell<RowDirty>,
+    pub(crate) arrays: ArrayStore,
 }
 
 impl Default for Document {
@@ -114,6 +116,7 @@ impl Document {
             batch_cache: RefCell::new(BatchCache::default()),
             world_rows: RefCell::new(WorldRows::default()),
             row_dirty: RefCell::new(RowDirty::default()),
+            arrays: ArrayStore::default(),
         }
     }
 
@@ -266,6 +269,7 @@ impl Document {
             text: None,
             text_size_pt: None,
         });
+        self.arrays.index_new_row(self, idx);
         self.bump_revision();
         id
     }

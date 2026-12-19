@@ -318,7 +318,7 @@ def create_server(client: ViewerCliClient | None = None, *, force_builtin: bool 
     live_tools = own_client.list_tools() if own_client.is_running else None
     engine_specs = _merge_engine_specs(live_tools)
 
-    # Family 1 — All 114 CAD Engine Commands (`<area>_<thing>`) + `command_run`
+    # Family 1 — All 118 CAD Engine Commands (`<area>_<thing>`) + `command_run`
     for spec in engine_specs:
         raw_id = str(spec["name"])
         dotted_id = raw_id if "." in raw_id else raw_id.replace("_", ".", 1)

@@ -136,12 +136,16 @@ _RAW_ENGINE_COMMANDS: tuple[_CommandTuple, ...] = (
     ('doc.redo', 'Redo', 'Reapply an undone document snapshot', ()),
     ('doc.clear', 'Clear Document', 'Remove all objects from the active document', ()),
     ('doc.demo_scene', 'Load Showcase Scene', 'Populate columns, jointed elements, NURBS vault, and annotations', ()),
+    ('array.create', 'Instance Array', 'Draw the selected object at a grid, translation list or transform list of placements', (('id', 'integer', False, 'Source object EntityId (default: the selected one)'), ('grid', 'array', False, 'Copies along X, Y, Z [nx, ny, nz]'), ('spacing', 'array', False, 'Grid step [dx, dy, dz] mm'), ('translations', 'array', False, 'Copy offsets [[x,y,z], ...] mm'), ('transforms', 'array', False, 'Copy transforms: 16 column-major numbers each, mm'), ('name', 'string', False, 'Array name'))),
+    ('array.convert', 'Convert To Instance Array', 'Replace selected identical copies by one instance array', (('ids', 'array', False, 'EntityIds (default: the selection)'), ('name', 'string', False, 'Array name (convert)'))),
+    ('array.explode', 'Explode Instance Array', 'Replace selected instance arrays by plain copies', (('ids', 'array', False, 'EntityIds (default: the selection)'), ('name', 'string', False, 'Array name (convert)'))),
+    ('array.copy', 'Instance Copy', "Get or set one copy's transform, colour, visibility or selection", (('id', 'integer', True, 'Instance array EntityId'), ('index', 'integer', True, '0-based copy index'), ('transform', 'array', False, 'New copy transform: 16 column-major numbers, mm'), ('translate', 'array', False, 'Move the copy by [dx, dy, dz] mm (world)'), ('color', 'string', False, 'Copy colour (name, #hex, r,g,b) or `reset`'), ('visible', 'boolean', False, 'Show or hide the copy'), ('select', 'boolean', False, 'Select only this copy'))),
     ('command.run', 'Run Command Line', 'Execute any Laika Viewer command-line string', (('line', 'string', True, 'Command Dock or CLI command line'),)),
 )
 
 
 def static_engine_tools() -> list[dict[str, Any]]:
-    """Build MCP `tools/list` descriptors for all 114 CAD commands + `command.run`."""
+    """Build MCP `tools/list` descriptors for all 118 CAD commands + `command.run`."""
     tools: list[dict[str, Any]] = []
     for cmd_id, label, summary, params in _RAW_ENGINE_COMMANDS:
         props: dict[str, Any] = {}

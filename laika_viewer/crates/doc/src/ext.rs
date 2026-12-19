@@ -221,6 +221,7 @@ impl Document {
         self.doc_id = crate::document::mint_doc_id();
         self.session = loaded.session;
         self.records = loaded.records;
+        self.arrays.map = loaded.arrays.map;
         self.layers = loaded.layers;
         self.active_layer = loaded.active_layer;
         self.selection.clear();

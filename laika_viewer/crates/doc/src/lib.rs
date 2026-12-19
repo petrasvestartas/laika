@@ -11,6 +11,16 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod array;
+pub(crate) mod array_convert;
+pub(crate) mod array_refresh;
+pub(crate) mod array_sync;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod array_bench;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod array_gpu_tests;
+#[cfg(test)]
+mod array_tests;
 pub mod bounds;
 pub(crate) mod cache;
 pub mod clip_doc;
@@ -24,6 +34,7 @@ pub mod display;
 pub mod document;
 pub mod ext;
 pub mod layer;
+pub(crate) mod layer_rows;
 pub mod ray_pick;
 pub mod refresh;
 pub mod selection;
@@ -32,6 +43,7 @@ pub mod sync;
 pub mod undo;
 pub mod world;
 
+pub use array::INSTANCE_ARRAY_KIND;
 pub use clip_doc::{
     CLIPPING_PLANE_NAME, ClipMode, clip_plane_from_mode, is_clipping_plane_name,
     world_clip_equation,
@@ -44,7 +56,7 @@ pub use display::{
 };
 pub use document::{Document, EntityRecord};
 pub use layer::Layer;
-pub use ray_pick::{ray_pick_packet, screen_ray_pick};
+pub use ray_pick::{ray_pick_packet, ray_pick_target, screen_ray_pick};
 pub use selection::{SelectionMode, SelectionState, SubTarget};
 pub use undo::MAX_UNDO_STEPS;
 pub use world::row_geometry;

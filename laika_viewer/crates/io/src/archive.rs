@@ -5,7 +5,7 @@ use crate::laika_pb::{decode_session_pb, encode_session_pb};
 use crate::limits::validate_bytes_len;
 use laika_viewer_doc::{DisplaySettings, Document, EntityRecord, GizmoSettings, Layer};
 use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
-use laika_viewer_model::{Error, LayerId, Result};
+use laika_viewer_model::{Error, InstanceArray, LayerId, MAX_COPIES, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -24,6 +24,29 @@ pub struct LaikaArchive {
     pub active_layer: LayerId,
     pub records: Vec<EntityRecord>,
     pub session_pb_hex: String,
+    /// Copies of each instance array by record guid; the session holds the geometry once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instance_arrays: Vec<SavedArray>,
+}
+
+/// One instance array of a `.laika` archive.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedArray {
+    pub guid: String,
+    pub array: InstanceArray,
+}
+
+/// The document's instance arrays as archive entries.
+pub fn saved_arrays(doc: &Document) -> Vec<SavedArray> {
+    (doc.instance_arrays())
+        .filter_map(|(id, a)| {
+            let guid = doc.record(id)?.guid.clone();
+            Some(SavedArray {
+                guid,
+                array: a.clone(),
+            })
+        })
+        .collect()
 }
 
 /// Serialize `Document` into canonical `.laika` JSON bytes.
@@ -41,6 +64,7 @@ pub fn save_laika_archive(doc: &mut Document) -> Result<Vec<u8>> {
         active_layer: doc.active_layer,
         records: doc.records.clone(),
         session_pb_hex: encode_hex(&pb),
+        instance_arrays: saved_arrays(doc),
     };
     serde_json::to_vec_pretty(&archive)
         .map_err(|e| Error::io(format!(".laika serialize failed: {e}")))
@@ -114,6 +138,17 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
         }
     }
     doc.rebuild_record_index();
+    let copies: usize = archive.instance_arrays.iter().map(|s| s.array.len()).sum();
+    if copies > MAX_COPIES {
+        return Err(Error::out_of_bounds(format!(
+            ".laika holds {copies} array copies"
+        )));
+    }
+    for saved in archive.instance_arrays {
+        let id = doc.record_by_guid(&saved.guid).map(|r| r.id);
+        let id = id.ok_or_else(|| Error::io(format!("array `{}` has no object", saved.guid)))?;
+        doc.set_instance_array(id, saved.array)?;
+    }
     doc.bump_revision();
     Ok(doc)
 }
@@ -203,5 +238,34 @@ mod tests {
         assert_eq!(restored.records.len(), 1);
         assert_eq!(restored.records[0].name, "Pipe_1");
         assert_eq!(restored.records[0].layer, steel);
+    }
+
+    #[test]
+    fn laika_archive_round_trips_instance_arrays_and_rejects_bad_copies() {
+        use laika_rs::{Geometry, Xform};
+        use laika_viewer_model::{CopyRef, Rgba8};
+        let mut doc = Document::new();
+        let ts: Vec<[f64; 16]> = (0..5)
+            .map(|k| Xform::translation(f64::from(k) * 30.0, 0.0, 0.0).m)
+            .collect();
+        let arr = InstanceArray::new(ts).unwrap();
+        let geo = Geometry::BRep(std::rc::Rc::new(BRep::create_box(20.0, 20.0, 20.0)));
+        let id = doc
+            .add_instance_array(geo, arr, "row", LayerId::DEFAULT)
+            .unwrap();
+        let c = |index| CopyRef { entity: id, index };
+        doc.set_copy_color(c(1), Some(Rgba8::rgb(200, 0, 0)))
+            .unwrap();
+        doc.set_copy_visible(c(3), false).unwrap();
+        let bytes = save_laika_archive(&mut doc).unwrap();
+        let back = load_laika_archive(&bytes).unwrap();
+        let rid = back.records[0].id;
+        assert_eq!(back.instance_array(rid), doc.instance_array(id));
+        assert_eq!(back.records[0].kind, laika_viewer_doc::INSTANCE_ARRAY_KIND);
+        assert_eq!(back.build_scene_packet().unwrap().0.instances.len(), 6);
+        let mut v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        v["instance_arrays"][0]["array"]["transforms"][1][12] = 1.0e300.into();
+        let bad = serde_json::to_vec(&v).unwrap();
+        assert!(load_laika_archive(&bad).is_err(), "bounded placements");
     }
 }

@@ -56,6 +56,8 @@ pub fn commit_number_box(
     let ids = doc.selection.selected.clone();
     doc.snapshot_for_undo();
     doc.transform_entities(&ids, &xf);
+    let copies = doc.selection.copies.clone();
+    doc.transform_copies(&copies, &xf);
     if let Some(p) = doc.gizmo.custom_pivot_mm
         && matches!(
             handle,
