@@ -142,7 +142,7 @@ impl SceneGpu {
     }
 
     /// `draw_pulled` for a `MODE_PICK` list: one non-indexed triangle per entry.
-    pub(crate) fn draw_pulled_tris<'a>(
+    pub fn draw_pulled_tris<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         pipe: &'a wgpu::RenderPipeline,

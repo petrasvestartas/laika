@@ -289,3 +289,38 @@ Selecting or moving one copy marks one row in both forms, so both stay at the di
 | `1,000,000` | 7.66 ms | 1.46 ms |
 
 The remaining `1.46 ms` is rewriting the layer's `10,000` rows. Reproduce each table in its own process: `CARGO_PROFILE_DEV_OPT_LEVEL=2 LAIKA_BENCH_COPIES=100,1000 cargo xtest -p laika-viewer-doc --lib -- --ignored --nocapture --exact array_bench::plain_copies_benchmark` (then `array_bench::array_copies_benchmark`), and `LAIKA_BENCH_ROWS=1000 … --exact array_bench::layer_toggle_benchmark`.
+
+## GPU scene v2: pooled meshes and cluster culling
+
+GPU scene v2 ([Tutorial 4](journey/tutorial-four-render.md), [Tutorial 6](journey/tutorial-six-document.md)) stores each tessellation once in a `MeshPool` of Morton-ordered clusters (`≤ 128` triangles, `≤ 255` vertices), gives every row a `32 B` `InstanceCull` beside its `112 B` `InstanceRow`, culls rows and then `(row, cluster)` pairs on the GPU (frustum or two-phase Hi-Z), and draws the survivors with vertex pulling. v1 keeps one copy of the mesh per row and culls `3072`-index chunks.
+
+`bench_gpu_scene_v2` (`crates/engine/src/bench_scene2.rs`, `--ignored`) at `1920×1080`, release build (`opt-level = "z"`), medians of `30` frames timed with GPU timestamps, `ShadedEdges` and `Shaded`, culling and occlusion on. Bricks are `20` running-bond walls of `200 × 60` `215 × 102.5 × 65 mm` boxes (`240,000` session instances of one definition); `10⁶` rows are one-triangle instances of one definition; the floor is `assets/scenes/view_floor.pb` (`654` rows, `421` distinct meshes). "One moved object" is the bytes a one-row move uploads.
+
+| Scene | Packet | Build (CPU) | Upload (CPU) | Full upload | Resident mesh + cull scratch | One moved object |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `240k` bricks | v1 | 1003 ms | 207 ms | 194.1 MiB | 320.0 + 64.0 MiB | 128 B |
+| | v2 | 872 ms | 69 ms | 36.6 MiB | 8.0 + 64.0 MiB | 160 B |
+| `10⁶` rows | v1 | 4051 ms | 199 ms | 202.2 MiB | 144.0 + 0.0 MiB | 128 B |
+| | v2 | 3576 ms | 236 ms | 152.6 MiB | 32.0 + 32.0 MiB | 160 B |
+| timber floor | v1 | 6 ms | 6 ms | 5.1 MiB | 6.0 + 2.0 MiB | 128 B |
+| | v2 | 20 ms | 2 ms | 3.5 MiB | 5.2 + 2.0 MiB | 160 B |
+
+CPU columns are from the RTX 4080 Laptop run (Intel run within `±10 %`). v1's "cull scratch" for the bricks is `CullPass`'s chunk buffers; `10⁶` rows sit under its occlusion threshold.
+
+| Scene, view | Style | RTX 4080 Laptop v1 | v2 | Intel RPL-S iGPU v1 | v2 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `240k` bricks, oblique | Shaded | 2.800 ms | **2.676 ms** | 58.469 ms | **56.793 ms** |
+| | ShadedEdges | 3.462 ms | **3.317 ms** | 109.548 ms | **107.540 ms** |
+| `240k` bricks, front | Shaded | 1.303 ms | **1.179 ms** | 28.714 ms | **27.515 ms** |
+| | ShadedEdges | 1.931 ms | **1.808 ms** | 56.408 ms | **55.185 ms** |
+| `10⁶` rows, fitted | Shaded | 5.499 ms | 5.250 ms | **83.728 ms** | 84.677 ms |
+| | ShadedEdges | 5.839 ms | 5.695 ms | **184.112 ms** | 184.882 ms |
+| timber floor, fitted | Shaded | 1.794 ms | 1.675 ms | **4.529 ms** | 4.568 ms |
+| | ShadedEdges | 1.743 ms | 1.666 ms | **7.973 ms** | 8.010 ms |
+
+- **Where v2 wins:** the bricks, on both GPUs: `−2 %` to `−10 %` frame time, `40×` less resident mesh, `5×` less to upload and `3×` faster upload. Cluster occlusion also hides more than chunk occlusion: behind the test wall of `scene2_gpu_tests.rs` it draws `238,704` triangles where v1 draws `325,088` (`259,870` against `311,552` with frustum culling only).
+- **Where it loses:** the Intel iGPU draws the `10⁶` one-triangle rows and the floor about `1 %` slower (vertex pulling reads the draw list, the cluster and the vertex where v1 fetches one `24 B` vertex; neither scene can use per-frame culling), and the floor's pooled build costs `+14 ms` of CPU. RTX 4080 frame times under `2 ms` vary by `±15 %` between runs.
+- **Default:** `SceneV2::Auto` pools a packet only when per-frame GPU culling pays (`chain_pays`: `≥ 2²⁰` indices and `≥ 32` indices per `(row, cluster)` pair). It picks v2 for the bricks and v1 for the floor and the `10⁶` rows, so the default wins or ties in every row above; Auto records the opaque rows during the v1 build and pools them only when culling can pay, so its packet build costs what v1's does (floor `6 ms`, bricks `1025 ms` against v1's `1012 ms` and forced v2's `887 ms`, `10⁶` rows `3762 ms`). `LAIKA_SCENE_V2=1` forces v2 (for the memory saving), `0` forces v1.
+- **Moves:** one moved object uploads its `112 B` row, `16 B` translation and `32 B` `InstanceCull` (`160 B`) and never vertices; the pool is uploaded only on geometry changes.
+
+Reproduce: `LAIKA_BENCH_ADAPTER=nvidia cargo test --release -p laika-viewer-engine --target x86_64-unknown-linux-gnu --lib bench_gpu_scene_v2 -- --ignored --nocapture` (`intel` for the iGPU; `LAIKA_BENCH_FRAMES` sets the frame count).
