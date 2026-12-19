@@ -29,14 +29,14 @@ pub struct OcclusionPass {
     pipes: [wgpu::ComputePipeline; 6],
     depth_pipe: wgpu::RenderPipeline,
     pub(crate) hzb: HzbPass,
-    mode: OcclusionMode,
+    pub(crate) mode: OcclusionMode,
     /// Forget which chunks were visible: the next frame draws every frustum survivor and learns.
     pub(crate) reset: bool,
-    live: bool,
-    learn: bool,
+    pub(crate) live: bool,
+    pub(crate) learn: bool,
     /// This frame rebuilt the pyramid.
-    fresh: bool,
-    frame: u32,
+    pub(crate) fresh: bool,
+    pub(crate) frame: u32,
 }
 
 impl OcclusionPass {
@@ -71,7 +71,12 @@ impl OcclusionPass {
                 "cs_decide",
             ]
             .map(pipe),
-            depth_pipe: depth_pipeline(dev, scene_bgl),
+            depth_pipe: depth_pipeline(
+                dev,
+                &crate::scene2_pipes::layout(dev, &[scene_bgl]),
+                "vs_main",
+                &[mesh_vbo_layout()],
+            ),
             hzb,
             mode: OcclusionMode::new(dev),
             reset: true,
@@ -84,23 +89,23 @@ impl OcclusionPass {
 }
 
 /// `mesh.wgsl` with depth writes and no color target; `fs_main` keeps its clip-plane discards.
-fn depth_pipeline(dev: &wgpu::Device, scene_bgl: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+pub(crate) fn depth_pipeline(
+    dev: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs: &str,
+    buffers: &[wgpu::VertexBufferLayout<'_>],
+) -> wgpu::RenderPipeline {
     let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("occlusion-depth"),
         source: wgpu::ShaderSource::Wgsl(MESH_WGSL.into()),
     });
-    let layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("occlusion-depth"),
-        bind_group_layouts: &[Some(scene_bgl)],
-        immediate_size: 0,
-    });
     dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("occlusion-depth"),
-        layout: Some(&layout),
+        layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
-            entry_point: Some("vs_main"),
-            buffers: &[mesh_vbo_layout()],
+            entry_point: Some(vs),
+            buffers,
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -153,6 +158,10 @@ impl SceneGpu {
         cam: &OrbitCamera,
         opts: &RenderOptions,
     ) {
+        if self.scene2_live() {
+            self.encode_cull2(rd, enc, depth, cam, opts);
+            return self.cull.encode(enc);
+        }
         let cut = self.occl.mode.camera_cut(cam);
         let opaque = opts.style != DisplayStyle::XRay && opts.opacity >= 0.999;
         let big = self.opaque_index_count > 0 && self.index_count >= OCCLUSION_MIN_INDICES;
@@ -231,6 +240,9 @@ impl SceneGpu {
     /// After the color pass of a learning frame, rebuild the pyramid from its depth, record which
     /// opaque chunks it shows and decide whether phase 1 pays; then read the decision back.
     pub fn encode_learn(&self, enc: &mut wgpu::CommandEncoder) {
+        if self.scene2_live() {
+            return self.encode_learn2(enc);
+        }
         let (Some(bgs), Some(hzb_bg), true) =
             (&self.cull.bgs, &self.occl.hzb.test_bg, self.occl.live)
         else {

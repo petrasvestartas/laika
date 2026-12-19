@@ -14,6 +14,7 @@ use {
 
 pub const PICK_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
+    include_str!("shaders/pull.wgsl"),
     include_str!("shaders/pick.wgsl"),
 );
 pub const NURBS_PICK_WGSL: &str = concat!(
@@ -95,12 +96,14 @@ pub(crate) fn encode_pick_pass(
 ) {
     let (id_tex, id_view, depth_view) = targets;
     let (idx_cnt, str_cnt, mrk_cnt) = (gpu.index_count, gpu.stroke_count, gpu.marker_count);
+    gpu.encode_chain(enc, crate::scene2_cull::MODE_PICK, None);
     {
         let mut pass = begin_cad_pass(enc, id_view, depth_view, Some(wgpu::Color::TRANSPARENT));
         pass.set_viewport(0.0, 0.0, win.w as f32, win.h as f32, 0.0, 1.0);
         pass.set_scissor_rect(0, 0, win.w, win.h);
         pass.set_bind_group(0, &gpu.bind_group, &[]);
         pass.set_bind_group(1, &pipes.crop_bg, &[]);
+        gpu.draw_pulled_tris(&mut pass, &pipes.mesh_pull);
         if idx_cnt > 0 {
             pass.set_pipeline(&pipes.mesh);
             pass.set_vertex_buffer(0, gpu.vertex_buf.slice(..));

@@ -3,6 +3,7 @@
 
 pub const MESH_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
+    include_str!("shaders/pull.wgsl"),
     include_str!("shaders/mesh.wgsl"),
 );
 pub const RIBBON_WGSL: &str = concat!(
@@ -19,7 +20,14 @@ pub const GIZMO_WGSL: &str = include_str!("shaders/gizmo.wgsl");
 pub const SSAO_WGSL: &str = include_str!("shaders/ssao.wgsl");
 pub const CLIP_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
+    include_str!("shaders/pull.wgsl"),
     include_str!("shaders/clip.wgsl"),
+);
+pub const SCENE2_WGSL: &str = concat!(
+    include_str!("shaders/common.wgsl"),
+    include_str!("shaders/scene2.wgsl"),
+    include_str!("shaders/scene2_cull.wgsl"),
+    include_str!("shaders/scene2_occl.wgsl"),
 );
 pub const CULL_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
@@ -39,6 +47,7 @@ pub const NURBS_SURF_WGSL: &str = concat!(
 pub const IBL_WGSL: &str = include_str!("shaders/ibl.wgsl");
 pub const REALISTIC_WGSL: &str = concat!(
     include_str!("shaders/common.wgsl"),
+    include_str!("shaders/pull.wgsl"),
     include_str!("shaders/mesh.wgsl"),
     include_str!("shaders/shadow.wgsl"),
     include_str!("shaders/pbr.wgsl"),
@@ -95,6 +104,7 @@ mod tests {
             ("clip.wgsl", CLIP_WGSL),
             ("cull.wgsl", CULL_WGSL),
             ("hzb.wgsl", HZB_WGSL),
+            ("scene2.wgsl", SCENE2_WGSL),
             ("overlay_cull.wgsl", OVERLAY_CULL_WGSL),
             ("nurbs_surf.wgsl", NURBS_SURF_WGSL),
             ("nurbs_curve.wgsl", NURBS_CURVE_WGSL),

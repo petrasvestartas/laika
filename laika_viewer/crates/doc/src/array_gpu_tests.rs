@@ -15,7 +15,7 @@ const H: u32 = 540;
 
 /// One label-free device for these tests (debug labels race in the Vulkan loader); `None`
 /// without an adapter, and the tests then return early.
-fn device() -> Option<RenderDevice> {
+pub(crate) fn device() -> Option<RenderDevice> {
     static DEVICE: OnceLock<Option<RenderDevice>> = OnceLock::new();
     DEVICE.get_or_init(open_quiet).clone()
 }
@@ -37,7 +37,7 @@ fn open_quiet() -> Option<RenderDevice> {
 }
 
 /// 24 bricks in an 8 × 3 grid, framed from the top.
-fn scene() -> (Document, EntityId) {
+pub(crate) fn scene() -> (Document, EntityId) {
     let mut doc = Document::new();
     let id = add_array(&mut doc, 24);
     doc.camera.set_standard_view(StandardView::Top);
@@ -49,14 +49,14 @@ fn scene() -> (Document, EntityId) {
     (doc, id)
 }
 
-fn render(rd: &RenderDevice, doc: &Document, pkt: &ScenePacket) -> Vec<u8> {
+pub(crate) fn render(rd: &RenderDevice, doc: &Document, pkt: &ScenePacket) -> Vec<u8> {
     let (bg, opts) = (Rgba8::rgb(255, 255, 255), doc.display.to_render_options());
     let cam = &doc.camera;
     render_scene_with_options(rd, pkt, cam, &doc.cplane, W, H, bg, &opts, None).unwrap()
 }
 
 /// Screen pixel of the centre of copy `c`.
-fn copy_pixel(doc: &Document, c: CopyRef) -> [f64; 2] {
+pub(crate) fn copy_pixel(doc: &Document, c: CopyRef) -> [f64; 2] {
     let b = doc.copy_world_bounds(c).unwrap();
     let anchor = doc.camera.target_mm();
     let mvp = doc

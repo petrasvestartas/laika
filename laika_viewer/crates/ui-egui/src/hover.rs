@@ -152,13 +152,13 @@ pub(crate) fn collect_packet_snaps(
                 push(&mut out, sec, k, p);
             }
         }
-        let v_slice = &pkt.vertices[sp.vertices()];
-        for v in v_slice.iter().step_by((v_slice.len() / 64).max(1)) {
+        let step = (pkt.row_points(r).count() / 64).max(1);
+        for p in pkt.row_points(r).step_by(step) {
             push(
                 &mut out,
                 sec,
                 SnapKind::Vertex,
-                to_world(&inst.model, wt, v.position),
+                to_world(&inst.model, wt, p),
             );
         }
         for mk in pkt.markers[sp.markers()].iter().take(64) {

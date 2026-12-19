@@ -147,6 +147,7 @@ pub fn extract_geometry(
         Geometry::Plane(pln) => push_plane(&mut out, pln, object_row, edge_rgba, limits)?,
         Geometry::OBB(obb) => push_obb(&mut out, obb, object_row, edge_rgba, limits)?,
     }
+    crate::cluster::morton_order(&out.vertices, &mut out.indices);
     Ok(out)
 }
 

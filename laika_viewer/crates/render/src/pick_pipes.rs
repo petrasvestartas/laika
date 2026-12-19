@@ -10,6 +10,8 @@ pub(crate) struct PickPipelines {
     pub crop_buf: wgpu::Buffer,
     pub crop_bg: wgpu::BindGroup,
     pub mesh: wgpu::RenderPipeline,
+    /// `vs_mesh_pull` over the GPU scene v2 draw list; `sub_id` is the mesh-local triangle.
+    pub mesh_pull: wgpu::RenderPipeline,
     pub stroke: wgpu::RenderPipeline,
     pub point: wgpu::RenderPipeline,
     pub nurbs_surf: wgpu::RenderPipeline,
@@ -49,6 +51,10 @@ impl PickPipelines {
             bind_group_layouts: &[Some(bgl), Some(&crop_bgl)],
             immediate_size: 0,
         });
+        let pull_layout = crate::scene2_pipes::layout(
+            dev,
+            &[bgl, &crop_bgl, &crate::scene2_pipes::pull_bgl(dev)],
+        );
         let n_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("nurbs-pick-layout"),
             bind_group_layouts: &[Some(bgl), Some(nurbs_bgl), Some(&crop_bgl)],
@@ -62,6 +68,7 @@ impl PickPipelines {
             crop_buf,
             crop_bg,
             mesh: pick_pipeline(dev, &layout, &sh, "vs_mesh", &[mesh_vbo_layout()], tri),
+            mesh_pull: pick_pipeline(dev, &pull_layout, &sh, "vs_mesh_pull", &[], tri),
             stroke: pick_pipeline(dev, &layout, &sh, "vs_stroke", &[stroke_vbo_layout()], tri),
             point: pick_pipeline(dev, &layout, &sh, "vs_point", &[marker_vbo_layout()], strip),
             nurbs_surf: pick_pipeline(dev, &n_layout, &nsh, "vs_pick_surf", &[], tri),

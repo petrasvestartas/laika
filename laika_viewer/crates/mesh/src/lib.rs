@@ -14,6 +14,7 @@ pub mod bounds_fast;
 pub mod brep_ext;
 pub mod cloud_ext;
 pub mod cloud_order;
+pub mod cluster;
 pub mod curves;
 pub mod extract;
 pub mod layout;
@@ -24,12 +25,16 @@ pub mod nurbs_ext;
 pub mod nurbs_gpu;
 pub mod nurbs_spans;
 pub mod octahedral;
+pub mod pool;
 pub mod rebase;
 #[cfg(test)]
 mod tests_mesh;
+#[cfg(test)]
+mod tests_pool;
 
 pub use bounds_fast::fast_geometry_bounds;
 pub use cloud_order::{CLOUD_BATCH, CloudNode, NO_PARENT, morton_shuffle};
+pub use cluster::{CLUSTER_TRIS, CLUSTER_VERTS, cut_clusters, morton_order};
 pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
 pub use layout::{
     FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_CONTACT, FLAG_EDGE_OVERRIDE,
@@ -45,4 +50,5 @@ pub use octahedral::{
     NO_FACING, NO_NORMAL, OCT_NORMAL_UNLIT, oct16_encode, oct32_decode, oct32_encode,
     pack_facing_oct16,
 };
+pub use pool::{CLUSTER_VERTEX_COLORS, GpuCluster, GpuMesh, MeshPool, NO_MESH, PulledVertex};
 pub use rebase::{AnchorRebase, split_world_xform};

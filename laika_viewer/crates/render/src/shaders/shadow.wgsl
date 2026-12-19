@@ -53,7 +53,17 @@ struct CasterOut {
 // Hidden, wireframe-only, clipping-plane and see-through rows cast nothing.
 @vertex
 fn vs_caster(v: CasterIn) -> CasterOut {
-    let inst = instances[v.object_row];
+    return caster_vertex(v.pos, v.object_row);
+}
+
+@vertex
+fn vs_caster_pull(@builtin(vertex_index) i: u32) -> CasterOut {
+    let p = pulled(i);
+    return caster_vertex(p.pos, p.object_row);
+}
+
+fn caster_vertex(pos: vec3<f32>, row: u32) -> CasterOut {
+    let inst = instances[row];
     var out: CasterOut;
     let see_through = inst.tint_rgba.a < 0.999
         || ((inst.flags & FLAG_ALPHA_OVERRIDE) != 0u && inst.reserved.x < 0.999);
@@ -62,7 +72,7 @@ fn vs_caster(v: CasterIn) -> CasterOut {
         out.world_rel = vec3<f32>(0.0);
         return out;
     }
-    out.world_rel = (inst.model * vec4<f32>(v.pos, 1.0)).xyz + translations[v.object_row].xyz;
+    out.world_rel = (inst.model * vec4<f32>(pos, 1.0)).xyz + translations[row].xyz;
     out.clip_pos = real.light_view_proj * vec4<f32>(out.world_rel, 1.0);
     return out;
 }

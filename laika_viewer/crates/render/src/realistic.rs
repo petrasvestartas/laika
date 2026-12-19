@@ -5,7 +5,8 @@
 use crate::device::{MAX_CLIP_PLANES, RenderDevice, RenderOptions};
 use crate::env_map::{EnvMap, SPEC_MIPS};
 use crate::packet::ScenePacket;
-use crate::pipelines::{DEPTH_FORMAT, bgl_entry, mesh_vbo_layout};
+use crate::pipelines::bgl_entry;
+use crate::realistic_pipes::RealisticPipes;
 use crate::scene_gpu::SceneGpu;
 use crate::shaders::REALISTIC_WGSL;
 use crate::shadow_map::{KEY_LIGHT_DIR, SHADOW_SIZE, ShadowKey, ShadowMap, fit_light_frustum};
@@ -39,9 +40,7 @@ pub struct RealisticPass {
     pub shadow: ShadowMap,
     ubo: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
-    opaque_pipe: wgpu::RenderPipeline,
-    trans_pipe: wgpu::RenderPipeline,
-    catcher_pipe: wgpu::RenderPipeline,
+    pipes: RealisticPipes,
     bounds: Option<([u64; 3], Bounds)>,
     catcher_on: bool,
 }
@@ -123,18 +122,8 @@ impl RealisticPass {
                 samp(6, &shadow.sampler),
             ],
         });
-        let layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("realistic-layout"),
-            bind_group_layouts: &[Some(frame_bgl), Some(&bgl)],
-            immediate_size: 0,
-        });
-        let mv = [mesh_vbo_layout()];
-        let pipe =
-            |entries, bufs, blend| pipeline(dev, &layout, &module, entries, bufs, fmt, blend);
         Self {
-            opaque_pipe: pipe(("vs_main", "fs_pbr"), &mv, false),
-            trans_pipe: pipe(("vs_main", "fs_pbr"), &mv, true),
-            catcher_pipe: pipe(("vs_catcher", "fs_catcher"), &[], true),
+            pipes: RealisticPipes::new(dev, &module, [frame_bgl, &bgl], fmt),
             env,
             shadow,
             ubo,
@@ -214,60 +203,15 @@ impl RealisticPass {
         pass.set_bind_group(0, frame_bg, &[]);
         pass.set_bind_group(1, &self.bind_group, &[]);
         if self.catcher_on {
-            pass.set_pipeline(&self.catcher_pipe);
+            pass.set_pipeline(&self.pipes.catcher);
             pass.draw(0..6, 0..1);
         }
     }
 
-    /// `[opaque, translucent]` pipelines for `SceneGpu::draw_solids`.
-    pub fn solid_pipes(&self, opacity: f32) -> [&wgpu::RenderPipeline; 2] {
-        let opaque = if opacity < 0.999 {
-            &self.trans_pipe
-        } else {
-            &self.opaque_pipe
-        };
-        [opaque, &self.trans_pipe]
+    /// `[opaque, translucent, pulled opaque]` pipelines for `SceneGpu::draw_solids`.
+    pub fn solid_pipes(&self, opacity: f32) -> [&wgpu::RenderPipeline; 3] {
+        let p = &self.pipes;
+        let blend = usize::from(opacity < 0.999);
+        [[&p.opaque, &p.trans][blend], &p.trans, &p.pulled[blend]]
     }
-}
-
-fn pipeline(
-    dev: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    module: &wgpu::ShaderModule,
-    (vs, fs): (&str, &str),
-    buffers: &[wgpu::VertexBufferLayout<'_>],
-    format: wgpu::TextureFormat,
-    blend: bool,
-) -> wgpu::RenderPipeline {
-    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(fs),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some(vs),
-            buffers,
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(fs),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: blend.then_some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: Default::default(),
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(!blend),
-            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
 }

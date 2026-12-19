@@ -44,16 +44,27 @@ fn is_clipped(flags: u32, w: vec3<f32>) -> bool {
 
 @vertex
 fn vs_mesh(v: MeshPickIn) -> PickOut {
-    let inst = instances[v.object_row];
+    return mesh_pick(v.pos, v.object_row, v.vert_id / 3u);
+}
+
+// Pool triangles report their mesh-local triangle index as `sub_id`.
+@vertex
+fn vs_mesh_pull(@builtin(vertex_index) i: u32) -> PickOut {
+    let p = pulled_tri(i);
+    return mesh_pick(p.pos, p.object_row, p.tri);
+}
+
+fn mesh_pick(pos: vec3<f32>, row: u32, sub_id: u32) -> PickOut {
+    let inst = instances[row];
     if ((inst.flags & FLAG_CULLED_SOLID) != 0u) {
         return culled_pick(inst.flags);
     }
     var out: PickOut;
-    let world_rel = (inst.model * vec4<f32>(v.pos, 1.0)).xyz + translations[v.object_row].xyz;
+    let world_rel = (inst.model * vec4<f32>(pos, 1.0)).xyz + translations[row].xyz;
     out.clip_pos = crop_clip(frame.view_proj * vec4<f32>(world_rel, 1.0));
     out.world_rel = world_rel;
     out.slot = inst.entity_slot;
-    out.sub_id = v.vert_id / 3u;
+    out.sub_id = sub_id;
     out.flags = inst.flags;
     out.uv = vec2<f32>(0.0);
     out.center = vec2<i32>(0);

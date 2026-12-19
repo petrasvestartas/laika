@@ -239,8 +239,8 @@ pub(crate) fn select_entities_in_box(
                     .is_some_and(|(a, b)| segment_intersects_rect(a, b, min, max));
             }
         };
-        for v in &pkt.vertices[sp.vertices()] {
-            on_prim(MarqueePrim::Pt(v.position));
+        for p in pkt.row_points(r) {
+            on_prim(MarqueePrim::Pt(p));
         }
         for mk in &pkt.markers[sp.markers()] {
             on_prim(MarqueePrim::Pt(mk.position));
@@ -251,16 +251,8 @@ pub(crate) fn select_entities_in_box(
         visit_nurbs_marquee(pkt, sp, on_prim);
         if mode == BoxMode::Crossing && !hit {
             let seg = |u, v| segment_intersects_rect(u, v, min, max);
-            for tri in pkt.indices[sp.indices()].as_chunks::<3>().0 {
-                let (Some(v0), Some(v1), Some(v2)) = (
-                    pkt.vertices.get(tri[0] as usize),
-                    pkt.vertices.get(tri[1] as usize),
-                    pkt.vertices.get(tri[2] as usize),
-                ) else {
-                    continue;
-                };
-                if let (Some(a), Some(b), Some(c)) =
-                    (proj(v0.position), proj(v1.position), proj(v2.position))
+            for [p0, p1, p2] in pkt.row_tris(r) {
+                if let (Some(a), Some(b), Some(c)) = (proj(p0), proj(p1), proj(p2))
                     && (seg(a, b) || seg(b, c) || seg(c, a) || in_tri(ctr, a, b, c))
                 {
                     hit = true;

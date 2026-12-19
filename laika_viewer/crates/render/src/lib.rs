@@ -35,6 +35,7 @@ pub mod overlay_sync;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod overlay_test_util;
 pub mod packet;
+pub mod packet_pool;
 pub(crate) mod pass_util;
 pub mod pick;
 pub mod pick_async;
@@ -53,6 +54,15 @@ mod points_lod_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod points_test_util;
 pub mod realistic;
+pub(crate) mod realistic_pipes;
+pub mod scene2;
+pub mod scene2_cull;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod scene2_gpu_tests;
+pub(crate) mod scene2_pipes;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod scene2_tests;
+pub(crate) mod scene2_upload;
 pub mod scene_draw;
 pub mod scene_gpu;
 pub mod shaders;

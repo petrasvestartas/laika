@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-doc` (`L3`, `28` files) to pair `laika_rs::Session` objects and instances with `O(1)` `id_index` / `guid_index` lookup tables, a `256 MiB` shape-keyed `BatchCache`, cached per-row world transforms, two-tier `geom_revision` / `revision` tracking, a dirty-row log that refreshes only changed instance rows, instance arrays drawn as one row per copy, a per-layer row index, hierarchical `Layer` lamps and locks, `ControlNet` cage editing, five-mode `ClipMode` half-spaces, `L3` headless CPU ray picking, and a `Transaction`-backed `UndoStack`.
+Build `laika-viewer-doc` (`L3`, `30` files) to pair `laika_rs::Session` objects and instances with `O(1)` `id_index` / `guid_index` lookup tables, a `256 MiB` shape-keyed `BatchCache`, cached per-row world transforms, two-tier `geom_revision` / `revision` tracking, a dirty-row log that refreshes only changed instance rows, a GPU scene v2 packet whose instanced rows share one pooled mesh, instance arrays drawn as one row per copy, a per-layer row index, hierarchical `Layer` lamps and locks, `ControlNet` cage editing, five-mode `ClipMode` half-spaces, `L3` headless CPU ray picking, and a `Transaction`-backed `UndoStack`.
 
 ![Horizontal Z = 595 mm section plane slicing the multi-layer showcase pavilion and tinting interior cut faces](../screenshots/tutorials/t06.png)
 
@@ -12,13 +12,13 @@ Build `laika-viewer-doc` (`L3`, `28` files) to pair `laika_rs::Session` objects 
 
 - **Lookup tables, `BatchCache` & two-revision tracking (`document.rs`, `cache.rs`):** Every `Session` object and `InstanceRef` registers under a 1-based `EntityId` with `O(1)` `id_index` and `guid_index` maps. `BatchCache` maps each pinned geometry `Rc` to a shape id and each shape to its `DisplayBatch` (`256 MiB`), so copies and instances of one shape tessellate once. `bump_revision()` advances both `geom_revision` and `revision` when geometry or clipping changes, while `bump_instance_revision()` advances only `revision` during transforms, visibility toggles, and selection changes.
 - **Incremental `UndoStack` & `O(tree_depth)` `world_xform` (`undo.rs`, `ext.rs`):** `UndoPayload::{Open, Tx(Transaction), Wholesale}` combines `laika_rs::History` `Transaction` deltas with `Rc<[EntityRecord]>`, `Rc<[Layer]>`, and `Rc<[GraphEdge]>` structural sharing (`MAX_UNDO_STEPS = 64`, `MAX_UNDO_BYTES = 256 MiB`), `run_atomic` rolls back failed commands via `cancel_last_undo()`, and `world_xform` walks `session.get_node(guid)` ancestors in `O(tree_depth)`.
-- **World rows, packet sync, fast bounds & `L3` CPU ray picking (`world.rs`, `session_load.rs`, `sync.rs`, `bounds.rs`, `ray_pick.rs`):** `load_session` mirrors `TreeNode` groups into `Layer`s and adds one row per object and per instance, `WorldRows` caches every row's world transform against `Session::revision`, `build_scene_packet` merges cached batches, `NurbsGpuTable` spans, and per-entity `RowSpan` slices, `refresh_packet_instances` rewrites only the rows the dirty log names (`dirty.rs`, `refresh.rs`) and every row after an untracked edit, `selection_or_scene_bounds` and `active_gizmo_with_packet` frame cameras and Gumballs from control-hull bounds, and `ray_pick_packet` intersects `RowSpan` triangles, strokes, markers, and NURBS spans on the CPU.
+- **World rows, packet sync, fast bounds & `L3` CPU ray picking (`world.rs`, `session_load.rs`, `sync.rs`, `bounds.rs`, `ray_pick.rs`):** `load_session` mirrors `TreeNode` groups into `Layer`s and adds one row per object and per instance, `WorldRows` caches every row's world transform against `Session::revision`, `build_scene_packet` merges cached batches, `NurbsGpuTable` spans, and per-entity `RowSpan` slices, `refresh_packet_instances` rewrites only the rows the dirty log names (`dirty.rs`, `refresh.rs`) and every row after an untracked edit, `selection_or_scene_bounds` and `active_gizmo_with_packet` frame cameras and Gumballs from control-hull bounds, `PoolSync` (`pool_sync.rs`) puts each opaque row's cached `DisplayBatch` into the packet's `MeshPool` once and records the row's mesh id, and `ray_pick_packet` intersects `RowSpan` triangles, strokes, markers, and NURBS spans on the CPU.
 - **Instance arrays & the layer row index (`array*.rs`, `layer_rows.rs`):** An instance array is one record whose object is drawn at `N` copy transforms, with optional per-copy colours, hidden flags and names. Its copies become packet rows after every record row; they share the record's cached batch, carry tagged pick slots that resolve to `(EntityId, copy index)`, and a per-copy edit marks only that copy's row. `LayerRows` keeps every layer's record rows and arrays, appended as objects arrive, so a layer toggle marks that layer's rows without scanning every record.
 - **Layers, control cages & clipping planes (`layer.rs`, `selection.rs`, `control_net.rs`, `display.rs`, `clip_doc.rs`):** Ancestor lamps mask descendant visibility non-destructively across `32`-hop layer trees, `control_net` and `move_control_point` inspect and edit local CVs through `world_xform.inverse()`, and `sync_clipping_planes` packs up to `6` five-mode `ClipMode` half-spaces into `DisplaySettings`.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **28 files** in `crates/doc/`:
+Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mesh.md), and [Tutorial 5](tutorial-five-picking.md). Owns **30 files** in `crates/doc/`:
 
 1. `crates/doc/Cargo.toml`
 2. `crates/doc/src/lib.rs`
@@ -48,6 +48,8 @@ Requires [Tutorial 2](tutorial-two-geometry.md), [Tutorial 3](tutorial-three-mes
 26. `crates/doc/src/array_tests.rs`
 27. `crates/doc/src/array_gpu_tests.rs`
 28. `crates/doc/src/array_bench.rs`
+29. `crates/doc/src/pool_sync.rs`
+30. `crates/doc/src/pool_sync_tests.rs`
 
 ### Append-only checkpoint slice (`Stage 06`)
 
@@ -216,28 +218,28 @@ Most CAD commands mutate a handful of transforms, geometry pointers, or layer at
 - **Homogeneous control cages & inverse-transform edits (`control_net.rs`):** `control_net` projects 4D rational CVs `(wx, wy, wz, w)` via `euclid_4d` (`≤ 4,096` points) and connects curve/UV lattice links; `move_control_point` maps target world coordinates through `world_xform.inverse()` before replacing the local `Point`, `Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, or `Mesh` vertex in `edit_cv`.
 - **Kept-side half-spaces (`clip_doc.rs`):** `clip_plane_from_mode` (`Normal`, `ThreePoint`, `Xy`, `Yz`, `Zx`) and `world_clip_equation` orient `n = -unit(x × y)` (`n · p + d ≥ 0`) across up to `6` visible `"Clipping Plane"` entities.
 
-### `RowSpan` `ScenePacket` assembly & `L3` headless CPU ray picking (`crates/doc/src/sync.rs:19:279`, `crates/doc/src/ray_pick.rs:17:126`)
+### `RowSpan` `ScenePacket` assembly & `L3` headless CPU ray picking (`crates/doc/src/sync.rs:20:278`, `crates/doc/src/ray_pick.rs:17:119`)
 
 Interactive viewports pick via `Rg32Uint` GPU tiles ([Tutorial 5](tutorial-five-picking.md)), while headless CLI and MCP tools often query object hits without opening a GPU adapter. Storing exact per-entity `RowSpan` ranges inside `ScenePacket` lets `ray_pick.rs` intersect triangles, strokes, markers, and `NurbsGpuTable` spans directly on the CPU.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 19–279 of `crates/doc/src/sync.rs`. Type the full file in [Step 11 · `sync.rs`](#step-11-cratesdocsrcsyncrs).
+    Read-only excerpt: lines 20–278 of `crates/doc/src/sync.rs`. Type the full file in [Step 11 · `sync.rs`](#step-11-cratesdocsrcsyncrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/sync.rs:19:279"
+--8<-- "laika_viewer/crates/doc/src/sync.rs:20:278"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 17–126 of `crates/doc/src/ray_pick.rs`. Type the full file in [Step 15 · `ray_pick.rs`](#step-15-cratesdocsrcray_pickrs).
+    Read-only excerpt: lines 17–119 of `crates/doc/src/ray_pick.rs`. Type the full file in [Step 15 · `ray_pick.rs`](#step-15-cratesdocsrcray_pickrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/ray_pick.rs:17:126"
+--8<-- "laika_viewer/crates/doc/src/ray_pick.rs:17:119"
 ```
 
 - **`build_scene_packet` (`sync.rs`):** Pulls `Rc<DisplayBatch>` entries from `BatchCache` (an instance row uses its definition's), places them with `WorldRows`, resolves face colours (`rec.face_color` → instance `FLAG_COLOR` → `TreeNode`/ancestor group → `Layer.color` → `theme.surface_clay`), merges per-entity NURBS spans via `packet.nurbs.append_entity` + `finish_translucent_surfaces`, places translucent mesh indices after `opaque_index_count`, and records per-entity `RowSpan` `[start, end)` slices.
 - **`ray_pick_packet` & `screen_ray_pick` (`ray_pick.rs`):** Unprojects viewport pixels via `OrbitCamera::screen_ray_mm`, culls each visible row's `row_world_bounds` AABB (`ray_hits_aabb`), tests Möller–Trumbore triangles (`ray_triangle_t`), stroke/marker segments (`ray_segment_hit`), and sampled `NurbsGpuTable` curves/surfaces (`pick_nurbs_row`), and filters hits against active `clip_planes`.
 
-### Instance arrays: one record, `N` copy rows, tagged pick slots & the layer row index (`crates/doc/src/array.rs:83:111`, `crates/doc/src/array_sync.rs:114:130`, `200:212`, `crates/doc/src/array_refresh.rs:125:165`, `crates/doc/src/layer_rows.rs:57:84`)
+### Instance arrays: one record, `N` copy rows, tagged pick slots & the layer row index (`crates/doc/src/array.rs:83:111`, `crates/doc/src/array_sync.rs:115:131`, `196:208`, `crates/doc/src/array_refresh.rs:125:165`, `crates/doc/src/layer_rows.rs:57:84`)
 
 A wall of `100,000` identical bricks as plain objects costs `100,000` records, session objects and guids. An instance array keeps one record and one session object, and a list of copy transforms (`InstanceArray`, [Tutorial 1](tutorial-one-model.md)). The packet still needs one row per copy so the GPU can place, colour, hide and pick each copy alone, so copies get rows after all record rows: `packet_row_count()` is `records.len()` plus every array's copy count, and `array_rows()` lays the arrays out in record order.
 
@@ -251,17 +253,17 @@ A wall of `100,000` identical bricks as plain objects costs `100,000` records, s
 `append_array_rows` runs at the end of `build_scene_packet`, through one hook in `sync.rs`. Each copy takes the array's cached batch (one tessellation for every copy, like copies of one shape), places it at `world(record) · transforms[k]`, styles it with `copy_style` (its own colour, else the record's), and writes `copy_slot(row)` as the pick slot. The array's own record row stays an empty hidden placeholder.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 114–130 of `crates/doc/src/array_sync.rs`. Type the full file in [Step 23 · `array_sync.rs`](#step-23-cratesdocsrcarray_syncrs).
+    Read-only excerpt: lines 115–131 of `crates/doc/src/array_sync.rs`. Type the full file in [Step 23 · `array_sync.rs`](#step-23-cratesdocsrcarray_syncrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/array_sync.rs:114:130"
+--8<-- "laika_viewer/crates/doc/src/array_sync.rs:115:131"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 200–212 of `crates/doc/src/array_sync.rs`. Type the full file in [Step 23 · `array_sync.rs`](#step-23-cratesdocsrcarray_syncrs).
+    Read-only excerpt: lines 196–208 of `crates/doc/src/array_sync.rs`. Type the full file in [Step 23 · `array_sync.rs`](#step-23-cratesdocsrcarray_syncrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/array_sync.rs:200:212"
+--8<-- "laika_viewer/crates/doc/src/array_sync.rs:196:208"
 ```
 
 `set_copy_xform`, `set_copy_color` and `set_copy_visible` mark only the copy's row; a move of the whole array marks its record row, and `extend_copy_rows` adds that array's copy rows to the refresh. Selection and hover of single copies (`SelectionState::copies`, `hovered_copy`) are compared with what the packet last showed, like record selection.
@@ -284,6 +286,22 @@ A layer toggle used to scan every record for the layer's rows (`7.7 ms` at `1,00
 
 - **Persistence:** `.laika` archives store arrays in their own `instance_arrays` field (record guid plus the copy columns); the session protobuf holds the geometry once. No `laika_proto` change is needed. OBJ export writes every shown copy.
 - **Convert and explode (`array_convert.rs`):** `convert_to_instance_array` accepts copies that share a geometry `Rc` or encode to the same bytes, on one layer with the same lock, edge colour, alpha and text; `explode_instance_array` gives back plain copies with their names, colours, visibility and world placements, so explode after convert restores the records.
+
+### GPU scene v2 packets: one pooled mesh per cached batch (`crates/doc/src/pool_sync.rs:57:140`)
+
+`BatchCache` already tessellates a shape once, but v1 `build_scene_packet` still copied that batch's vertices and indices once per row. Unless `Document::gpu_scene_v2` is `SceneV2::Off`, `PoolSync` keys the packet's `MeshPool` by the cached `Rc<DisplayBatch>`, so `240,000` instances of a brick add `240,000` mesh ids and one brick.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 57–140 of `crates/doc/src/pool_sync.rs`. Type the full file in [Step 29 · `pool_sync.rs`](#step-29-cratesdocsrcpool_syncrs).
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/pool_sync.rs:57:140"
+```
+
+- **What stays indexed (`row_geometry`):** Shown translucent rows keep their v1 vertices and indices after `opaque_index_count`, so blending order and v1 frustum culling are unchanged for them. Opaque rows, hidden translucent rows and every other row whose batch has triangles return empty slices once their batch is in the pool; strokes, markers and NURBS spans are untouched.
+- **Key and lifetime:** The map holds an `Rc` clone of each batch for the pass, so a batch pointer cannot be freed and reused for another batch while `build_scene_packet` runs (the same ABA guard as `BatchCache`'s `pin`).
+- **Fallback (`finish`):** Rows without a mesh get `NO_MESH`. When the pool, the `32 B` per-row cull records or the culling scratch would exceed one `128 MiB` storage binding, `unpool` turns the packet back into a v1 packet, so a scene never fails to draw. The default `SceneV2::Auto` also unpools when per-frame GPU culling would not pay (`chain_pays`: under `2²⁰` indices, or under `32` indices per `(row, cluster)` pair), because v1 measured as fast or faster there ([performance patterns](../performance-patterns.md#gpu-scene-v2-pooled-meshes-and-cluster-culling)); `LAIKA_SCENE_V2=1` forces `SceneV2::On` and `LAIKA_SCENE_V2=0` `SceneV2::Off`.
+- **Moves stay `O(changed rows)`:** A move rewrites the row's `InstanceRow` and translation as before and the row's `32 B` `InstanceCull`; the pooled vertices are never uploaded again ([Tutorial 4](tutorial-four-render.md)).
 
 ## Build
 
@@ -511,9 +529,25 @@ Times load, packet build, memory, selecting and moving one copy for plain copies
 --8<-- "laika_viewer/crates/doc/src/array_bench.rs"
 ```
 
+### Step 29 · `crates/doc/src/pool_sync.rs`
+
+Builds GPU scene v2 packets: `PoolSync` inserts each opaque row's cached `DisplayBatch` into the packet's `MeshPool` once, records the row's mesh id, and falls back to a v1 packet when the pool would not fit one storage binding or, in the default `SceneV2::Auto`, when GPU culling would not pay.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/pool_sync.rs"
+```
+
+### Step 30 · `crates/doc/src/pool_sync_tests.rs`
+
+Checks that the copies of an instance array share one pool mesh under `SceneV2::On`, that `SceneV2::Auto` keeps the small grid a v1 packet, and on the shared array test device (skipped without an adapter) that the pooled array draws the v1 pixels and picks every copy as `(array, index)` through the pulled pick draw.
+
+```rust
+--8<-- "laika_viewer/crates/doc/src/pool_sync_tests.rs"
+```
+
 ## Run and observe
 
-Lint `laika-viewer-doc`, run its twenty unit tests and doctest, check `wasm32` compilation, and inspect `target/tutorial-06-section.png`:
+Lint `laika-viewer-doc`, run its twenty-two unit tests and doctest, check `wasm32` compilation, and inspect `target/tutorial-06-section.png`:
 
 ```sh
 cargo clippy -p laika-viewer-doc --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -522,14 +556,14 @@ cargo check -p laika-viewer-doc --target wasm32-unknown-unknown
 ls -lh target/tutorial-06-section.png
 ```
 
-All twenty unit tests (`undo_and_redo_restore_exact_document_records_and_geometry`, `parent_lamp_hides_descendants_without_overwriting_child_lamp_state`, `layer_delete_and_duplicate_keep_o1_record_indexes_exact`, `headless_ray_and_screen_pick_resolve_solids_holes_and_curves`, `object_drawn_empty_adds_no_bounds`, `section_plane_clips_multi_layer_brep_and_nurbs_document_to_png`, `session_instances_draw_one_cached_batch_at_their_world_placement_and_pick`, `previews_keep_world_rows_exact_and_copies_share_one_batch`, `random_edits_refresh_to_the_same_rows_as_a_rebuild`, `group_move_marks_only_its_subtree_and_keeps_world_rows_exact`, `more_dirty_rows_than_the_cap_refresh_the_whole_packet`, `selection_and_colour_keep_the_placement_revision_and_moves_bump_it`, `layer_index_follows_appends_reassignments_and_arrays`, `copies_draw_after_the_records_share_one_batch_and_resolve_picks`, `explode_after_convert_restores_records_placements_colours_and_layers`, `per_copy_edits_mark_only_their_rows_and_whole_array_moves_mark_all`, `undo_restores_copy_edits_and_layer_toggle_marks_only_that_layers_rows`, and the three GPU tests `gpu_pick_returns_the_array_and_copy_index_for_every_copy_of_a_grid`, `selecting_one_copy_highlights_only_that_copy`, and `an_array_draws_the_same_pixels_as_its_exploded_plain_copies`, which return early without a GPU adapter) plus the `lib.rs` doc-test pass. The ignored `rows_benchmark` prints the dirty-row table of [`performance-patterns.md`](../performance-patterns.md#dirty-instance-rows), and the ignored `array_bench` tests print the instance-array table of [`performance-patterns.md`](../performance-patterns.md#instance-arrays).
+All twenty-two unit tests (`undo_and_redo_restore_exact_document_records_and_geometry`, `parent_lamp_hides_descendants_without_overwriting_child_lamp_state`, `layer_delete_and_duplicate_keep_o1_record_indexes_exact`, `headless_ray_and_screen_pick_resolve_solids_holes_and_curves`, `object_drawn_empty_adds_no_bounds`, `section_plane_clips_multi_layer_brep_and_nurbs_document_to_png`, `session_instances_draw_one_cached_batch_at_their_world_placement_and_pick`, `previews_keep_world_rows_exact_and_copies_share_one_batch`, `random_edits_refresh_to_the_same_rows_as_a_rebuild`, `group_move_marks_only_its_subtree_and_keeps_world_rows_exact`, `more_dirty_rows_than_the_cap_refresh_the_whole_packet`, `selection_and_colour_keep_the_placement_revision_and_moves_bump_it`, `layer_index_follows_appends_reassignments_and_arrays`, `copies_draw_after_the_records_share_one_batch_and_resolve_picks`, `explode_after_convert_restores_records_placements_colours_and_layers`, `per_copy_edits_mark_only_their_rows_and_whole_array_moves_mark_all`, `undo_restores_copy_edits_and_layer_toggle_marks_only_that_layers_rows`, and the three GPU tests `gpu_pick_returns_the_array_and_copy_index_for_every_copy_of_a_grid`, `selecting_one_copy_highlights_only_that_copy`, `an_array_draws_the_same_pixels_as_its_exploded_plain_copies`, `array_copies_share_one_pool_mesh_and_auto_keeps_small_scenes_v1` and `pooled_array_draws_the_v1_pixels_and_picks_every_copy`; the GPU tests return early without a GPU adapter) plus the `lib.rs` doc-test pass. The ignored `rows_benchmark` prints the dirty-row table of [`performance-patterns.md`](../performance-patterns.md#dirty-instance-rows), and the ignored `array_bench` tests print the instance-array table of [`performance-patterns.md`](../performance-patterns.md#instance-arrays).
 
 ## Predict and try
 
 Predict how `geom_revision`, `layer` lamps, and `ray_pick_packet` behave across transform `undo()`, parent visibility edits, and perforated solids, then run the filters:
 
 1. **Transform-only `undo()` (`cache.rs:264:268`):** After `doc.snapshot_for_undo()` and `doc.transform_entities(&[id], &Xform::translation(50.0, 0.0, 0.0))`, does `doc.undo()` change `doc.geom_revision`?
-2. **Perforated `BRep` hole ray (`ray_pick.rs:257:270`):** Shooting a vertical `-Z` ray from `[0.0, 0.0, 500.0]` through the axial hole of `BRep::create_block_with_hole(240.0, 240.0, 80.0, 60.0)` returns what `Option<EntityId>`?
+2. **Perforated `BRep` hole ray (`ray_pick.rs:250:263`):** Shooting a vertical `-Z` ray from `[0.0, 0.0, 500.0]` through the axial hole of `BRep::create_block_with_hole(240.0, 240.0, 80.0, 60.0)` returns what `Option<EntityId>`?
 
 ```sh
 cargo xtest -p laika-viewer-doc -- undo_and_redo_restore_exact_document_records_and_geometry --nocapture

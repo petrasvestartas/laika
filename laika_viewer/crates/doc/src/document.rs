@@ -81,6 +81,8 @@ pub struct Document {
     pub(crate) world_rows: RefCell<WorldRows>,
     pub(crate) row_dirty: RefCell<RowDirty>,
     pub(crate) arrays: ArrayStore,
+    /// Build GPU scene v2 packets (shared mesh pool, GPU row and cluster culling).
+    pub gpu_scene_v2: crate::pool_sync::SceneV2,
 }
 
 impl Default for Document {
@@ -117,6 +119,7 @@ impl Document {
             world_rows: RefCell::new(WorldRows::default()),
             row_dirty: RefCell::new(RowDirty::default()),
             arrays: ArrayStore::default(),
+            gpu_scene_v2: crate::pool_sync::scene_v2_default(),
         }
     }
 

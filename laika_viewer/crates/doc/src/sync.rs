@@ -4,14 +4,15 @@
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
 use crate::ext::xform_pt;
+use crate::pool_sync::PoolSync;
 use crate::world::{instance_rgba, row_geometry};
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
     CloudNode, ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID,
     FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR,
-    FLAG_POINT_CLOUD, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, GpuVertex, InstanceRow,
-    MarkerDot, NO_PARENT, StrokeSegment, split_world_xform,
+    FLAG_POINT_CLOUD, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, InstanceRow, MarkerDot,
+    NO_PARENT, StrokeSegment, split_world_xform,
 };
 use laika_viewer_model::{EntityId, LayerId, Result};
 use laika_viewer_render::{RowSpan, ScenePacket};
@@ -54,6 +55,7 @@ impl Document {
         let mut cache = self.batch_cache.borrow_mut();
         cache.begin_pass();
         let limits = ExtractLimits::default();
+        let mut pool = PoolSync::new(self.gpu_scene_v2);
 
         for (row_idx, rec) in self.records.iter().enumerate() {
             let row = row_idx as u32;
@@ -191,15 +193,10 @@ impl Document {
                 }
             }
 
-            let v0 = packet.vertices.len() as u32;
-            packet
-                .vertices
-                .extend(batch.vertices.iter().map(|v| GpuVertex {
-                    object_row: row,
-                    ..*v
-                }));
+            let shown_trans = is_trans && (flags & FLAG_HIDDEN) == 0;
+            let (v0, tris) = pool.append_row(&mut packet, &batch, row_idx, shown_trans);
             let v1 = packet.vertices.len() as u32;
-            let mapped = batch.indices.iter().map(|&i| v0 + i);
+            let mapped = tris.iter().map(|&i| v0 + i);
             let idx_span = if is_trans && (flags & FLAG_HIDDEN) == 0 {
                 packet.has_translucent = true;
                 let t0 = trans_indices.len() as u32;
@@ -264,6 +261,7 @@ impl Document {
             trans_surfs: &mut trans_surfs,
             bounds: &mut scene_bounds,
             min_z: &mut solid_min_z,
+            pool: &mut pool,
         };
         self.append_array_rows(&mut packet, &mut cache, &world, tail);
         let opaque_idx = packet.indices.len() as u32;
@@ -274,6 +272,7 @@ impl Document {
         }
         packet.nurbs.finish_translucent_surfaces(trans_surfs);
         packet.solid_min_z_mm = solid_min_z;
+        pool.finish(&mut packet);
         self.finish_rebuild(&mut packet);
         Ok((packet, scene_bounds, snaps))
     }

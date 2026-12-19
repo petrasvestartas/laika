@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `48` modules (`77` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, dirty-row upload tests, and byte-identical overlay culling tests.
+Complete all `56` modules (`89` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, dirty-row upload tests, byte-identical overlay culling tests, and GPU scene v2 parity, memory, cluster-culling, picking and upload tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -16,7 +16,7 @@ Complete all `48` modules (`77` files) of `laika-viewer-render` with a cropped `
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **21 files** in `crates/render/`:
+Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining **23 files** in `crates/render/`:
 
 1. `crates/render/src/shaders/pick.wgsl`
 2. `crates/render/src/shaders/nurbs_pick.wgsl`
@@ -37,35 +37,37 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 17. `crates/render/src/points_cs_bench.rs`
 18. `crates/render/src/overlay_test_util.rs`
 19. `crates/render/src/overlay_cull_tests.rs`
-20. `crates/render/src/lib.rs`
-21. `crates/render/src/tests_dirty_rows.rs`
+20. `crates/render/src/scene2_tests.rs`
+21. `crates/render/src/scene2_gpu_tests.rs`
+22. `crates/render/src/lib.rs`
+23. `crates/render/src/tests_dirty_rows.rs`
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 20 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `48`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 22 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `56`-module crate root.
 
 ## Core code walkthrough
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### Sub-frustum `crop_clip`, culling masks & GPU NURBS picking (`crates/render/src/shaders/pick.wgsl:32:110`, `122:202`, `crates/render/src/shaders/nurbs_pick.wgsl:87:128`, `141:188`)
+### Sub-frustum `crop_clip`, culling masks & GPU NURBS picking (`crates/render/src/shaders/pick.wgsl:32:121`, `133:213`, `crates/render/src/shaders/nurbs_pick.wgsl:87:128`, `141:188`)
 
 Click and hover picking only inspect pixels within `R = 9 px` of the pointer. Applying an exact homogeneous shear-scale (`crop_clip`) after `frame.view_proj` maps the cursor's `[x0, x0 + w] × [y0, y0 + h]` viewport window onto `[-c.w, +c.w]²`, so hardware clipping and Reverse-Z depth occlusion run at full subpixel precision inside a fixed `19×19` attachment.
 
 ![Reverse-Z stroke depth forward bias, back-edge occlusion, and instance culling masks in pick.wgsl](../screenshots/tutorials/explain-05-pick-depth-bias.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 32–110 of `crates/render/src/shaders/pick.wgsl`. Type the full file in [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl).
+    Read-only excerpt: lines 32–121 of `crates/render/src/shaders/pick.wgsl`. Type the full file in [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:32:110"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:32:121"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 122–202 of `crates/render/src/shaders/pick.wgsl`. Type the full file in [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl).
+    Read-only excerpt: lines 133–213 of `crates/render/src/shaders/pick.wgsl`. Type the full file in [Step 1 · `pick.wgsl`](#step-1-cratesrendersrcshaderspickwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:122:202"
+--8<-- "laika_viewer/crates/render/src/shaders/pick.wgsl:133:213"
 ```
 
 - **Sub-frustum shear-scale (`crop_clip`):** For full viewport `vp = (vw, vh)` and `pick_crop = [x0, y0, w, h]`, mapping full-viewport pixel `(x_full, y_full)` to local tile `[0, w] × [0, h]` (`set_viewport(0, 0, w, h)`) transforms homogeneous `c = (c.x, c.y, c.z, c.w)` to `cx = (vp.x / w) · c.x + ((vp.x - 2 · x0 - w) / w) · c.w` and `cy = (vp.y / h) · c.y + ((2 · y0 + h - vp.y) / h) · c.w`.
@@ -87,31 +89,31 @@ Click and hover picking only inspect pixels within `R = 9 px` of the pointer. Ap
 
 - **Shader-subdivided NURBS picking (`nurbs_pick.wgsl`):** `vs_pick_surf` and `vs_pick_curve` binary-search `nurbs_surfaces` (`prefix_quads`) and `nurbs_curves` (`prefix_segs`), evaluate rational `cox_basis` (`order ≤ 8`), extrude curve segments with forward-biased `z_b` and `EDGE_SUB_TAG`, project through `crop_clip`, and enforce 6-plane `clip_planes_ok` discard in `fs_pick`.
 
-### `PickPipelines`, border-clamped `PickWindow` & Euclidean tie-break (`crates/render/src/pick_pipes.rs:9:76`, `crates/render/src/pick.rs:36:62`, `66:200`)
+### `PickPipelines`, border-clamped `PickWindow` & Euclidean tie-break (`crates/render/src/pick_pipes.rs:9:83`, `crates/render/src/pick.rs:37:63`, `67:203`)
 
 Near viewport edges, a `±9 px` box around the cursor clips naturally to `1..=19` pixels in width and height. `PickWindow::around` clamps those bounds, `PickPipelines` caches all five `Rg32Uint` pipelines alongside `crop_bg`, and `decode_pick_window` resolves the winning `(EntityId, sub_id)` pair inside the `R = 9 px` disk.
 
 ![19×19 cropped sub-frustum Rg32Uint GPU picker, R = 9 px tie-break, and 4,864 B row-aligned staging buffer](../screenshots/tutorials/explain-05-cropped-pick-frustum.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 9–76 of `crates/render/src/pick_pipes.rs`. Type the full file in [Step 3 · `pick_pipes.rs`](#step-3-cratesrendersrcpick_pipesrs).
+    Read-only excerpt: lines 9–83 of `crates/render/src/pick_pipes.rs`. Type the full file in [Step 3 · `pick_pipes.rs`](#step-3-cratesrendersrcpick_pipesrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pick_pipes.rs:9:76"
+--8<-- "laika_viewer/crates/render/src/pick_pipes.rs:9:83"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 36–62 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+    Read-only excerpt: lines 37–63 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pick.rs:36:62"
+--8<-- "laika_viewer/crates/render/src/pick.rs:37:63"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 66–200 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+    Read-only excerpt: lines 67–203 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pick.rs:66:200"
+--8<-- "laika_viewer/crates/render/src/pick.rs:67:203"
 ```
 
 - **Unified 5-pipeline pass (`encode_pick_pass`):** Always rasterizes `pipes.mesh` and `pipes.nurbs_surf` (even under `PickFilter::Edges`) so solid faces populate `Depth32Float` inside `0..win.w × 0..win.h` and occlude hidden back edges (`GreaterEqual`), then draws paged `stroke_chunks` (`0..6`), `marker_chunks` (`0..4` `TriangleStrip`), and `nurbs_curve` (`0..6`), copying `win.w × win.h` from `Origin3d::ZERO` with `PICK_ROW_BYTES = 256` (`≤ 4,864 B`).
@@ -130,15 +132,15 @@ Browser WebGPU forbids blocking `Device::poll` waits on the UI thread. `AsyncPic
 
 - **Submit-then-map lifecycle:** `encode_if_pending` writes `pick_crop` and records `encode_pick_pass` onto the frame's `CommandEncoder`, `begin_map_after_submit` initiates `map_async` once `queue.submit` finishes, and `poll_harvest` decodes completed slices while dropping stale `Hover` results whose `inf.generation != self.generation`.
 
-### Instance-array copies: `(EntityId, copy index)` hits (`crates/render/src/pick.rs:64:85`)
+### Instance-array copies: `(EntityId, copy index)` hits (`crates/render/src/pick.rs:65:86`)
 
 An instance array draws each copy as its own row, and the pick shader writes each row's `entity_slot` unchanged. A copy row's slot sets the top bit over its packet row (`COPY_SLOT_TAG | row`, [Tutorial 1](tutorial-one-model.md)), so `decode_pick_window` still finds the closest texel without knowing about arrays, and `PickHit::resolve` maps the tagged slot through the packet's `ArrayRows` to the array's `EntityId` and the copy `index`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 64–85 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
+    Read-only excerpt: lines 65–86 of `crates/render/src/pick.rs`. Type the full file in [Step 4 · `pick.rs`](#step-4-cratesrendersrcpickrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/pick.rs:64:85"
+--8<-- "laika_viewer/crates/render/src/pick.rs:65:86"
 ```
 
 - **Where to resolve:** `ViewportTarget::harvest_pick` resolves every `AsyncPicker` harvest against the packet it drew, `Viewer::pick_gpu` resolves synchronous picks, and box and lasso selection read `ScenePacket::pick_target(slot)` row by row ([Tutorial 9](tutorial-nine-ui.md)). An untagged slot resolves to `index: None`, so plain objects keep their hits.
@@ -337,15 +339,31 @@ Checks that chunks never cross a row and cover every overlay once, that frames a
 --8<-- "laika_viewer/crates/render/src/overlay_cull_tests.rs"
 ```
 
-### Step 20 · `crates/render/src/lib.rs`
+### Step 20 · `crates/render/src/scene2_tests.rs`
 
-Declares all `48` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Renders box fields, instanced `BRep` tori and a wall in front of a crowd as v1 and GPU scene v2 packets in all six display styles, with section planes, `XRay` and occlusion culling on and off, and requires identical pixels; also checks that `unpool` restores the v1 triangles and that shown translucent rows stay in the index buffer.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/scene2_tests.rs"
+```
+
+### Step 21 · `crates/render/src/scene2_gpu_tests.rs`
+
+Checks that `10,000` instanced boxes store one mesh plus `32 + 112 B` per row, that cluster culling draws fewer triangles than chunk culling behind a wall (occlusion off and on), that picks on instanced rows return the row and its mesh-local triangle, and that a moved row uploads `160 B` and never the pool.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/scene2_gpu_tests.rs"
+```
+
+### Step 22 · `crates/render/src/lib.rs`
+
+Declares all `56` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"
 ```
 
-### Step 21 · `crates/render/src/tests_dirty_rows.rs`
+### Step 23 · `crates/render/src/tests_dirty_rows.rs`
 
 Reads the instance and translation buffers back after range uploads and whole uploads and requires identical bytes, renders `ShadedEdges` and `Realistic` drag frames both ways and requires identical pixels, and counts shadow passes: a selection keeps the cached shadow map, a move redraws it.
 
@@ -394,6 +412,12 @@ The overlay culling tests render each frame three times (culling off, frustum on
 cargo xtest -p laika-viewer-render -- overlay --nocapture
 ```
 
+The GPU scene v2 tests render every frame from a v1 packet and from a pooled packet and require identical pixels; `cluster_culling_draws_fewer_triangles_than_chunk_culling` reads both indirect draws back (`259,870` against `311,552` triangles with frustum culling, `238,704` against `325,088` with occlusion), and `ten_thousand_instanced_boxes_store_one_mesh_and_their_rows` asserts the resident bytes:
+
+```sh
+cargo xtest -p laika-viewer-render -- scene2 --nocapture
+```
+
 The compute point tests render the same clouds with splats, the `u64` path and the forced `u32` WebGPU fallback and require identical pixels; the LOD tests read back the batch and node counters. The benchmark is ignored by default and takes the point counts (millions) and the adapter from the environment:
 
 ```sh
@@ -412,7 +436,7 @@ cargo xtest -p laika-viewer-render -- offscreen_render_arctic_shadows_and_croppe
 cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_resolves_object_edge_and_face_hits --nocapture
 ```
 
-1. **Cropped Potree splat coordinates (`pick.wgsl:190`):** Because `set_viewport(0, 0, win.w, win.h)` gives `in.clip_pos.xy ∈ [0, win.w] × [0, win.h]`, adding `pick_crop.xy` (`[x0, y0]`) before `floor(...) - in.center` recovers exact full-viewport integer pixel indices.
+1. **Cropped Potree splat coordinates (`pick.wgsl:201`):** Because `set_viewport(0, 0, win.w, win.h)` gives `in.clip_pos.xy ∈ [0, win.w] × [0, win.h]`, adding `pick_crop.xy` (`[x0, y0]`) before `floor(...) - in.center` recovers exact full-viewport integer pixel indices.
 2. **Lexicographic `(distance_px_sq, !is_edge)` tie-break (`pick_async.rs:258:267`):** Under `PickFilter::Any`, face `sub_id = 11` at `(9, 9)` (`(0, true)`) beats edge `5` at `(12, 9)` (`(9, false)`) on distance first; at equal squared distance `d² = 1`, `(1, false) < (1, true)` selects the edge.
 
 ## Question and answer
@@ -424,4 +448,4 @@ cargo xtest -p laika-viewer-render -- pick_wgsl_parses_and_decode_pick_window_re
 
 ## Validation
 
-Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic`, compute point, dirty-row and overlay culling tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.
+Confirm zero warnings from `cargo clippy -p laika-viewer-render --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, passing shader, gizmo, decode, `Arctic` PNG + `Rg32Uint` pick, culling, occlusion, `Realistic`, compute point, dirty-row, overlay culling and GPU scene v2 tests (plus the ignored benchmark) from `cargo xtest -p laika-viewer-render`, clean `wasm32-unknown-unknown` compilation, and `Stage 05` verification via `laika-viewer-cli verify-stages`.

@@ -39,6 +39,17 @@ fn oct32_decode(packed: u32) -> vec3<f32> {
 
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
+    return mesh_vertex(v);
+}
+
+// The same vertex pulled from the GPU scene v2 pool (`pull.wgsl`).
+@vertex
+fn vs_pull(@builtin(vertex_index) i: u32) -> VsOut {
+    let p = pulled(i);
+    return mesh_vertex(VsIn(p.pos, p.normal_oct, p.color_rgba, p.object_row));
+}
+
+fn mesh_vertex(v: VsIn) -> VsOut {
     let inst = instances[v.object_row];
     var out: VsOut;
     if ((inst.flags & FLAG_CULLED_SOLID) != 0u) {

@@ -86,6 +86,8 @@ pub struct ShadowMap {
     caster_bg: wgpu::BindGroup,
     depth_only: wgpu::RenderPipeline,
     clipped: wgpu::RenderPipeline,
+    /// `[depth_only, clipped]` pulling GPU scene v2 vertices.
+    pulled: [wgpu::RenderPipeline; 2],
     key: Option<ShadowKey>,
     draws: u64,
 }
@@ -130,12 +132,15 @@ impl ShadowMap {
             bind_group_layouts: &[Some(frame_bgl), Some(&bgl)],
             immediate_size: 0,
         });
+        let pull = crate::scene2_pipes::pull_bgl(dev);
+        let pull_layout = crate::scene2_pipes::layout(dev, &[frame_bgl, &bgl, &pull]);
         Self {
             view: tex.create_view(&Default::default()),
             sampler,
             caster_bg,
-            depth_only: caster_pipeline(dev, &layout, module, false),
-            clipped: caster_pipeline(dev, &layout, module, true),
+            depth_only: caster_pipeline(dev, &layout, module, [false, false]),
+            clipped: caster_pipeline(dev, &layout, module, [true, false]),
+            pulled: [false, true].map(|c| caster_pipeline(dev, &pull_layout, module, [c, true])),
             key: None,
             draws: 0,
         }
@@ -161,6 +166,7 @@ impl ShadowMap {
         if self.key == Some(key) {
             return false;
         }
+        gpu.encode_chain(enc, crate::scene2_cull::MODE_ALL, None);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("key-shadow-casters"),
             color_attachments: &[],
@@ -175,15 +181,17 @@ impl ShadowMap {
             ..Default::default()
         });
         let count = gpu.opaque_index_count();
-        if key.bounds.is_some() && count > 0 {
-            let pipe = if key.clip_count > 0 {
+        if key.bounds.is_some() && (count > 0 || gpu.scene2_live()) {
+            let clipped = key.clip_count > 0;
+            let pipe = if clipped {
                 &self.clipped
             } else {
                 &self.depth_only
             };
+            pass.set_bind_group(1, &self.caster_bg, &[]);
+            gpu.draw_pulled(&mut pass, &self.pulled[usize::from(clipped)]);
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, gpu.frame_bind_group(), &[]);
-            pass.set_bind_group(1, &self.caster_bg, &[]);
             pass.set_vertex_buffer(0, gpu.vertex_buf.slice(..));
             pass.set_index_buffer(gpu.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..count, 0, 0..1);
@@ -201,7 +209,7 @@ fn caster_pipeline(
     dev: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
-    clipped: bool,
+    [clipped, pull]: [bool; 2],
 ) -> wgpu::RenderPipeline {
     const ATTRS: [wgpu::VertexAttribute; 2] = [
         wgpu::VertexAttribute {
@@ -225,8 +233,8 @@ fn caster_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some("vs_caster"),
-            buffers: &buffers,
+            entry_point: Some(if pull { "vs_caster_pull" } else { "vs_caster" }),
+            buffers: if pull { &[] } else { &buffers },
             compilation_options: Default::default(),
         },
         fragment: clipped.then(|| wgpu::FragmentState {

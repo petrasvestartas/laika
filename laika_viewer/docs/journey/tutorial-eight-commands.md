@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-engine` (`L5`, `33` files) registering `118` `<area>.<thing>` commands across `19` domains alongside CAD phrase aliases, `BRep` and welded `Mesh` solids, rational NURBS surfacing, rigid 3-point orientation, topological splitting and exploding, `8×8` Gauss–Legendre area quadrature, 3D math annotations, and deterministic `.laika` archive serialization.
+Build `laika-viewer-engine` (`L5`, `36` files) registering `118` `<area>.<thing>` commands across `19` domains alongside CAD phrase aliases, `BRep` and welded `Mesh` solids, rational NURBS surfacing, rigid 3-point orientation, topological splitting and exploding, `8×8` Gauss–Legendre area quadrature, 3D math annotations, and deterministic `.laika` archive serialization.
 
 ![Parametric CAD catalog row — BRep box, perforated block-with-hole, selected cylinder with Gumball, revolved NURBS vessel, BRep torus, and rational NURBS arch](../screenshots/tutorials/t08.png)
 
@@ -18,7 +18,7 @@ Build `laika-viewer-engine` (`L5`, `33` files) registering `118` `<area>.<thing>
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **33 files** in `crates/engine/`:
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **36 files** in `crates/engine/`:
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -53,6 +53,9 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 31. `crates/engine/src/tests_overlay_cull.rs`
 32. `crates/engine/src/bench_overlay_cull.rs`
 33. `crates/engine/src/commands_array.rs`
+34. `crates/engine/src/tests_scene2.rs`
+35. `crates/engine/src/bench_scene2_scenes.rs`
+36. `crates/engine/src/bench_scene2.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -482,9 +485,33 @@ Registers `array.create` (grid, translations or transforms), `array.convert`, `a
 --8<-- "laika_viewer/crates/engine/src/commands_array.rs"
 ```
 
+### Step 34 · `crates/engine/src/tests_scene2.rs`
+
+Builds the timber floor and the demo vault as v1 and GPU scene v2 packets and renders four views in all six display styles, with and without a section plane and with occlusion culling on and off, requiring identical pixels. It skips when no GPU adapter is available.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/tests_scene2.rs"
+```
+
+### Step 35 · `crates/engine/src/bench_scene2_scenes.rs`
+
+Builds the GPU scene v2 benchmark scenes (`240,000` running-bond bricks and `10⁶` one-triangle rows, each as instances of one definition, and the timber floor) and opens a timestamp-capable device on the adapter named by `LAIKA_BENCH_ADAPTER`.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/bench_scene2_scenes.rs"
+```
+
+### Step 36 · `crates/engine/src/bench_scene2.rs`
+
+Measures v1 against GPU scene v2 at `1920×1080`: packet build and upload CPU time, full-upload bytes, resident mesh and culling-scratch bytes, the bytes one moved object uploads, and median GPU-timestamp frame times, printing the table in [performance patterns](../performance-patterns.md#gpu-scene-v2-pooled-meshes-and-cluster-culling) (`--ignored`).
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/bench_scene2.rs"
+```
+
 ## Run and observe
 
-Lint `laika-viewer-engine`, run all `12` unit tests (plus the ignored overlay benchmark) and the `lib.rs` doctest, and verify `wasm32` compilation:
+Lint `laika-viewer-engine`, run all `13` unit tests (plus the ignored overlay and scene v2 benchmarks) and the `lib.rs` doctest, and verify `wasm32` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -497,6 +524,8 @@ The overlay culling test needs a GPU and the benchmark is ignored by default:
 ```sh
 cargo xtest -p laika-viewer-engine -- overlay_culling --nocapture
 LAIKA_BENCH_ADAPTER=nvidia cargo xtest -p laika-viewer-engine -- bench_overlay_culling --ignored --nocapture
+cargo xtest -p laika-viewer-engine -- gpu_scene_v2 --nocapture
+LAIKA_BENCH_ADAPTER=nvidia cargo test --release -p laika-viewer-engine --target x86_64-unknown-linux-gnu -- bench_gpu_scene_v2 --ignored --nocapture
 ```
 
 All `118` command IDs pass `CommandId::parse`, and the modeling, surfacing, topological editing, canonical `.laika` round-trip, and Gauss–Legendre suites run headlessly.
@@ -525,4 +554,4 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 ## Validation
 
-`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `12` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).
+`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `13` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).

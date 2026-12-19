@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-mesh` (`18` files) with byte-exact `Pod` GPU records, `oct32` and `oct16×2` normal codecs, `50 m` `AnchorRebase` translations, rational `NurbsGpuTable` span descriptors (`order ≤ 8`) with stack `cox_de_boor_f64` fallback, control-hull `fast_geometry_bounds`, `BRep` and `Mesh` crease extraction, and `PointCloud` splat spacing with Morton-ordered, batch-shuffled octree nodes.
+Build `laika-viewer-mesh` (`21` files) with byte-exact `Pod` GPU records, `oct32` and `oct16×2` normal codecs, `50 m` `AnchorRebase` translations, rational `NurbsGpuTable` span descriptors (`order ≤ 8`) with stack `cox_de_boor_f64` fallback, control-hull `fast_geometry_bounds`, `BRep` and `Mesh` crease extraction, `PointCloud` splat spacing with Morton-ordered, batch-shuffled octree nodes, and a `MeshPool` that stores each tessellation once as Morton-ordered clusters of `≤ 128` triangles for GPU vertex pulling.
 
 ![BRep block with hole, BRep torus, and NURBS spiral rail](../screenshots/tutorials/t03.png)
 
@@ -14,10 +14,11 @@ Build `laika-viewer-mesh` (`18` files) with byte-exact `Pod` GPU records, `oct32
 2. **Rational NURBS span tables (`nurbs_gpu.rs`, `nurbs_spans.rs`, `nurbs_eval.rs`, `nurbs_ext.rs`):** Standalone `NurbsCurve` and `NurbsSurface` objects (`order ≤ 8`) pack homogeneous `[wx, wy, wz, w]` control points, `[0, 1]`-normalized knots (`push_norm_knots`), and adaptive `GpuCurveSpan` (`48 B`) / `GpuSurfaceSpan` (`64 B`) descriptors into `NurbsGpuTable` for vertex-shader evaluation, falling back to fixed-stack `cox_de_boor_f64` (`order ≤ 16`) when `order > 8`.
 3. **Analytic seams & polygon creases (`brep_ext.rs`, `mesh_edges.rs`, `mesh_ext.rs`):** Trimmed `BRep` faces evaluate 2D `pcurve` surface normals via `eval_curve_fast` and `eval_surface_fast` to suppress smooth `G1` seams (`dot3 > cos 25°`), while `mesh_edges.rs` quantizes polygon and hole rings into `EdgeEntry` records (`10⁻⁶ · diag` grid) to emit naked borders and `≥ 25°` creases without interior triangulation diagonals.
 4. **Control-hull bounds, curves & clouds (`bounds_fast.rs`, `curves.rs`, `cloud_ext.rs`, `extract.rs`):** `fast_geometry_bounds` computes local `AABB`s directly from control vertices, `BRep` topologies, and strided `PointCloud` coordinates, `curves.rs` extracts `1.5 px` pens and Newell `Element` pocket outlines, and `cloud_ext.rs` reads `coords()`, `colors()`, and `normals()` slices into `-spacing_mm` splats.
+5. **Clusters & the mesh pool (`cluster.rs`, `pool.rs`):** `extract_geometry` stable-sorts every mesh's triangles along a Morton curve of their centroids (`morton_order`), `cut_clusters` cuts that sequence greedily into clusters of `≤ 128` triangles and `≤ 255` vertices, and `MeshPool::insert` stores each cluster as `16 B` `PulledVertex`es, one `u32` word per triangle (three `u8` local indices) and a `48 B` `GpuCluster` with its local box, so one mesh serves every instance of a shape.
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tutorial-two-geometry.md), depending only on `laika-viewer-model`, `laika_rs`, and `bytemuck`). Owns **18 files** in `crates/mesh/`:
+Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tutorial-two-geometry.md), depending only on `laika-viewer-model`, `laika_rs`, and `bytemuck`). Owns **21 files** in `crates/mesh/`:
 
 1. `crates/mesh/Cargo.toml`
 2. `crates/mesh/src/lib.rs`
@@ -37,6 +38,9 @@ Requires [Tutorial 1](tutorial-one-model.md) (at `L1` alongside [Tutorial 2](tut
 16. `crates/mesh/src/mesh_ext.rs`
 17. `crates/mesh/src/extract.rs`
 18. `crates/mesh/src/tests_mesh.rs`
+19. `crates/mesh/src/cluster.rs`
+20. `crates/mesh/src/pool.rs`
+21. `crates/mesh/src/tests_pool.rs`
 
 ### Appending `mesh` to the root workspace
 
@@ -186,6 +190,28 @@ Clean CAD wireframes show outer boundaries and sharp creases while hiding smooth
 - **Quartile `pcurve` seam test (`brep_ext.rs`):** `build_all_edge_faces` indexes face-wire incidences in one pass, and `edge_face_nrm` compares forward `ta` vs reversed `tb` on `m_curves_2d[ci]` across quartiles `{0.25, 0.5, 0.75}`, suppressing `G1`-continuous seams (`dot3(na, nb) > CREASE_COS`, `cos 25° = 0.906_307_8`).
 - **Quantized polygon welding (`mesh_edges.rs`):** `collect_polygon_edges` and `record_edge` quantize `mesh.face` and `mesh.face_holes` vertices onto an `inv_cell = 10⁶ / diag` grid (ignoring `qa == qb` slivers) and track `(n0, n1, count, sharp)` inline in `EdgeEntry`. `mesh_ext.rs` sorts surviving boundary and sharp-crease keys deterministically before emitting `StrokeSegment`s with `pack_facing_oct16`.
 
+### Morton-ordered clusters and the shared `MeshPool` (`crates/mesh/src/cluster.rs:83:131`, `crates/mesh/src/pool.rs:83:157`)
+
+A `240,000`-brick wall instances one `12`-triangle brick, yet a per-row vertex buffer repeats its `24` vertices (`576 B`) and `36` indices (`144 B`) for every row: `≈ 165 MiB` of identical bytes. GPU scene v2 stores the brick once and lets rows point at it. The pool also cuts every mesh into small spatial clusters, so the GPU can cull parts of a large mesh instead of all of it.
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 83–131 of `crates/mesh/src/cluster.rs`. Type the full file in [Step 19 · `cluster.rs`](#step-19-cratesmeshsrcclusterrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/cluster.rs:83:131"
+```
+
+!!! danger "DON'T TYPE THIS CODE"
+    Read-only excerpt: lines 83–157 of `crates/mesh/src/pool.rs`. Type the full file in [Step 20 · `pool.rs`](#step-20-cratesmeshsrcpoolrs).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/pool.rs:83:157"
+```
+
+- **Morton order at extraction (`morton_order`):** `extract_geometry` sorts whole triangles by the `30`-bit Morton code of their centroids before it returns, so the v1 index buffer and the pool hold the same triangle sequence. That shared order is what lets v1 and v2 frames stay byte-identical even where coplanar triangles tie in depth or blend.
+- **Greedy cut (`cut_clusters`):** A cluster closes at `128` triangles (a triangle entry is `cluster_item << 7 | tri`), at `255` distinct vertices (one `u8` local index, `255` free for "unused"), or once it holds `≥ 32` triangles and its box diagonal would more than double, because the Morton curve has jumped to a distant part of the mesh. The cut never reorders, so every triangle lands in exactly one cluster with its winding.
+- **Packed storage (`MeshPool::insert`):** Each cluster's vertices are `16 B` `PulledVertex`es (position and `oct32` normal; the `24 B` `GpuVertex` also carried a colour and a row), each triangle is one `u32` word `l0 | l1 << 8 | l2 << 16`, and a cluster with more than one vertex colour appends one colour word per vertex (`CLUSTER_VERTEX_COLORS`). `GpuCluster` (`48 B`) keeps the local box for culling and `mesh_tri`, the mesh-local index of its first triangle, so picking reports the same `sub_id` as v1.
+
 ## Build
 
 ### Step 1 · `crates/mesh/Cargo.toml`
@@ -332,6 +358,30 @@ Verifies `BRep` boxes, cylinders, and multi-face seams, `NurbsSurface` and `Nurb
 --8<-- "laika_viewer/crates/mesh/src/tests_mesh.rs"
 ```
 
+### Step 19 · `crates/mesh/src/cluster.rs`
+
+Sorts triangles along a Morton curve of their centroids (`morton_order`) and cuts them greedily into clusters of `≤ 128` triangles and `≤ 255` vertices (`cut_clusters`).
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/cluster.rs"
+```
+
+### Step 20 · `crates/mesh/src/pool.rs`
+
+Defines `PulledVertex` (`16 B`), `GpuCluster` (`48 B`), `GpuMesh` (`32 B`) and `MeshPool`, which stores each mesh once as clusters of packed `u8` triangles for GPU vertex pulling.
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/pool.rs"
+```
+
+### Step 21 · `crates/mesh/src/tests_pool.rs`
+
+Checks the cluster limits, that every triangle appears exactly once with its winding, Morton idempotence, per-vertex colour words, and that empty or out-of-range meshes are rejected without panicking.
+
+```rust
+--8<-- "laika_viewer/crates/mesh/src/tests_pool.rs"
+```
+
 ## Run and observe
 
 Lint, run all native unit and doc tests in `laika-viewer-mesh`, and check `wasm32-unknown-unknown`:
@@ -342,7 +392,7 @@ cargo xtest -p laika-viewer-mesh
 cargo check -p laika-viewer-mesh --target wasm32-unknown-unknown
 ```
 
-All seven unit tests across `octahedral`, `rebase`, and `tests_mesh` plus the `lib.rs` doc-test pass.
+All eleven unit tests across `octahedral`, `rebase`, `tests_mesh` and `tests_pool` plus the `lib.rs` doc-test pass.
 
 ## Predict and try
 

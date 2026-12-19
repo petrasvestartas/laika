@@ -5,8 +5,8 @@ use crate::dirty_rows::{Box3, SolidBlocks};
 pub(crate) use crate::gizmo_gpu::GizmoOverlayGpu;
 use laika_viewer_geometry::{Gizmo, GizmoHandle};
 use laika_viewer_mesh::{
-    CloudNode, FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, NurbsGpuTable,
-    StrokeSegment,
+    CloudNode, FLAG_CLIPPING_PLANE, FLAG_HIDDEN, GpuVertex, InstanceRow, MarkerDot, MeshPool,
+    NO_MESH, NurbsGpuTable, StrokeSegment,
 };
 use laika_viewer_model::{ArrayRows, PickTarget};
 
@@ -73,12 +73,40 @@ pub struct ScenePacket {
     pub row_spans: Vec<RowSpan>,
     /// Rows drawing instance-array copies; their pick slots carry `COPY_SLOT_TAG | row`.
     pub array_rows: ArrayRows,
+    /// GPU scene v2: shared meshes, and each row's mesh (`NO_MESH`: its triangles, if any, are
+    /// in `vertices`/`indices`). Empty `row_mesh` is a v1 packet.
+    pub pool: MeshPool,
+    pub row_mesh: Vec<u32>,
 }
 
 impl ScenePacket {
     /// The object or array copy a pick slot (`InstanceRow::entity_slot`) names.
     pub fn pick_target(&self, slot: u32) -> Option<PickTarget> {
         self.array_rows.target(slot)
+    }
+
+    /// Pool mesh of `row`, or `NO_MESH`.
+    pub fn mesh_of(&self, row: usize) -> u32 {
+        self.row_mesh.get(row).copied().unwrap_or(NO_MESH)
+    }
+
+    /// Mesh-local vertex positions of `row`, from its pool mesh or its vertex span.
+    pub fn row_points(&self, row: usize) -> impl Iterator<Item = [f32; 3]> + '_ {
+        let span = self.row_spans.get(row).map_or(0..0, RowSpan::vertices);
+        let own = self.vertices.get(span).unwrap_or(&[]).iter();
+        own.map(|v| v.position)
+            .chain(self.pool.mesh_points(self.mesh_of(row)))
+    }
+
+    /// Mesh-local triangles of `row` in draw order, from its pool mesh or its index span.
+    pub fn row_tris(&self, row: usize) -> impl Iterator<Item = [[f32; 3]; 3]> + '_ {
+        let span = self.row_spans.get(row).map_or(0..0, RowSpan::indices);
+        let idx = self.indices.get(span).unwrap_or(&[]);
+        let at = |i: u32| self.vertices.get(i as usize).map(|v| v.position);
+        let own = idx
+            .chunks_exact(3)
+            .filter_map(move |t| Some([at(t[0])?, at(t[1])?, at(t[2])?]));
+        own.chain(self.pool.mesh_tris(self.mesh_of(row)))
     }
 
     /// Arvo exact `O(1)` affine transformation of `local_bounds[row]` into world space (`mm`).
@@ -124,13 +152,18 @@ impl ScenePacket {
                 .collect();
         }
         let mut boxes = vec![([f64::MAX; 3], [f64::MIN; 3]); count];
-        for v in &self.vertices {
-            let row = v.object_row as usize;
+        let own = self
+            .vertices
+            .iter()
+            .map(|v| (v.object_row as usize, v.position));
+        let pooled = (0..self.row_mesh.len())
+            .flat_map(|r| self.pool.mesh_points(self.mesh_of(r)).map(move |p| (r, p)));
+        for (row, p) in own.chain(pooled) {
             if let (Some(inst), Some(trans)) =
                 (self.instances.get(row), self.world_translations_mm.get(row))
                 && inst.flags & FLAG_HIDDEN == 0
             {
-                let (m, p) = (&inst.model, v.position);
+                let m = &inst.model;
                 for k in 0..3 {
                     let w = f64::from(m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2]) + trans[k];
                     boxes[row].0[k] = boxes[row].0[k].min(w);

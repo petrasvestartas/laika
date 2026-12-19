@@ -89,17 +89,10 @@ pub fn ray_pick_target(
             .copied()
             .unwrap_or([0.0; 3]);
         let sp = pkt.row_spans[r];
-        for tri in pkt.indices[sp.indices()].as_chunks::<3>().0 {
-            let (Some(v0), Some(v1), Some(v2)) = (
-                pkt.vertices.get(tri[0] as usize),
-                pkt.vertices.get(tri[1] as usize),
-                pkt.vertices.get(tri[2] as usize),
-            ) else {
-                continue;
-            };
-            let a = to_world_mm(&inst.model, wt, v0.position);
-            let b = to_world_mm(&inst.model, wt, v1.position);
-            let c = to_world_mm(&inst.model, wt, v2.position);
+        for [p0, p1, p2] in pkt.row_tris(r) {
+            let a = to_world_mm(&inst.model, wt, p0);
+            let b = to_world_mm(&inst.model, wt, p1);
+            let c = to_world_mm(&inst.model, wt, p2);
             if let Some(t) = ray_triangle_t(rq.o, rq.d, a, b, c) {
                 let hit = [0, 1, 2].map(|k| rq.o[k] + rq.d[k] * t);
                 consider(t, hit, inst.entity_slot);

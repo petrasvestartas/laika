@@ -12,13 +12,13 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod array;
-pub(crate) mod array_convert;
-pub(crate) mod array_refresh;
-pub(crate) mod array_sync;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod array_bench;
+pub(crate) mod array_convert;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod array_gpu_tests;
+pub(crate) mod array_refresh;
+pub(crate) mod array_sync;
 #[cfg(test)]
 mod array_tests;
 pub mod bounds;
@@ -35,6 +35,9 @@ pub mod document;
 pub mod ext;
 pub mod layer;
 pub(crate) mod layer_rows;
+pub mod pool_sync;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod pool_sync_tests;
 pub mod ray_pick;
 pub mod refresh;
 pub mod selection;

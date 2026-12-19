@@ -205,8 +205,8 @@ fn select_entities_in_lasso(
             }
         };
         let sp = pkt.row_spans[row];
-        for v in &pkt.vertices[sp.vertices()] {
-            check(v.position);
+        for p in pkt.row_points(row) {
+            check(p);
         }
         for m in &pkt.markers[sp.markers()] {
             check(m.position);

@@ -17,6 +17,10 @@
 pub mod aliases;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod bench_overlay_cull;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod bench_scene2;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod bench_scene2_scenes;
 pub mod canonical_laika;
 pub mod commands_array;
 pub mod commands_clip;
@@ -49,6 +53,8 @@ mod tests_edit_query;
 mod tests_modeling;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests_overlay_cull;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_scene2;
 
 pub use canonical_laika::save_canonical_laika;
 pub use parse::run_command_line;

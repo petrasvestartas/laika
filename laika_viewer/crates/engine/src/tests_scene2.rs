@@ -1,0 +1,110 @@
+//! GPU scene v2 on real documents: the timber floor (`assets/scenes/view_floor.pb`) and the
+//! showcase NURBS vault (`doc.demo_scene`) render byte-identical as v1 and v2 packets, with
+//! occlusion on and off, across views, display styles and a section plane.
+
+use crate::run_by_id;
+use laika_viewer_doc::Document;
+use laika_viewer_doc::pool_sync::SceneV2;
+use laika_viewer_geometry::OrbitCamera;
+use laika_viewer_model::{LayerId, ThemeTokens};
+use laika_viewer_render::{
+    DisplayStyle, RenderDevice, RenderOptions, ScenePacket, render_scene_on, snapshot_composer,
+};
+use serde_json::json;
+
+const W: u32 = 480;
+const H: u32 = 270;
+
+fn floor() -> Document {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/scenes/view_floor.pb"
+    );
+    let bytes = std::fs::read(path).unwrap();
+    let mut doc = Document::new();
+    let session = laika_viewer_io::decode_session_pb(&bytes).unwrap();
+    doc.load_session(session, LayerId::DEFAULT);
+    doc
+}
+
+fn vault() -> Document {
+    let mut doc = Document::new();
+    run_by_id(&mut doc, "doc.demo_scene", &json!({})).unwrap();
+    doc
+}
+
+/// v1 and v2 packets of `doc`, its fitted view, a low view and a close view.
+fn packets(doc: &mut Document) -> ([ScenePacket; 2], Vec<OrbitCamera>) {
+    doc.gpu_scene_v2 = SceneV2::Off;
+    let (v1, bounds, _) = doc.build_scene_packet().unwrap();
+    doc.gpu_scene_v2 = SceneV2::On;
+    let v2 = doc.build_scene_packet().unwrap().0;
+    doc.camera
+        .fit_bounds(&bounds, f64::from(W) / f64::from(H))
+        .unwrap();
+    let fit = doc.camera.clone();
+    let low = OrbitCamera {
+        pitch_rad: 0.05,
+        ..fit.clone()
+    };
+    let close = OrbitCamera {
+        distance_m: fit.distance_m * 0.25,
+        yaw_rad: fit.yaw_rad + 0.7,
+        ..fit.clone()
+    };
+    ([v1, v2], vec![fit.clone(), low, close, fit])
+}
+
+fn check(rd: &RenderDevice, mut doc: Document, name: &str) {
+    let ([v1, v2], cams) = packets(&mut doc);
+    assert!(
+        v1.row_mesh.is_empty() && !v2.pool.meshes.is_empty(),
+        "{name}"
+    );
+    assert!(
+        v2.vertices.len() < v1.vertices.len(),
+        "{name}: pooled rows drop their vertices"
+    );
+    let styles = [
+        DisplayStyle::ShadedEdges,
+        DisplayStyle::Shaded,
+        DisplayStyle::Arctic,
+        DisplayStyle::Wireframe,
+        DisplayStyle::XRay,
+        DisplayStyle::Realistic,
+    ];
+    let (cp, bg) = (doc.cplane.clone(), ThemeTokens::wood_light().viewport_bg);
+    for occlusion in [true, false] {
+        let mut comps = [snapshot_composer(rd), snapshot_composer(rd)];
+        for c in &mut comps {
+            c.gpu.cull.occlusion = occlusion;
+        }
+        for (v, cam) in cams.iter().enumerate() {
+            let cut = Some([-1.0, 0.0, 0.0, cam.target_m[0] * 1000.0]);
+            for style in styles {
+                for sec in [None, cut] {
+                    let ao = style == DisplayStyle::Arctic;
+                    let o = RenderOptions::from_legacy(style, 1.0, sec, false, ao);
+                    let [a, b] = &mut comps;
+                    let p1 = render_scene_on(a, rd, &v1, cam, &cp, [W, H], bg, &o, None).unwrap();
+                    let p2 = render_scene_on(b, rd, &v2, cam, &cp, [W, H], bg, &o, None).unwrap();
+                    assert!(b.gpu.scene2_live(), "{name}");
+                    let at = format!(
+                        "view {v} {style:?} section {} occlusion {occlusion}",
+                        sec.is_some()
+                    );
+                    assert!(p1 == p2, "{name}: v2 changed pixels: {at}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn gpu_scene_v2_keeps_the_timber_floor_and_the_vault_byte_identical() {
+    let Ok(rd) = RenderDevice::open_headless() else {
+        return;
+    };
+    check(&rd, floor(), "timber floor");
+    check(&rd, vault(), "NURBS vault");
+}

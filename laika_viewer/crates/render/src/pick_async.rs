@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn pick_wgsl_parses_and_decode_pick_window_resolves_object_edge_and_face_hits() {
         let module = naga::front::wgsl::parse_str(crate::pick::PICK_WGSL).unwrap();
-        assert_eq!(module.entry_points.len(), 4);
+        assert_eq!(module.entry_points.len(), 5);
         let n_mod = naga::front::wgsl::parse_str(NURBS_PICK_WGSL).unwrap();
         assert_eq!(n_mod.entry_points.len(), 3);
 

@@ -29,7 +29,17 @@ struct CountOut {
 
 @vertex
 fn vs_count(v: VsIn) -> CountOut {
-    let inst = instances[v.object_row];
+    return count_vertex(v.pos, v.object_row);
+}
+
+@vertex
+fn vs_count_pull(@builtin(vertex_index) i: u32) -> CountOut {
+    let p = pulled(i);
+    return count_vertex(p.pos, p.object_row);
+}
+
+fn count_vertex(pos: vec3<f32>, row: u32) -> CountOut {
+    let inst = instances[row];
     var out: CountOut;
     let is_opaque_obj = (inst.flags & FLAG_ALPHA_OVERRIDE) == 0u || inst.reserved.x >= 0.999;
     let skip = (inst.flags & FLAG_CLOSED_SOLID) == 0u || (inst.flags & FLAG_CULLED_SOLID) != 0u || !is_opaque_obj;
@@ -40,7 +50,7 @@ fn vs_count(v: VsIn) -> CountOut {
         out.selected = 0u;
         return out;
     }
-    let world_rel = (inst.model * vec4<f32>(v.pos, 1.0)).xyz + translations[v.object_row].xyz;
+    let world_rel = (inst.model * vec4<f32>(pos, 1.0)).xyz + translations[row].xyz;
     let det = dot(inst.model[0].xyz, cross(inst.model[1].xyz, inst.model[2].xyz));
     out.clip_pos = frame.view_proj * vec4<f32>(world_rel, 1.0);
     out.world_rel = world_rel;

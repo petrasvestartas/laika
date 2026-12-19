@@ -186,7 +186,8 @@ impl SceneGpu {
             }
             rd.queue.submit(Some(enc.finish()));
         }
-        self.row_upload_bytes = (rows * (size_of::<InstanceRow>() + 16)) as u64;
+        let cull = self.scene2.write_rows(rd, &pkt.instances, ranges);
+        self.row_upload_bytes = (rows * (size_of::<InstanceRow>() + 16)) as u64 + cull;
         true
     }
 

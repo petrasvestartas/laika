@@ -107,7 +107,15 @@ impl SceneGpu {
         } else {
             &self.mesh_pipe
         };
-        self.draw_solids(pass, [opaque_pipe, trans_pipe], xray, opacity);
+        let pulled = self.scene2.pipes.as_ref().map(|p| {
+            pass.set_bind_group(1, &p.empty_bg, &[]);
+            &p.mesh[if xray {
+                2
+            } else {
+                usize::from(opacity < 0.999)
+            }]
+        });
+        self.draw_solids(pass, [opaque_pipe, trans_pipe], pulled, xray, opacity);
     }
 
     pub fn draw_grid<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
@@ -116,14 +124,19 @@ impl SceneGpu {
         pass.draw(0..6, 0..GRID_INSTANCE_COUNT);
     }
 
-    /// Draw opaque then translucent triangles with `[opaque_pipe, trans_pipe]`, then NURBS surfaces.
+    /// Draw opaque then translucent triangles with `[opaque_pipe, trans_pipe]`, then NURBS surfaces;
+    /// with GPU scene v2 the pool's opaque triangles come first, through `pulled`.
     pub fn draw_solids<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         [opaque_pipe, trans_pipe]: [&'a wgpu::RenderPipeline; 2],
+        pulled: Option<&'a wgpu::RenderPipeline>,
         xray: bool,
         opacity: f32,
     ) {
+        if let Some(pipe) = pulled {
+            self.draw_pulled(pass, pipe);
+        }
         pass.set_bind_group(0, &self.bind_group, &[]);
         let (total, opaque) = (self.index_count, self.opaque_index_count);
         if total > 0 && self.cull.active() {

@@ -63,9 +63,7 @@ impl FrameComposer {
         self.gpu
             .prepare_frame_opts(rd, cam, cp, size_px, opts, gizmo);
         let solids = opts.style.draws_solids();
-        if solids {
-            self.gpu.encode_cull(rd, enc, depth_view, cam, opts);
-        }
+        // The shadow map rebuilds the GPU scene v2 draw list for its casters, so it goes first.
         let realistic = opts.style == DisplayStyle::Realistic;
         if realistic {
             let gpu = &self.gpu;
@@ -73,6 +71,9 @@ impl FrameComposer {
                 RealisticPass::new(rd, gpu.target_format(), gpu.bind_group_layout())
             });
             real.prepare(rd, enc, gpu, pkt, opts);
+        }
+        if solids {
+            self.gpu.encode_cull(rd, enc, depth_view, cam, opts);
         }
 
         let bg_f = if opts.style == DisplayStyle::Arctic {
@@ -94,8 +95,9 @@ impl FrameComposer {
                         self.gpu.draw_grid(&mut pass);
                     }
                     real.draw_ground(&mut pass, self.gpu.frame_bind_group());
-                    let pipes = real.solid_pipes(opts.opacity);
-                    self.gpu.draw_solids(&mut pass, pipes, false, opts.opacity);
+                    let [o, t, p] = real.solid_pipes(opts.opacity);
+                    self.gpu
+                        .draw_solids(&mut pass, [o, t], Some(p), false, opts.opacity);
                 }
                 None => {
                     self.gpu

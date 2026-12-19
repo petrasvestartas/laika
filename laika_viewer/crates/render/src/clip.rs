@@ -17,7 +17,8 @@ const COUNT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 pub struct SectionPass {
     bgl: wgpu::BindGroupLayout,
     ubo_bufs: [wgpu::Buffer; MAX_CLIP_PLANES],
-    count_pipe: wgpu::RenderPipeline,
+    /// `vs_count` over the index buffer and `vs_count_pull` over the GPU scene v2 draw list.
+    count_pipes: [wgpu::RenderPipeline; 2],
     cap_pipe: wgpu::RenderPipeline,
     counts_tex: wgpu::Texture,
     counts_view: wgpu::TextureView,
@@ -87,18 +88,27 @@ impl SectionPass {
             make_sec_bg(dev, &bgl, &ubo_bufs[p], &counts_view, &dummy_depth_view)
         });
         let edl = EdlPass::from_shared(dev, fmt, scene_bgl, bgl.clone(), &pl, &sh);
-        Self {
-            count_pipe: build_entry_pipeline(
+        let pull = crate::scene2_pipes::pull_bgl(dev);
+        let pull_pl = crate::scene2_pipes::layout(dev, &[scene_bgl, &bgl, &pull]);
+        let count = |pl, vs, bufs| {
+            let blend = Some(add_blend);
+            build_entry_pipeline(
                 dev,
-                &pl,
+                pl,
                 &sh,
-                "vs_count",
+                vs,
                 "fs_count",
-                &mv,
+                bufs,
                 COUNT_FORMAT,
-                Some(add_blend),
+                blend,
                 false,
-            ),
+            )
+        };
+        Self {
+            count_pipes: [
+                count(&pl, "vs_count", &mv),
+                count(&pull_pl, "vs_count_pull", &[]),
+            ],
             cap_pipe: build_entry_pipeline(dev, &pl, &sh, "vs_fs", "fs_cap", &[], fmt, None, true),
             bgl,
             ubo_bufs,
@@ -148,22 +158,24 @@ impl SectionPass {
             || !opts.style.draws_solids()
             || opts.style == DisplayStyle::XRay
             || opts.opacity < 0.05
-            || gpu.opaque_index_count() == 0;
+            || (gpu.opaque_index_count() == 0 && !gpu.scene2_live());
         if skip {
             self.resize_caps(&rd.device, [4, 4]);
             return;
         }
         let sz = [w.max(1), h.max(1)];
         self.resize_caps(&rd.device, sz);
+        gpu.encode_chain(enc, crate::scene2_cull::MODE_FRUSTUM, None);
         for p in 0..n {
             let ubo = CapUniform::build(cam, gpu.rebase.anchor_mm, sz, p, 0.0);
             rd.queue
                 .write_buffer(&self.ubo_bufs[p], 0, bytemuck::bytes_of(&ubo));
             {
                 let mut pass = begin_color_pass(enc, "sec-cnt", &self.counts_view, true);
-                pass.set_pipeline(&self.count_pipe);
+                pass.set_pipeline(&self.count_pipes[0]);
                 pass.set_bind_group(1, &self.count_bgs[p], &[]);
                 gpu.draw_opaque_triangles(&mut pass);
+                gpu.draw_pulled(&mut pass, &self.count_pipes[1]);
             }
             let mut pass = begin_cad_pass(enc, color_v, depth_v, None);
             pass.set_pipeline(&self.cap_pipe);

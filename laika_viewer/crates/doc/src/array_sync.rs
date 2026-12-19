@@ -9,8 +9,8 @@ use crate::world::{WorldRows, instance_rgba, mat_mul, row_geometry};
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_mesh::{
     CloudNode, ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLOSED_SOLID, FLAG_HIDDEN, FLAG_NODE_COLOR,
-    FLAG_POINT_CLOUD, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, GpuVertex, InstanceRow, MarkerDot,
-    NO_PARENT, StrokeSegment, split_world_xform,
+    FLAG_POINT_CLOUD, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, InstanceRow, MarkerDot, NO_PARENT,
+    StrokeSegment, split_world_xform,
 };
 use laika_viewer_model::{CopyRef, copy_slot};
 use laika_viewer_render::{RowSpan, ScenePacket};
@@ -22,6 +22,7 @@ pub(crate) struct Tail<'a> {
     pub trans_surfs: &'a mut Vec<GpuSurfaceSpan>,
     pub bounds: &'a mut AABB,
     pub min_z: &'a mut Option<f64>,
+    pub pool: &'a mut crate::pool_sync::PoolSync,
 }
 
 pub(crate) fn placed(raw: &Xform, t: &[f64; 16], lo: [f64; 3]) -> Xform {
@@ -141,14 +142,9 @@ impl Document {
                         wb
                     };
                 }
-                let v0 = pkt.vertices.len() as u32;
-                let verts = batch.vertices.iter().map(|v| GpuVertex {
-                    object_row: row,
-                    ..*v
-                });
-                pkt.vertices.extend(verts);
+                let (v0, tris) = tail.pool.append_row(pkt, &batch, row as usize, trans);
                 let v1 = pkt.vertices.len() as u32;
-                let mapped = batch.indices.iter().map(|&i| v0 + i);
+                let mapped = tris.iter().map(|&i| v0 + i);
                 let idx = if trans {
                     pkt.has_translucent = true;
                     let t0 = tail.trans_indices.len() as u32;

@@ -15,6 +15,7 @@ use crate::pipelines::{
     PipelineSpec, bgl_entry, build_spec_pipeline, empty_buf, make_bind_group, marker_vbo_layout,
     mesh_vbo_layout, stroke_vbo_layout, upload_or_dummy,
 };
+use crate::scene2::Scene2;
 use crate::shaders::{GRID_WGSL, MESH_WGSL, POINT_WGSL, RIBBON_WGSL};
 use bytemuck::Zeroable;
 use laika_viewer_mesh::{AnchorRebase, InstanceRow};
@@ -32,6 +33,7 @@ pub struct SceneGpu {
     pub(crate) nurbs: NurbsGpuPass,
     pub cull: CullPass,
     pub(crate) occl: OcclusionPass,
+    pub scene2: Scene2,
     pub overlay: OverlayCull,
     pub(crate) bind_layout: wgpu::BindGroupLayout,
     pub(crate) depth_bgl: wgpu::BindGroupLayout,
@@ -137,6 +139,7 @@ impl SceneGpu {
             index_buf: empty_buf(dev, "mesh-ibo", ibo_usage(), 16),
             cull,
             occl,
+            scene2: Scene2::new(dev),
             stroke_chunks: vec![(empty_buf(dev, "stroke-vbo", vbo, 48), 0)],
             marker_chunks: vec![(empty_buf(dev, "marker-vbo", vbo, 32), 0)],
             overlay,
@@ -267,6 +270,7 @@ impl SceneGpu {
         } else if rebind {
             self.cull.rebind(&rd.device, bufs);
         }
+        self.sync_scene2(rd, pkt, [geom_changed, all_rows, rebind]);
     }
 }
 

@@ -189,7 +189,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 
 `picking.rs` unprojects CSS pointer coordinates through `doc.camera.screen_ray_mm` (`pointer_ray`), projects camera-anchored world points (`project_world_to_viewport`), and re-exports `L3` `laika_viewer_doc::ray_pick` (`ray_pick_packet`, `ray_hits_aabb`, `ray_segment_hit`, `ray_triangle_t`). `slide_plane` keeps drags on `doc.cplane` when `|fwd · z| >= 0.18` (above `10.4°`) and switches to `WorldXZ` or `WorldYZ` near the horizon. During active drags, `collect_packet_snaps` rejects off-screen rows via `project_row_screen_aabb` (`48 px` guard band), `collect_ray_nearest` tests `Near` strokes and NURBS curve spans only on rows pierced by `ray_hits_aabb`, and `resolve_target` evaluates all 7 `SnapKind` tiers inside `12 px`.
 
-### 8-corner screen-AABB culling, `Window`/`Crossing` marquee, Jordan `Lasso`, and `O(N)` `apply_selection_set` (`crates/ui-egui/src/packet_cull.rs:13:31`, `crates/ui-egui/src/box_select.rs:117:155`, `crates/ui-egui/src/box_select.rs:157:276`, `crates/ui-egui/src/lasso.rs:32:50`, `crates/ui-egui/src/lasso.rs:123:139`, `crates/ui-egui/src/controls.rs:165:196`)
+### 8-corner screen-AABB culling, `Window`/`Crossing` marquee, Jordan `Lasso`, and `O(N)` `apply_selection_set` (`crates/ui-egui/src/packet_cull.rs:13:31`, `crates/ui-egui/src/box_select.rs:117:155`, `crates/ui-egui/src/box_select.rs:157:268`, `crates/ui-egui/src/lasso.rs:32:50`, `crates/ui-egui/src/lasso.rs:123:139`, `crates/ui-egui/src/controls.rs:165:196`)
 
 ![Window vs Liang-Barsky Crossing marquee selection and dyadic-decimated Jordan even-odd Lasso](../screenshots/tutorials/explain-09-marquee-lasso.png)
 
@@ -208,10 +208,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 157–276 of `crates/ui-egui/src/box_select.rs`. Type the full file in [Step 20 · `box_select.rs`](#step-20-cratesui-eguisrcbox_selectrs).
+    Read-only excerpt: lines 157–268 of `crates/ui-egui/src/box_select.rs`. Type the full file in [Step 20 · `box_select.rs`](#step-20-cratesui-eguisrcbox_selectrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:157:276"
+--8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:157:268"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
