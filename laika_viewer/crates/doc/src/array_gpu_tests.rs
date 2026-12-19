@@ -112,7 +112,7 @@ fn selecting_one_copy_highlights_only_that_copy() {
     let mm_px = f64::from(H) / (2.0 * doc.camera.ortho_half_height_mm());
     let reach = b.hx.max(b.hy) * mm_px + 8.0;
     let mut changed = 0;
-    for (i, (a, b)) in plain.chunks_exact(4).zip(lit.chunks_exact(4)).enumerate() {
+    for (i, (a, b)) in plain.as_chunks::<4>().0.iter().zip(lit.as_chunks::<4>().0).enumerate() {
         if a != b {
             let (x, y) = ((i as u32 % W) as f64, (i as u32 / W) as f64);
             assert!(
@@ -139,9 +139,8 @@ fn an_array_draws_the_same_pixels_as_its_exploded_plain_copies() {
     let (pkt, _, _) = doc.build_scene_packet().unwrap();
     assert!(pkt.array_rows.is_empty());
     let plain = render(&rd, &doc, &pkt);
-    let differ = array
-        .chunks_exact(4)
-        .zip(plain.chunks_exact(4))
+    let differ = (array.as_chunks::<4>().0.iter())
+        .zip(plain.as_chunks::<4>().0)
         .filter(|(a, b)| a != b);
     assert_eq!(differ.count(), 0);
 }
