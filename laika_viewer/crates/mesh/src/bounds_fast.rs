@@ -120,7 +120,7 @@ fn grow_brep_bounds(b: &mut AABB, br: &BRep) {
 }
 
 /// Translate `Geometry` by `[dx, dy, dz]` in exact `f64` before `f32` GPU narrowing (`> 65 m` survey origins).
-pub(crate) fn shift_geometry_f64(geo: &Geometry, [dx, dy, dz]: [f64; 3]) -> Geometry {
+pub fn shift_geometry_f64(geo: &Geometry, [dx, dy, dz]: [f64; 3]) -> Geometry {
     use std::rc::Rc;
     let xf = laika_rs::Xform::translation(dx, dy, dz);
     match geo {

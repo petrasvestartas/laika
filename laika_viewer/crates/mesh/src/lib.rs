@@ -32,9 +32,10 @@ mod tests_mesh;
 #[cfg(test)]
 mod tests_pool;
 
-pub use bounds_fast::fast_geometry_bounds;
+pub use bounds_fast::{fast_geometry_bounds, shift_geometry_f64};
 pub use cloud_order::{CLOUD_BATCH, CloudNode, NO_PARENT, morton_shuffle};
 pub use cluster::{CLUSTER_TRIS, CLUSTER_VERTS, cut_clusters, morton_order};
+pub use curves::push_element_features;
 pub use extract::{DisplayBatch, ExtractLimits, extract_geometry};
 pub use layout::{
     FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_CONTACT, FLAG_EDGE_OVERRIDE,

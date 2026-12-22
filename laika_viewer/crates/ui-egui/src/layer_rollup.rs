@@ -2,6 +2,7 @@
 //! `Layers` panel so rendering `10,000+` objects requires zero `EntityRecord` clones.
 
 use laika_viewer_doc::Document;
+use laika_viewer_geometry::laika_rs::Geometry;
 use laika_viewer_model::{EntityId, LayerId};
 use std::collections::{HashMap, HashSet};
 
@@ -20,7 +21,20 @@ pub(crate) struct LayerRollup {
     pub vis_map: HashMap<LayerId, bool>,
     pub lock_map: HashMap<LayerId, bool>,
     pub sel_set: HashSet<EntityId>,
+    pub has_element_features: bool,
     sub_counts: HashMap<LayerId, LayerStats>,
+}
+
+/// Whether any `Element` carries feature outlines, so the panel offers the switch only then.
+fn has_element_features(doc: &Document) -> bool {
+    for record in &doc.records {
+        if let Some(Geometry::Element(element)) = doc.session.get_object(&record.guid)
+            && !element.features.is_empty()
+        {
+            return true;
+        }
+    }
+    false
 }
 
 impl LayerRollup {
@@ -88,6 +102,7 @@ impl LayerRollup {
             vis_map,
             lock_map,
             sel_set,
+            has_element_features: has_element_features(doc),
             sub_counts,
         }
     }

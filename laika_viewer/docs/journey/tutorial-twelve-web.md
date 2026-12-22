@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the root `laika_viewer` library and WebAssembly crate (`18` files, completing all `336` workspace files) exposing the end-user Rust `Viewer` API (`laika_viewer::prelude::*`), modular Cargo `[features]`, `#[wasm_bindgen]` embedding hooks (`src/web_api.rs`), and the Trunk browser WebGPU bundle.
+Build the root `laika_viewer` library and WebAssembly crate (`19` files, completing all `338` workspace files) exposing the end-user Rust `Viewer` API (`laika_viewer::prelude::*`), modular Cargo `[features]`, `#[wasm_bindgen]` embedding hooks (`src/web_api.rs`), and the Trunk browser WebGPU bundle.
 
 ![Two-bay continuous colonnade with perforated BRep plinths, double-curved NURBS bay vaults, and perimeter ellipse running identically on native desktop and browser WebGPU](../screenshots/tutorials/t12.png)
 
@@ -17,7 +17,7 @@ Root `laika_viewer` compiles as both an `rlib` for Rust applications and a `cdyl
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **18 root files** (`336` workspace files total across Stages `01..=13`):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **19 root files** (`338` workspace files total across Stages `01..=13`):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
@@ -37,10 +37,11 @@ Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thir
 16. `src/stage_fetch.rs`
 17. `src/stage_input.rs`
 18. `src/stage_host.rs`
+19. `src/web_loading.rs`
 
 ### Final workspace completion (`Stage 13`)
 
-Steps 1 and 2 complete the cumulative root `Cargo.toml` and `src/lib.rs` with modular `[features]` (`headless`, `ui`, `stage`, `mcp`, `potree`, `arctic`, `nurbs-gpu`), optional `L6` dependencies, and `Viewer` / `web_api` re-exports, while Steps 3–18 add the `Viewer` facade, browser runtime, Trunk bundle manifests, scene router, live poller, and `StageHost` modules.
+Steps 1 and 2 complete the cumulative root `Cargo.toml` and `src/lib.rs` with modular `[features]` (`headless`, `ui`, `stage`, `mcp`, `potree`, `arctic`, `nurbs-gpu`), optional `L6` dependencies, and `Viewer` / `web_api` re-exports, while Steps 3–19 add the `Viewer` facade, browser runtime, Trunk bundle manifests, scene router, live poller, and `StageHost` modules.
 
 ## Core code walkthrough
 
@@ -80,37 +81,38 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 - **Ergonomic `Viewer` facade (`prelude.rs`, `viewer.rs`, `viewer_ops.rs`):** `use laika_viewer::prelude::*;` exposes `Viewer` builders (`add_box`, `add_sphere`, `add_cylinder`, `add_line`, `add_polyline`, `add_mesh`, `add_brep`, `add_nurbs_curve`, `add_nurbs_surface`, `add_point_cloud`, `add_text`, `add_clip_plane`), `run` / `run_id`, `set_view` (`ViewPreset`), and `fit_view`. `with_packet` reuses the cached `ScenePacket` across `pick_ray` and `pick_screen` (refreshing only `InstanceRow` transforms when `geom_revision` is unchanged), while `with_gpu` lazily opens a headless `RenderDevice` + `FrameComposer` on demand for `pick_gpu`, `render_rgba`, `render_png`, and `save_png`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 29–90 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
+    Read-only excerpt: lines 30–91 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
 
 ```rust
---8<-- "laika_viewer/src/web_api.rs:29:90"
+--8<-- "laika_viewer/src/web_api.rs:30:91"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 92–137 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
+    Read-only excerpt: lines 93–138 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
 
 ```rust
---8<-- "laika_viewer/src/web_api.rs:92:137"
+--8<-- "laika_viewer/src/web_api.rs:93:138"
 ```
 
 - **Browser `#[wasm_bindgen]` embedding API (`src/web_api.rs`, `window.wasmBindings`):** Host web pages and Playwright tests can drive a mounted `<canvas id="canvas">` instance without custom JS wrappers by calling `execute_command_json(line)`, `load_scene_bytes(filename, bytes, append)`, `export_scene_laika()`, `scene_summary_json()`, `pick_viewport_json(x_css_px, y_css_px)`, `ui_state_json()`, and `reload_scene(url)`.
 
-### Concurrent `BootState` startup, DPR mapping, and `RELOAD_GEN` `hot_swap_scene` (`src/web_app.rs:22:228`)
+### Concurrent `BootState` startup, DPR mapping, and `RELOAD_GEN` `hot_swap_scene` (`src/web_app.rs:23:229`)
 
 ![WebAssembly asset layout, parallel scene preload, and immediate WebGPU UI shell timeline](../screenshots/tutorials/explain-12-cold-startup.png)
 
 ![Browser #canvas CSS, WebGPU backing buffer, and egui logical DPR coordinate mapping plus 3D rebased TeX overlays](../screenshots/tutorials/explain-12-web.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 22–228 of `src/web_app.rs`. Type the full file in [Step 6 · `web_app.rs`](#step-6-srcweb_apprs).
+    Read-only excerpt: lines 23–229 of `src/web_app.rs`. Type the full file in [Step 6 · `web_app.rs`](#step-6-srcweb_apprs).
 
 ```rust
---8<-- "laika_viewer/src/web_app.rs:22:228"
+--8<-- "laika_viewer/src/web_app.rs:23:229"
 ```
 
 - **Parallel shell and scene preload:** `apply_url_options(&mut doc, &search, false)` applies display and `?ortho=1` flags up front, and `spawn_local` starts `crate::scene::load` before `runner.start(...).await` opens WebGPU.
 - **Order-independent `BootState` join:** `BootState { shell_mounted, early_scene }` coordinates whichever async task finishes first—either calling `finish_boot` once `shell_mounted` is `true` or draining `early_scene.take()` right after `WebRunner::start` sets `data-laika-shell-ready="1"`.
 - **DPR lock and pre-fit `?cmd=`:** `LaikaWorkbench::raw_input_hook` locks `dpr = (canvas.width() / rect.width()).clamp(0.5, 8.0)`, and `apply_boot_scene` executes `?cmd=` before `fit_bounds` (`data-laika-ready="1"`).
+- **No frozen page (`web_loading.rs`):** The browser runs WebAssembly on the same thread that draws the page, so one long calculation freezes it. `show_scene_when_prepared` works for `25 ms`, gives the thread back with `sleep_ms(0)`, and continues; a newer scene stops the older run.
 - **Monotonic `RELOAD_GEN` hot-swap:** `reload_scene` increments `RELOAD_GEN` to discard stale responses, and `hot_swap_scene` preserves `(camera, display, cplane, active_layer)` across `doc.load_session`.
 
 ### Path firewall, `404.html` routing, and conditional `fnv1a_64` live polling (`src/scene.rs:38:95`, `src/live.rs:192:226`)
@@ -154,7 +156,7 @@ Static hosts serve subpath routes such as `/laika/view_lines` via `404.html` whi
 
 ### Step 1 · `Cargo.toml`
 
-Defines the complete `13`-member workspace manifest with panic-free lints, modular `[features]` (`headless`, `ui`, `stage`, `mcp`, `potree`, `arctic`, `nurbs-gpu`), `wasm32` dependencies, and `opt-level = "z"` release profiles.
+Defines the complete `13`-member workspace manifest with panic-free lints, modular `[features]` (`headless`, `ui`, `stage`, `mcp`, `potree`, `arctic`, `nurbs-gpu`), `wasm32` dependencies, and a release profile that is small (`opt-level = "z"`) except for the three crates that turn solids into triangles (`opt-level = 3`).
 
 ```toml
 --8<-- "laika_viewer/Cargo.toml"
@@ -218,7 +220,7 @@ Configures Trunk `0.21.14` bundling (`public_url = "./"`, `no_sri = true`, port 
 
 ### Step 9 · `index.html`
 
-Preloads `view_floor.yaml` and `view_floor.pb`, mounts `<canvas id="canvas">` with `data-wasm-opt="z"`, and copies `scenes`, `fonts`, and `decks` assets.
+Shows `Loading viewer...` until the app has started, preloads `view_floor.yaml` and `view_floor.pb`, mounts `<canvas id="canvas">` with `data-wasm-opt="z"`, and copies `scenes`, `fonts`, and `decks` assets.
 
 ```html
 --8<-- "laika_viewer/index.html"
@@ -296,6 +298,14 @@ Implements `StageHost` (`StageIntegration`), driving 3D-Left / 2D-Right `Scene3`
 --8<-- "laika_viewer/src/stage_host.rs"
 ```
 
+### Step 19 · `src/web_loading.rs`
+
+Prepares a newly opened scene in `25 ms` slices behind a `Loading scene... 45%` badge, then shows it and sets `data-laika-ready`.
+
+```rust
+--8<-- "laika_viewer/src/web_loading.rs"
+```
+
 ## Run and observe
 
 Verify all `13` stages, render the `26` baseline tutorial figures, and build the release WebAssembly bundle:
@@ -336,4 +346,4 @@ cargo xtest -p laika_viewer -- --nocapture
 
 ## Validation
 
-Run `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika_viewer`, `laika-viewer-cli verify-stages`, and `trunk build --release` to verify all `336` workspace files across Stages `01..=13`.
+Run `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika_viewer`, `laika-viewer-cli verify-stages`, and `trunk build --release` to verify all `338` workspace files across Stages `01..=13`.

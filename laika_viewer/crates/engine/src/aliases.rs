@@ -201,6 +201,7 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Points", "select.mode", "controls"),
     ("Element Attributes", "element.attributes", ""),
     ("Element Interactions", "element.interactions", ""),
+    ("Element Features", "element.interactions", ""),
     ("Element", "element.box", ""),
     ("Measure Distance", "measure.distance", ""),
     ("Distance", "measure.distance", ""),

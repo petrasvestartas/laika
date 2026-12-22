@@ -5,14 +5,14 @@ use crate::clip_doc::is_clipping_plane_name;
 use crate::document::Document;
 use crate::ext::xform_pt;
 use crate::pool_sync::PoolSync;
-use crate::world::{instance_rgba, row_geometry};
+use crate::world::{node_rgba, row_geometry};
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_geometry::{SnapCandidate, SnapKind};
 use laika_viewer_mesh::{
-    CloudNode, ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID,
-    FLAG_EDGE_OVERRIDE, FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR,
-    FLAG_POINT_CLOUD, FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, InstanceRow, MarkerDot,
-    NO_PARENT, StrokeSegment, split_world_xform,
+    CloudNode, FLAG_ALPHA_OVERRIDE, FLAG_CLIPPING_PLANE, FLAG_CLOSED_SOLID, FLAG_EDGE_OVERRIDE,
+    FLAG_FACE_OVERRIDE, FLAG_HIDDEN, FLAG_HOVERED, FLAG_NODE_COLOR, FLAG_POINT_CLOUD,
+    FLAG_SELECTED, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, InstanceRow, MarkerDot, NO_PARENT,
+    StrokeSegment, split_world_xform,
 };
 use laika_viewer_model::{EntityId, LayerId, Result};
 use laika_viewer_render::{RowSpan, ScenePacket};
@@ -54,7 +54,7 @@ impl Document {
         let world = self.world_rows();
         let mut cache = self.batch_cache.borrow_mut();
         cache.begin_pass();
-        let limits = ExtractLimits::default();
+        let limits = self.extract_limits();
         let mut pool = PoolSync::new(self.gpu_scene_v2);
 
         for (row_idx, rec) in self.records.iter().enumerate() {
@@ -75,14 +75,7 @@ impl Document {
                 packet.world_translations_mm.push([0.0; 3]);
                 continue;
             };
-            let node_rgba = instance_rgba(&self.session, &rec.guid).or_else(|| {
-                let n = self.session.get_node(&rec.guid)?;
-                let c = n.borrow().color.clone().or_else(|| {
-                    let up = n.borrow().ancestors();
-                    up.into_iter().find_map(|a| a.borrow().color.clone())
-                })?;
-                Some([c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
-            });
+            let node_rgba = node_rgba(&self.session, &rec.guid);
             let layer_rgba = node_rgba.unwrap_or_else(|| {
                 layer_colors
                     .get(&rec.layer)
@@ -90,13 +83,7 @@ impl Document {
                     .unwrap_or(default_tint)
             });
             let batch = cache
-                .get_or_extract(
-                    geo,
-                    layer_rgba,
-                    edge_rgba,
-                    self.display.element_interactions,
-                    limits,
-                )
+                .get_or_extract(geo, layer_rgba, edge_rgba, limits)
                 .unwrap_or_default();
             let lo_orig = batch.local_origin_mm;
             packet.local_origins_mm.push(lo_orig);

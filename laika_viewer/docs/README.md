@@ -1,6 +1,6 @@
 # Build and understand Laika Viewer
 
-`laika_viewer` builds an `L0`–`L6` 3D CAD, Potree 2.0 point-cloud, MCP JSON-RPC, and mathematical presentation viewer from an empty Rust directory. Thirteen cumulative chapters own all `336` workspace files, each included once via `--8<--` and compiled in isolation by `laika-viewer-cli verify-stages`.
+`laika_viewer` builds an `L0`–`L6` 3D CAD, Potree 2.0 point-cloud, MCP JSON-RPC, and mathematical presentation viewer from an empty Rust directory. Thirteen cumulative chapters own all `338` workspace files, each included once via `--8<--` and compiled in isolation by `laika-viewer-cli verify-stages`.
 
 ![Laika Viewer L0-L6 modular architecture, FrameComposer WebGPU passes, Document state, and end-user / FastMCP surfaces](screenshots/tutorials/explain-00-architecture.png)
 
@@ -50,7 +50,7 @@ Lower layers never depend on higher layers, nothing below `L6` links `egui`, `ef
 10. **[Tutorial 10 · Pure-Rust Model Context Protocol (MCP) & FastMCP server](journey/tutorial-ten-mcp.md)** — `L6` `crates/mcp` (`3` files) + `laika_mcp/`: synchronous JSON-RPC 2.0 `McpServer`, `.mcp.json` setup, `131`-tool Python `FastMCP` parity.
 11. **[Tutorial 11 · Headless CLI, 26-figure gallery and 13-stage compiler verifier](journey/tutorial-eleven-cli.md)** — `apps/laika-viewer-cli` (`9` files): `exec`, `inspect`, `convert`, `render-pb`, `mcp`, `schema`, `render-tutorials`, `audit.rs`, `verify-stages`.
 12. **[Tutorial 12 · Stage mathematical presentations, OpenType MATH TeX, FD and TNA](journey/tutorial-thirteen-stage.md)** — `L6` `crates/stage` (`63` files): `NewCM` + `swash` OpenType `MATH`, `LCS` morphs, Schek Force Density, Block TNA, `Scene3` YAML decks.
-13. **[Tutorial 13 · Rust Viewer API, modular features, WebAssembly bundle and Chrome WebGPU](journey/tutorial-twelve-web.md)** — Root `laika_viewer` (`18` files): `Viewer` & `prelude`, Cargo `[features]`, `Trunk.toml`, `src/web_app.rs`, `src/web_api.rs`, `StageHost`.
+13. **[Tutorial 13 · Rust Viewer API, modular features, WebAssembly bundle and Chrome WebGPU](journey/tutorial-twelve-web.md)** — Root `laika_viewer` (`19` files): `Viewer` & `prelude`, Cargo `[features]`, `Trunk.toml`, `src/web_app.rs`, `src/web_api.rs`, `StageHost`.
 
 ## Desktop, CLI and Browser WebGPU Workflows
 

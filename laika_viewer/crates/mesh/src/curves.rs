@@ -5,7 +5,7 @@ use crate::extract::{DisplayBatch, ExtractLimits, dist_sq, grow_bounds_xyz, unit
 use crate::layout::{MarkerDot, StrokeSegment, pack_rgba8};
 use crate::nurbs_eval::push_nurbs_curve_gpu;
 use crate::octahedral::{NO_FACING, NO_NORMAL, pack_facing_oct16};
-use laika_rs::{Arrowhead, Color, Line, NurbsCurve, Point, Polyline};
+use laika_rs::{Arrowhead, Color, Element, Line, NurbsCurve, Point, Polyline};
 use laika_viewer_model::{Error, Result};
 
 pub(crate) fn push_point(
@@ -213,6 +213,27 @@ pub(crate) fn resolve_stroke_color(authored: &Color, _layer: [f32; 4], edge: [f3
     } else {
         [authored.r, authored.g, authored.b, 1.0]
     }
+}
+
+/// Append the visible joint, cut and drill outlines of `elem` to its display batch.
+pub fn push_element_features(
+    out: &mut DisplayBatch,
+    elem: &Element,
+    row: u32,
+    lim: ExtractLimits,
+) -> Result<()> {
+    let red = [0.76, 0.18, 0.16, 1.0];
+    for (index, feature) in elem.features.iter().enumerate() {
+        if !feature.visible {
+            continue;
+        }
+        let id = index as u32;
+        for line in &feature.outlines {
+            let (xyz, facing) = (&line.coords, feature_outline_facing(line));
+            push_coord_segments(out, xyz, row, red, 1.5, facing, Arrowhead::NONE, id, lim)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn feature_outline_facing(poly: &Polyline) -> u32 {

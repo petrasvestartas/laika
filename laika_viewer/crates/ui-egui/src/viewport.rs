@@ -8,6 +8,7 @@ use crate::lasso::{LassoState, paint_sub_target_edge};
 use crate::number_box::{GizmoDragSession, show_number_box};
 use crate::object_drag::ObjectDragState;
 use crate::state::UiState;
+use crate::theme::to_color32;
 use crate::touch::TouchState;
 use crate::viewport_sync::{alloc_targets, frame_signature};
 use eframe::egui::{self, Sense};
@@ -103,6 +104,13 @@ impl ViewportTarget {
         self.ensure_size(rs, [pw, ph]);
 
         let (rect, resp) = ui.allocate_exact_size(avail, Sense::click_and_drag());
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        if state.preparing_scene {
+            let painter = ui.painter_at(rect);
+            painter.rect_filled(rect, 0.0, to_color32(doc.theme.viewport_bg));
+            painter.image(self.texture_id, rect, uv, egui::Color32::WHITE);
+            return;
+        }
         self.harvest_pick(rect, doc, state);
         self.sync_packet(doc);
         let mut gizmo = compute_selection_gizmo(doc, &self.cached_packet, state.show_gizmo);
@@ -128,7 +136,6 @@ impl ViewportTarget {
         }
 
         let painter = ui.painter_at(rect);
-        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         painter.image(self.texture_id, rect, uv, egui::Color32::WHITE);
         paint_sub_target_edge(&painter, doc, &self.cached_packet, rect);
         self.object_drag.paint(&painter, doc, rect);

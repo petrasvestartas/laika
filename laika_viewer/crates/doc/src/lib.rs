@@ -44,6 +44,7 @@ pub mod selection;
 pub mod session_load;
 pub mod sync;
 pub mod undo;
+pub mod warm;
 pub mod world;
 
 pub use array::INSTANCE_ARRAY_KIND;

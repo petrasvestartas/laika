@@ -4,6 +4,7 @@
 
 use crate::url_params::{fetch_reload_scene, set_canvas_attrs};
 use crate::web_app::{RELOAD_GEN, hot_swap_scene, request_repaint, with_app};
+use crate::web_loading::show_scene_when_prepared;
 use laika_viewer_engine::save_canonical_laika;
 use laika_viewer_io::{import_into_document_bytes, open_document_bytes};
 use serde_json::json;
@@ -65,8 +66,8 @@ pub fn load_scene_bytes(filename: &str, bytes: &[u8], append: bool) -> String {
         match res {
             Ok(msg) => {
                 app.ui_state.push_log(msg.clone());
-                set_canvas_attrs(app.doc.records.len(), true);
-                request_repaint();
+                set_canvas_attrs(app.doc.records.len(), false);
+                show_scene_when_prepared();
                 json!({
                     "ok": true,
                     "message": msg,

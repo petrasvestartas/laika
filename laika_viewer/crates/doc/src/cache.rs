@@ -4,20 +4,21 @@
 use crate::clip_doc::is_clipping_plane_name;
 use crate::document::{Document, EntityRecord};
 use laika_rs::Geometry;
-use laika_viewer_mesh::{DisplayBatch, ExtractLimits, extract_geometry, pack_rgba8};
+use laika_viewer_mesh::{DisplayBatch, ExtractLimits, pack_rgba8};
 use laika_viewer_model::{EntityId, Result};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 const MAX_SHAPES: usize = 1 << 20;
 const MAX_CACHE_BYTES: usize = 256 * 1024 * 1024;
+const MAX_BATCH_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct BatchKey {
     shape: u64,
     layer_rgba: u32,
     edge_rgba: u32,
-    interactions: bool,
+    features: bool,
 }
 
 /// `pin` keeps the keyed `Rc` alive, so a freed address can never alias other geometry.
@@ -51,6 +52,11 @@ impl BatchCache {
     #[cfg(test)]
     pub fn batch_count(&self) -> usize {
         self.batches.len()
+    }
+
+    /// Whether a batch of any cacheable size may no longer fit.
+    pub fn is_full(&self) -> bool {
+        self.total_bytes + MAX_BATCH_BYTES > MAX_CACHE_BYTES
     }
 
     /// Start a packet build; batches unused for a whole build become evictable.
@@ -112,7 +118,6 @@ impl BatchCache {
         geo: &Geometry,
         layer_rgba: [f32; 4],
         edge_rgba: [f32; 4],
-        interactions: bool,
         limits: ExtractLimits,
     ) -> Result<Rc<DisplayBatch>> {
         let shape = cacheable(geo).and_then(|(geo_key, _)| self.shape(geo_key, geo, None));
@@ -120,25 +125,16 @@ impl BatchCache {
             shape,
             layer_rgba: pack_rgba8(layer_rgba),
             edge_rgba: pack_rgba8(edge_rgba),
-            interactions,
+            features: limits.element_features,
         });
         if let Some(hit) = key.and_then(|k| self.batches.get_mut(&k)) {
             hit.pass = self.pass;
             return Ok(Rc::clone(&hit.batch));
         }
-        let draw_geo;
-        let target = if !interactions && let Geometry::Element(elem) = geo {
-            let mut stripped = (**elem).clone();
-            stripped.features.clear();
-            draw_geo = Geometry::Element(Rc::new(stripped));
-            &draw_geo
-        } else {
-            geo
-        };
-        let batch = Rc::new(extract_geometry(target, 0, layer_rgba, edge_rgba, limits)?);
+        let batch = Rc::new(self.extract(geo, layer_rgba, edge_rgba, limits)?);
         let bytes = estimate_batch_bytes(&batch);
         if let Some(key) = key
-            && bytes <= 8 * 1024 * 1024
+            && bytes <= MAX_BATCH_BYTES
             && self.room(|c| c.total_bytes + bytes <= MAX_CACHE_BYTES)
         {
             self.total_bytes += bytes;
@@ -151,7 +147,7 @@ impl BatchCache {
 }
 
 /// `((kind tag, Rc address), strong count)` of a cacheable geometry.
-fn cacheable(geo: &Geometry) -> Option<((u8, usize), usize)> {
+pub(crate) fn cacheable(geo: &Geometry) -> Option<((u8, usize), usize)> {
     fn id<T>(tag: u8, r: &Rc<T>) -> Option<((u8, usize), usize)> {
         Some(((tag, Rc::as_ptr(r) as usize), Rc::strong_count(r)))
     }

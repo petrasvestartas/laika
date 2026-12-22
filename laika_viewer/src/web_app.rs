@@ -6,6 +6,7 @@ use crate::stage_host::StageHost;
 use crate::url_params::{
     apply_boot_scene, apply_url_options, canvas_element, install_message_listener, set_canvas_attrs,
 };
+use crate::web_loading::show_scene_when_prepared;
 use laika_viewer_doc::Document;
 use laika_viewer_ui_egui::LaikaWorkbench;
 use std::cell::{Cell, RefCell};
@@ -201,9 +202,9 @@ fn finish_boot(
         if !superseded {
             opened = apply_boot_scene(&mut app.doc, result, search, &win, allow_demo);
         }
-        set_canvas_attrs(app.doc.records.len(), true);
+        set_canvas_attrs(app.doc.records.len(), false);
     });
-    request_repaint();
+    show_scene_when_prepared();
     if let Some(cfg) = live_cfg {
         crate::live::spawn_poller(cfg, opened, hot_swap_scene);
     }
@@ -224,5 +225,5 @@ pub(crate) fn hot_swap_scene(scene: crate::scene::Scene) {
             .push_log(format!("Reloaded '{}' ({} items)", scene.name, scene.items));
         set_canvas_attrs(app.doc.records.len(), false);
     });
-    request_repaint();
+    show_scene_when_prepared();
 }

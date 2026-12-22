@@ -50,6 +50,8 @@ pub mod viewer_ops;
 pub mod web_api;
 #[cfg(all(target_arch = "wasm32", feature = "ui"))]
 mod web_app;
+#[cfg(all(target_arch = "wasm32", feature = "ui"))]
+mod web_loading;
 
 pub use prelude::ViewPreset;
 pub use viewer::Viewer;

@@ -28,12 +28,27 @@ pub fn row_geometry<'a>(session: &'a Session, guid: &str) -> Option<&'a Geometry
 }
 
 /// Colour an instance carries over its definition's (`InstanceRef::FLAG_COLOR`).
-pub(crate) fn instance_rgba(session: &Session, guid: &str) -> Option<[f32; 4]> {
+fn instance_rgba(session: &Session, guid: &str) -> Option<[f32; 4]> {
     let inst = session.instance_lookup.get(guid)?;
     if inst.flags & InstanceRef::FLAG_COLOR == 0 {
         return None;
     }
     let c = &inst.color;
+    Some([c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
+}
+
+/// Colour of an instance, else of its tree node, else of the nearest coloured ancestor.
+pub(crate) fn node_rgba(session: &Session, guid: &str) -> Option<[f32; 4]> {
+    if let Some(rgba) = instance_rgba(session, guid) {
+        return Some(rgba);
+    }
+    let node = session.get_node(guid)?;
+    let mut color = node.borrow().color.clone();
+    if color.is_none() {
+        let ancestors = node.borrow().ancestors();
+        color = ancestors.iter().find_map(|a| a.borrow().color.clone());
+    }
+    let c = color?;
     Some([c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
 }
 

@@ -59,7 +59,8 @@ pub struct DisplaySettings {
     pub layers_expand_all: u64,
     #[serde(default)]
     pub element_attributes: bool,
-    #[serde(default = "default_true")]
+    /// Outlines of `Element` features (joints, cuts, drills); hidden until asked for.
+    #[serde(default)]
     pub element_interactions: bool,
     #[serde(default = "default_snap_mask")]
     pub snap_mask: u8,
@@ -102,7 +103,7 @@ impl Default for DisplaySettings {
             layers_panel: false,
             layers_expand_all: 0,
             element_attributes: false,
-            element_interactions: true,
+            element_interactions: false,
             snap_mask: SNAP_ALL,
             outlines: false,
             lighting: true,

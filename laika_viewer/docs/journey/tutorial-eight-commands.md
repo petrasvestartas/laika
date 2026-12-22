@@ -89,7 +89,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 | `solid.*` | `14` | `box`, `cylinder`, `sphere`, `cone`, `torus`, `block_with_hole`, `cut_plane`, `pyramid`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `quad_sphere`, `capsule` |
 | `curve.*` | `10` | `point`, `line`, `arrow`, `arc`, `polyline`, `nurbs`, `close`, `circle`, `ellipse`, `parabola` |
 | `surface.*` | `8` | `extrude`, `wave`, `revolve`, `loft`, `sweep1`, `sweep2`, `network`, `four_points` |
-| `element.*` | `3` | `box`, `attributes`, `interactions` |
+| `element.*` | `3` | `box`, `attributes`, `interactions` (typed `Element Features`; joint, cut and drill outlines, off by default) |
 | `transform.*` | `6` | `move`, `copy`, `rotate`, `scale`, `orient3`, `delete` |
 | `gumball.*` | `3` | `align`, `pivot`, `reset` |
 | `array.*` | `4` | `create`, `convert`, `explode`, `copy` |

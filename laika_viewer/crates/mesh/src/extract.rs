@@ -6,8 +6,8 @@ use crate::brep_ext::push_brep;
 use crate::cloud_ext::push_point_cloud;
 use crate::cloud_order::CloudNode;
 use crate::curves::{
-    feature_outline_facing, push_coord_segments, push_line, push_nurbs_curve, push_point,
-    push_polyline, push_raw_segments, resolve_stroke_color,
+    push_element_features, push_line, push_nurbs_curve, push_point, push_polyline,
+    push_raw_segments, resolve_stroke_color,
 };
 use crate::layout::{GpuVertex, MarkerDot, StrokeSegment};
 use crate::mesh_ext::push_mesh;
@@ -25,6 +25,8 @@ pub struct ExtractLimits {
     pub max_segments: usize,
     pub max_points: usize,
     pub brep_vertex_budget: usize,
+    /// Draw `Element` feature outlines.
+    pub element_features: bool,
 }
 
 impl Default for ExtractLimits {
@@ -34,6 +36,7 @@ impl Default for ExtractLimits {
             max_segments: 5_000_000,
             max_points: 12_000_000,
             brep_vertex_budget: 250_000,
+            element_features: true,
         }
     }
 }
@@ -124,21 +127,8 @@ pub fn extract_geometry(
                 }
                 ElementGeometry::None => {}
             }
-            let feat_color = [0.76, 0.18, 0.16, 1.0];
-            for (fi, feat) in elem.features.iter().enumerate().filter(|(_, f)| f.visible) {
-                for poly in &feat.outlines {
-                    push_coord_segments(
-                        &mut out,
-                        &poly.coords,
-                        object_row,
-                        feat_color,
-                        1.5,
-                        feature_outline_facing(poly),
-                        Arrowhead::NONE,
-                        fi as u32,
-                        limits,
-                    )?;
-                }
+            if limits.element_features {
+                push_element_features(&mut out, elem, object_row, limits)?;
             }
         }
         Geometry::PointCloud(cloud) => {
@@ -197,13 +187,8 @@ fn push_obb(
     rgba: [f32; 4],
     lim: ExtractLimits,
 ) -> Result<()> {
-    let (c, ax, ay, az, hs) = (
-        &obb.center,
-        &obb.x_axis,
-        &obb.y_axis,
-        &obb.z_axis,
-        &obb.half_size,
-    );
+    let (c, hs) = (&obb.center, &obb.half_size);
+    let (ax, ay, az) = (&obb.x_axis, &obb.y_axis, &obb.z_axis);
     let corner = |sx: f64, sy: f64, sz: f64| {
         [0, 1, 2].map(|k| c[k] + ax[k] * hs[0] * sx + ay[k] * hs[1] * sy + az[k] * hs[2] * sz)
     };

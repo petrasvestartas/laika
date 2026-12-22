@@ -99,6 +99,17 @@ impl LaikaWorkbench {
                     }
                 };
 
+                if rollup.has_element_features {
+                    let mut shown = self.doc.display.element_interactions;
+                    let switch = ui.checkbox(&mut shown, "Element features");
+                    let hint = "Show the joint, cut and drill outlines of elements";
+                    if switch.on_hover_text(hint).changed() {
+                        actions.push(LayerAction::Cmd(
+                            "element.interactions",
+                            json!({ "enabled": shown }),
+                        ));
+                    }
+                }
                 ScrollArea::vertical()
                     .id_salt("layer-rows")
                     .max_height(tree_h)

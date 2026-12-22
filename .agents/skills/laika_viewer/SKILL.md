@@ -106,7 +106,7 @@ Every command accepts shorthand tokens (`solid.box 0,0,0 180 240 600`), Rhino-st
 | `solid.*` | 14 | `box`, `cylinder`, `sphere`, `cone`, `torus`, `block_with_hole`, `cut_plane`, `pyramid`, `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron`, `quad_sphere`, `capsule` |
 | `curve.*` | 10 | `point`, `line`, `arrow`, `arc`, `polyline`, `nurbs`, `close`, `circle`, `ellipse`, `parabola` |
 | `surface.*` | 8 | `extrude`, `wave`, `revolve`, `loft`, `sweep1`, `sweep2`, `network`, `four_points` |
-| `element.*` | 3 | `box`, `attributes`, `interactions` |
+| `element.*` | 3 | `box`, `attributes`, `interactions` (`Element Features`: joint/cut/drill outlines, off by default) |
 | `text.*` | 1 | `add` (3D prose or OpenType `MATH` `$TeX$` label) |
 | `transform.*` | 6 | `move`, `copy`, `rotate`, `scale`, `orient3`, `delete` |
 | `gumball.*` | 3 | `align` (`world\|object\|cplane`), `pivot`, `reset` |

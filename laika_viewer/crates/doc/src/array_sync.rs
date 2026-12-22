@@ -5,10 +5,10 @@
 use crate::array_refresh::{CopyCtx, copy_style, is_translucent};
 use crate::cache::BatchCache;
 use crate::document::Document;
-use crate::world::{WorldRows, instance_rgba, mat_mul, row_geometry};
+use crate::world::{WorldRows, mat_mul, node_rgba, row_geometry};
 use laika_rs::{AABB, Geometry, Xform};
 use laika_viewer_mesh::{
-    CloudNode, ExtractLimits, FLAG_ALPHA_OVERRIDE, FLAG_CLOSED_SOLID, FLAG_HIDDEN, FLAG_NODE_COLOR,
+    CloudNode, FLAG_ALPHA_OVERRIDE, FLAG_CLOSED_SOLID, FLAG_HIDDEN, FLAG_NODE_COLOR,
     FLAG_POINT_CLOUD, FLAG_WIREFRAME_ONLY, GpuSurfaceSpan, InstanceRow, MarkerDot, NO_PARENT,
     StrokeSegment, split_world_xform,
 };
@@ -66,22 +66,13 @@ impl Document {
             ) else {
                 continue;
             };
-            let node_rgba = instance_rgba(&self.session, &rec.guid).or_else(|| {
-                let n = self.session.get_node(&rec.guid)?;
-                let c = n.borrow().color.clone().or_else(|| {
-                    let up = n.borrow().ancestors();
-                    up.into_iter().find_map(|a| a.borrow().color.clone())
-                })?;
-                Some([c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
-            });
+            let node_rgba = node_rgba(&self.session, &rec.guid);
             let layer = self.layer(rec.layer).map(|l| l.color.to_f32_array());
             let rgba = node_rgba
                 .or(layer)
                 .unwrap_or(self.theme.surface_clay.to_f32_array());
-            let inter = self.display.element_interactions;
-            let lim = ExtractLimits::default();
             let batch = cache
-                .get_or_extract(geo, rgba, edge_rgba, inter, lim)
+                .get_or_extract(geo, rgba, edge_rgba, self.extract_limits())
                 .unwrap_or_default();
             let lo = batch.local_origin_mm;
             let mut base = node_rgba.map_or(0, |_| FLAG_NODE_COLOR);

@@ -229,6 +229,20 @@ fn is_smooth_seam(
     true
 }
 
+/// Normal of the face sample closest to `mid`; runs for every edge segment, so it is a plain loop.
+fn nearest_normal(samples: &[([f32; 3], [f32; 3])], mid: [f32; 3]) -> Option<[f32; 3]> {
+    let mut best_normal = samples.first()?.1;
+    let mut best_distance = f32::INFINITY;
+    for (point, normal) in samples {
+        let distance = dist_sq(*point, mid);
+        if distance < best_distance {
+            best_distance = distance;
+            best_normal = *normal;
+        }
+    }
+    Some(best_normal)
+}
+
 fn edge_face_nrm(
     brep: &BRep,
     samples: &[Vec<([f32; 3], [f32; 3])>],
@@ -239,9 +253,7 @@ fn edge_face_nrm(
 ) -> Option<[f32; 3]> {
     let fi = u_ref.index.max(0) as usize;
     let face_samples = samples.get(fi)?;
-    let (_, ref_n) = *face_samples
-        .iter()
-        .min_by(|a, b| dist_sq(a.0, mid).total_cmp(&dist_sq(b.0, mid)))?;
+    let ref_n = nearest_normal(face_samples, mid)?;
     let ci = brep.pcurve_index(ei, fi, u_ref.orientation);
     if ci >= 0
         && let Some(c2) = brep.m_curves_2d.get(ci as usize)
@@ -249,21 +261,18 @@ fn edge_face_nrm(
         && let Some(s) = face_surface(brep, fi)
     {
         let (t0, t1) = c2.domain();
-        let d_at = |t: f64| {
-            let uv = eval_curve_fast(c2, t);
-            let (p, _) = eval_surface_fast(s, uv[0], uv[1]);
-            dist_sq(p.map(|v| v as f32), mid)
-        };
-        let (ta, tb) = (t0 + frac * (t1 - t0), t1 - frac * (t1 - t0));
-        let nearer_t = if d_at(ta) <= d_at(tb) { ta } else { tb };
-        let uv = eval_curve_fast(c2, nearer_t);
-        let (_, n) = eval_surface_fast(s, uv[0], uv[1]);
+        // The trim curve may run either way along the edge: try both ends, keep the nearer point.
+        let uv_a = eval_curve_fast(c2, t0 + frac * (t1 - t0));
+        let uv_b = eval_curve_fast(c2, t1 - frac * (t1 - t0));
+        let (point_a, normal_a) = eval_surface_fast(s, uv_a[0], uv_a[1]);
+        let (point_b, normal_b) = eval_surface_fast(s, uv_b[0], uv_b[1]);
+        let distance_a = dist_sq(point_a.map(|v| v as f32), mid);
+        let distance_b = dist_sq(point_b.map(|v| v as f32), mid);
+        let a_is_nearer = distance_a <= distance_b;
+        let n = if a_is_nearer { normal_a } else { normal_b };
         if let Some(an) = unit_f32(n.map(|v| v as f32)) {
-            return Some(if dot3(an, ref_n) < 0.0 {
-                an.map(|v| -v)
-            } else {
-                an
-            });
+            let sign = if dot3(an, ref_n) < 0.0 { -1.0 } else { 1.0 };
+            return Some(an.map(|v| v * sign));
         }
     }
     Some(ref_n)

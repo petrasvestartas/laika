@@ -149,3 +149,13 @@ opt-level = 2
 opt-level = "z"
 lto = "thin"
 codegen-units = 1
+
+# Turning solids into triangles is the slow part of opening a scene: build it for speed, not size.
+[profile.release.package.laika_rs]
+opt-level = 3
+
+[profile.release.package.laika-viewer-mesh]
+opt-level = 3
+
+[profile.release.package.laika-viewer-doc]
+opt-level = 3

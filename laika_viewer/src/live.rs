@@ -226,7 +226,7 @@ async fn fetch_checked(url: &str, revs: &mut Revisions) -> Option<Option<Vec<u8>
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn sleep_ms(ms: i32) {
+pub(crate) async fn sleep_ms(ms: i32) {
     let promise = js_sys::Promise::new(&mut |resolve, _| {
         if let Some(win) = web_sys::window() {
             let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
