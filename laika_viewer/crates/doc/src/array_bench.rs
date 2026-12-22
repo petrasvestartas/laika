@@ -50,11 +50,8 @@ fn array(n: usize) -> Document {
 /// Resident set size in MiB (`/proc/self/statm`, 4 KiB pages).
 fn rss_mib() -> f64 {
     let statm = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
-    let pages: f64 = statm
-        .split_whitespace()
-        .nth(1)
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(0.0);
+    let resident = statm.split_whitespace().nth(1).unwrap_or_default();
+    let pages: f64 = resident.parse().unwrap_or(0.0);
     pages * 4096.0 / (1024.0 * 1024.0)
 }
 
@@ -69,10 +66,13 @@ fn median(mut v: Vec<f64>) -> f64 {
 
 fn sizes(var: &str) -> Vec<usize> {
     let raw = std::env::var(var).unwrap_or_else(|_| "100".into());
-    raw.split(',')
-        .filter_map(|s| s.trim().parse::<usize>().ok())
-        .map(|k| k * 1_000)
-        .collect()
+    let mut counts = Vec::new();
+    for word in raw.split(',') {
+        if let Ok(thousands) = word.trim().parse::<usize>() {
+            counts.push(thousands * 1_000);
+        }
+    }
+    counts
 }
 
 /// Median milliseconds of `edit` plus the packet refresh it needs, over `FRAMES` edits.

@@ -98,6 +98,17 @@ pub fn cmd_edit_project(doc: &mut Document, args: &Value) -> Result<CommandOutpu
     })
 }
 
+/// First unused name of `Group 1`, `Group 2`, ...
+fn unused_group_name(doc: &Document) -> String {
+    for number in 1..=4_096 {
+        let name = format!("Group {number}");
+        if doc.session.tree.get_node_by_name(&name).is_none() {
+            return name;
+        }
+    }
+    "Group".to_owned()
+}
+
 pub fn cmd_group_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let raw = args
         .get("name")
@@ -112,10 +123,7 @@ pub fn cmd_group_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> 
         return Err(Error::invalid("select objects before running `group.add`"));
     }
     let name = if raw.is_empty() {
-        (1..=4_096)
-            .map(|i| format!("Group {i}"))
-            .find(|n| doc.session.tree.get_node_by_name(n).is_none())
-            .unwrap_or_else(|| "Group".to_owned())
+        unused_group_name(doc)
     } else if doc.session.tree.get_node_by_name(raw).is_some() {
         return Err(Error::invalid(format!("group `{raw}` already exists")));
     } else {
@@ -179,32 +187,53 @@ pub fn cmd_graph_add_edge(doc: &mut Document, args: &Value) -> Result<CommandOut
     })
 }
 
-fn project_geo(geo: &Geometry, loc: &Xform) -> Option<Geometry> {
-    let span = |pts: &[Point]| {
-        pts.first().map_or(0.0, |p0| {
-            pts.iter().map(|p| p0.distance(p, None)).fold(0.0, f64::max)
-        })
+/// Largest distance from the first point to any other point.
+fn span(points: &[Point]) -> f64 {
+    let Some(first) = points.first() else {
+        return 0.0;
     };
+    let mut largest = 0.0_f64;
+    for point in points {
+        largest = largest.max(first.distance(point, None));
+    }
+    largest
+}
+
+fn control_points(curve: &NurbsCurve) -> Vec<Point> {
+    let indices = 0..curve.cv_count();
+    indices.filter_map(|i| curve.get_cv(i)).collect()
+}
+
+/// Project one geometry; `None` when it is not projectable or collapses to a point.
+fn project_geo(geo: &Geometry, loc: &Xform) -> Option<Geometry> {
     match geo {
         Geometry::Point(p) => Some(Geometry::Point(Rc::new(p.transformed(loc)))),
         Geometry::Line(l) => {
             let out = l.transformed(loc);
-            (span(&[out.start(), out.end()]) > 1.0e-9 * span(&[l.start(), l.end()]))
-                .then(|| Geometry::Line(Rc::new(out)))
+            let old_span = span(&[l.start(), l.end()]);
+            let has_length = span(&[out.start(), out.end()]) > 1.0e-9 * old_span;
+            if !has_length {
+                return None;
+            }
+            Some(Geometry::Line(Rc::new(out)))
         }
         Geometry::Polyline(p) => {
             let out = p.transformed(loc);
-            (span(&out.get_points()) > 1.0e-9 * span(&p.get_points()))
-                .then(|| Geometry::Polyline(Rc::new(out)))
+            let old_span = span(&p.get_points());
+            let has_length = span(&out.get_points()) > 1.0e-9 * old_span;
+            if !has_length {
+                return None;
+            }
+            Some(Geometry::Polyline(Rc::new(out)))
         }
         Geometry::NurbsCurve(c) => {
             let out = c.transformed(loc);
-            let cvs = |nc: &NurbsCurve| {
-                (0..nc.cv_count())
-                    .filter_map(|i| nc.get_cv(i))
-                    .collect::<Vec<_>>()
-            };
-            (span(&cvs(&out)) > 1.0e-9 * span(&cvs(c))).then(|| Geometry::NurbsCurve(Rc::new(out)))
+            let old_span = span(&control_points(c));
+            let has_length = span(&control_points(&out)) > 1.0e-9 * old_span;
+            if !has_length {
+                return None;
+            }
+            Some(Geometry::NurbsCurve(Rc::new(out)))
         }
         Geometry::Mesh(m) => {
             let mut out = m.transformed(loc);

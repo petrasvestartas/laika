@@ -57,17 +57,28 @@ pub fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<[f32; 2]> {
     pts
 }
 
+/// True for the group key of one matrix cell: `row,column`, possibly after an `item/` prefix.
+fn is_cell_key(key: &str) -> bool {
+    let last = key.rsplit('/').next().unwrap_or(key);
+    let Some((row, column)) = last.split_once(',') else {
+        return false;
+    };
+    let is_index = |s: &str| s.parse::<usize>().is_ok();
+    is_index(row) && is_index(column)
+}
+
+/// Every matrix cell as `(fill rectangle, entry glyphs)`, all given as primitive indices.
 fn cells_of(groups: &HashMap<String, Vec<usize>>) -> Vec<(usize, Vec<usize>)> {
-    groups
-        .iter()
-        .filter(|(k, _)| {
-            let last = k.rsplit('/').next().unwrap_or(k);
-            let mut it = last.split(',');
-            let is_idx = |s: &str| s.parse::<usize>().is_ok();
-            matches!((it.next(), it.next(), it.next()), (Some(r), Some(c), None) if is_idx(r) && is_idx(c))
-        })
-        .filter_map(|(_, v)| v.split_first().map(|(r, e)| (*r, e.to_vec())))
-        .collect()
+    let mut cells = Vec::new();
+    for (key, prims) in groups {
+        if !is_cell_key(key) {
+            continue;
+        }
+        if let Some((rect, entry)) = prims.split_first() {
+            cells.push((*rect, entry.to_vec()));
+        }
+    }
+    cells
 }
 
 impl Stage {
@@ -90,22 +101,15 @@ impl Stage {
                 alpha *= ((bottom - (TOP - 60.0)) / 64.0).clamp(0.0, 1.0);
             }
         }
-        let mut out: Vec<DPrim> = o
-            .expr
-            .prims
-            .iter()
-            .enumerate()
-            .map(|(j, p)| {
-                let base = o
-                    .colors
-                    .get(&j)
-                    .map(|c| c.at(now))
-                    .or(p.color)
-                    .unwrap_or(o.color);
-                let a = if o.hidden.contains(&j) { 0.0 } else { alpha };
-                scaled(p, k, ox, oy, with_alpha(base, a))
-            })
-            .collect();
+        let mut out: Vec<DPrim> = Vec::with_capacity(o.expr.prims.len());
+        for (j, p) in o.expr.prims.iter().enumerate() {
+            let base = match o.colors.get(&j) {
+                Some(tween) => tween.at(now),
+                None => p.color.unwrap_or(o.color),
+            };
+            let a = if o.hidden.contains(&j) { 0.0 } else { alpha };
+            out.push(scaled(p, k, ox, oy, with_alpha(base, a)));
+        }
         if !o.hidden.is_empty() {
             let faint = with_alpha(self.color(Some("faint"), "faint"), alpha);
             for (rect, entries) in cells_of(&o.groups) {

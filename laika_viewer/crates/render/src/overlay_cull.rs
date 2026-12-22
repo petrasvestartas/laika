@@ -228,7 +228,12 @@ impl SceneGpu {
         let on: [bool; 3] = core::array::from_fn(|k| f.kinds[k] && has[k] > 0 && o.items[k] > 0);
         let opts = f.opts;
         let solid = opts.style.draws_solids() && opts.style != DisplayStyle::XRay;
-        let work: u32 = (0..3).filter(|&k| on[k]).map(|k| o.items[k]).sum();
+        let mut work = 0_u32;
+        for (is_on, items) in on.into_iter().zip(o.items) {
+            if is_on {
+                work += items;
+            }
+        }
         let [vw, vh] = f.size;
         let anchor = self.rebase.anchor_mm;
         let vp = f
@@ -266,7 +271,9 @@ impl SceneGpu {
             .write_buffer(&o.params, at, bytemuck::cast_slice(&words));
         if let Some(bgs) = o.bgs.as_ref().and_then(|b| b.get(call)) {
             o.encode(enc, bgs, hzb);
-            (0..3).for_each(|k| o.live[k] |= on[k]);
+            for (live, on) in o.live.iter_mut().zip(on) {
+                *live |= on;
+            }
         }
     }
 }

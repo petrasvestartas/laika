@@ -76,10 +76,11 @@ fn random_edit(doc: &mut Document, rng: &mut Rng, groups: &[Node; 2]) {
     let id = doc.records[rng.below(n)].id;
     match rng.below(14) {
         0 => {
-            let ids: Vec<(EntityId, Xform)> = (0..1 + rng.below(3))
-                .map(|_| doc.records[rng.below(n)].clone())
-                .map(|r| (r.id, doc.session.xform(&r.guid)))
-                .collect();
+            let mut ids: Vec<(EntityId, Xform)> = Vec::new();
+            for _ in 0..1 + rng.below(3) {
+                let rec = &doc.records[rng.below(n)];
+                ids.push((rec.id, doc.session.xform(&rec.guid)));
+            }
             let d = Xform::translation(rng.mm(), rng.mm(), rng.mm());
             doc.place_xforms(&d, ids.iter().map(|(i, x)| (*i, x)), rng.below(2) == 0);
         }

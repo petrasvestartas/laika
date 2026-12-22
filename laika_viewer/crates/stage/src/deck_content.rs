@@ -3,7 +3,9 @@
 use crate::deck_matrix_flat::{flat, matrix};
 use crate::deck_net::Cx;
 use crate::deck_types::{Content, ObjSpec, PINNED, RowItem, plain};
-use crate::deck_values::{err, get, list, looks, num, pair, pos, text, written};
+use crate::deck_values::{
+    err, first_key, get, get_bool, get_num, get_pair, get_text, list, looks, pos, text, written,
+};
 use serde_yaml_ng::{Mapping, Value};
 
 pub(crate) const TYPES: [&str; 14] = [
@@ -28,13 +30,16 @@ pub(crate) fn content(m: &Mapping, at: &str, cx: &Cx) -> Result<Content, String>
                     arrow: key == "arrow",
                 })
             }
-            "polyline" | "polygon" => Ok(Content::Polyline {
-                pts: list(v)
-                    .iter()
-                    .map(|p| pos(p, at))
-                    .collect::<Result<_, _>>()?,
-                closed: key == "polygon",
-            }),
+            "polyline" | "polygon" => {
+                let mut pts = Vec::new();
+                for point in list(v) {
+                    pts.push(pos(&point, at)?);
+                }
+                Ok(Content::Polyline {
+                    pts,
+                    closed: key == "polygon",
+                })
+            }
             "drawing" => flat(v, at),
             "cuboid" => {
                 let pts = list(v);
@@ -47,9 +52,9 @@ pub(crate) fn content(m: &Mapping, at: &str, cx: &Cx) -> Result<Content, String>
                 })
             }
             "label" => {
-                let tex = get(m, "tex")
-                    .and_then(text)
-                    .ok_or_else(|| format!("{at}: a label needs `tex`"))?;
+                let Some(tex) = get_text(m, "tex") else {
+                    return err(at, "a label needs `tex`");
+                };
                 Ok(Content::Label {
                     at: pos(v, at)?,
                     tex,
@@ -58,16 +63,16 @@ pub(crate) fn content(m: &Mapping, at: &str, cx: &Cx) -> Result<Content, String>
             "tex" => Ok(Content::Tex(text(v).unwrap_or_default())),
             "text" => Ok(Content::Text(text(v).unwrap_or_default())),
             "code" => Ok(Content::Code(text(v).unwrap_or_default())),
-            "image" => Ok(match v {
-                Value::Mapping(im) => Content::Image {
-                    src: get(im, "src").and_then(text).unwrap_or_default(),
-                    height: get(im, "height").and_then(num).unwrap_or(7.0) as f32,
-                },
-                other => Content::Image {
-                    src: text(other).unwrap_or_default(),
-                    height: 7.0,
-                },
-            }),
+            "image" => {
+                let (src, height) = match v {
+                    Value::Mapping(im) => (get_text(im, "src"), get_num(im, "height")),
+                    other => (text(other), None),
+                };
+                Ok(Content::Image {
+                    src: src.unwrap_or_default(),
+                    height: height.unwrap_or(7.0) as f32,
+                })
+            }
             "matrix" => Ok(Content::Matrix(matrix(v, at, cx)?)),
             _ => {
                 let mut items = Vec::new();
@@ -75,10 +80,10 @@ pub(crate) fn content(m: &Mapping, at: &str, cx: &Cx) -> Result<Content, String>
                     let at = &format!("{at}[{i}]");
                     items.push(match item {
                         Value::Mapping(im) => RowItem {
-                            id: get(im, "id").and_then(text),
+                            id: get_text(im, "id"),
                             content: content(im, at, cx)?,
-                            color: get(im, "color").and_then(text),
-                            width: get(im, "width").and_then(num),
+                            color: get_text(im, "color"),
+                            width: get_num(im, "width"),
                         },
                         other => RowItem {
                             id: None,
@@ -95,6 +100,21 @@ pub(crate) fn content(m: &Mapping, at: &str, cx: &Cx) -> Result<Content, String>
     err(at, format!("an object needs one of {}", TYPES.join(", ")))
 }
 
+/// The matrix as numbers, or `None` when any entry is not a plain number.
+fn numeric_rows(rows: &[Vec<String>]) -> Option<Vec<Vec<f64>>> {
+    let mut table = Vec::new();
+    for row in rows {
+        let mut numbers = Vec::new();
+        for entry in row {
+            let ascii = entry.replace('−', "-");
+            let number: f64 = ascii.trim().parse().ok()?;
+            numbers.push(number);
+        }
+        table.push(numbers);
+    }
+    Some(table)
+}
+
 pub(crate) fn object(v: &Value, at: &str, cx: &mut Cx) -> Result<ObjSpec, String> {
     let Value::Mapping(m) = v else {
         if let Some(t) = text(v) {
@@ -104,69 +124,70 @@ pub(crate) fn object(v: &Value, at: &str, cx: &mut Cx) -> Result<ObjSpec, String
     };
     let label_val = get(m, "label");
     let pinned = label_val.is_some() && get(m, "image").is_some();
-    let is_label = pinned
-        || label_val.is_some()
-            && get(m, "tex").is_some()
-            && TYPES[..6].iter().all(|k| get(m, k).is_none());
-    let content = if let (true, Some(lv)) = (pinned, label_val) {
-        let height = get(m, "height").and_then(num).unwrap_or(7.0);
-        let file = get(m, "image").and_then(text).unwrap_or_default();
+    let has_geometry = first_key(m, &TYPES[..6]).is_some();
+    let has_tex = get(m, "tex").is_some();
+    let is_label = pinned || (label_val.is_some() && has_tex && !has_geometry);
+    let content = if let Some(lv) = label_val
+        && pinned
+    {
+        let height = get_num(m, "height").unwrap_or(7.0);
+        let file = get_text(m, "image").unwrap_or_default();
         Content::Label {
             at: pos(lv, at)?,
             tex: format!("{PINNED}{file}:{height}"),
         }
-    } else if let (true, Some(lv)) = (is_label, label_val) {
+    } else if let Some(lv) = label_val
+        && is_label
+    {
         Content::Label {
             at: pos(lv, at)?,
-            tex: get(m, "tex").and_then(text).unwrap_or_default(),
+            tex: get_text(m, "tex").unwrap_or_default(),
         }
     } else {
         content(m, at, cx)?
     };
-    let id = match (get(m, "id").and_then(text), get(m, "matrix")) {
-        (Some(id), _) => id,
-        (None, Some(Value::String(name))) => name.clone(),
-        (None, Some(Value::Mapping(mm))) => get(mm, "id")
-            .or(get(mm, "of"))
-            .and_then(text)
-            .unwrap_or_else(|| cx.auto()),
-        _ => cx.auto(),
+    // Without an `id`, a matrix lends its own name; anything else gets a generated one.
+    let mut id = get_text(m, "id");
+    if id.is_none() {
+        id = match get(m, "matrix") {
+            Some(Value::String(name)) => Some(name.clone()),
+            Some(Value::Mapping(mm)) => {
+                let name = get(mm, "id").or(get(mm, "of"));
+                name.and_then(text)
+            }
+            _ => None,
+        };
+    }
+    let id = match id {
+        Some(id) => id,
+        None => cx.auto(),
     };
     if let Content::Line { a, b, .. } = &content {
         cx.ends.insert(id.clone(), (written(a), written(b)));
     }
-    if let Content::Matrix(spec) = &content {
-        let number = |entry: &String| entry.replace('−', "-").trim().parse::<f64>().ok();
-        if let Some(rows) = spec
-            .rows
-            .iter()
-            .map(|row| row.iter().map(number).collect())
-            .collect::<Option<Vec<Vec<f64>>>>()
-        {
-            cx.tables.insert(id.clone(), rows);
-        }
+    if let Content::Matrix(spec) = &content
+        && let Some(rows) = numeric_rows(&spec.rows)
+    {
+        cx.tables.insert(id.clone(), rows);
     }
+    let label = if is_label { None } else { get_text(m, "label") };
     Ok(ObjSpec {
         id,
         content,
-        color: get(m, "color").and_then(text),
-        size: get(m, "size").and_then(num),
-        width: get(m, "width").and_then(num),
-        dash: get(m, "dash").and_then(Value::as_bool).unwrap_or(false),
-        align: get(m, "align").and_then(text),
-        at: get(m, "at").and_then(pair),
-        anim: get(m, "anim").and_then(text),
-        label: if is_label {
-            None
-        } else {
-            get(m, "label").and_then(text)
-        },
-        label_color: get(m, "labelcolor").and_then(text),
-        dir: get(m, "dir").and_then(pair),
-        lag: get(m, "lag").and_then(num),
-        gap: get(m, "gap").and_then(num),
-        panel: get(m, "panel").and_then(text),
-        opacity: get(m, "opacity").and_then(num),
+        color: get_text(m, "color"),
+        size: get_num(m, "size"),
+        width: get_num(m, "width"),
+        dash: get_bool(m, "dash").unwrap_or(false),
+        align: get_text(m, "align"),
+        at: get_pair(m, "at"),
+        anim: get_text(m, "anim"),
+        label,
+        label_color: get_text(m, "labelcolor"),
+        dir: get_pair(m, "dir"),
+        lag: get_num(m, "lag"),
+        gap: get_num(m, "gap"),
+        panel: get_text(m, "panel"),
+        opacity: get_num(m, "opacity"),
     })
 }
 
@@ -208,6 +229,8 @@ pub(crate) fn equation(v: &Value, at: &str, cx: &mut Cx) -> Result<ObjSpec, Stri
     if o.id.starts_with("_auto") {
         o.id = o.id.replace("_auto", "eq");
     }
-    o.align = o.align.or(Some("=".into()));
+    if o.align.is_none() {
+        o.align = Some("=".into());
+    }
     Ok(o)
 }

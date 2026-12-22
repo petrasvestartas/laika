@@ -249,13 +249,16 @@ impl ViewportTarget {
         } else {
             let (hp, dn) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
             if !dn {
-                let g_hit = hp
-                    .filter(|p| rect.contains(*p) && !over_nb(*p))
-                    .and_then(|p| {
-                        gizmo?.hit_handle(pointer_ray(doc, &rect, p, vw, vh), &doc.camera, vh)
-                    });
-                state.hovered_gizmo_handle = g_hit;
-                if g_hit.is_some() {
+                let mut hovered_handle = None;
+                if let (Some(p), Some(g)) = (hp, gizmo)
+                    && rect.contains(p)
+                    && !over_nb(p)
+                {
+                    let ray = pointer_ray(doc, &rect, p, vw, vh);
+                    hovered_handle = g.hit_handle(ray, &doc.camera, vh);
+                }
+                state.hovered_gizmo_handle = hovered_handle;
+                if hovered_handle.is_some() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
                 if doc.selection.hovered.is_some() || self.hover.active_osnap.is_some() {

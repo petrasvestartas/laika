@@ -41,11 +41,13 @@ impl LiveConfig {
         {
             return None;
         }
-        let secs = poll
-            .and_then(|s| s.parse::<f64>().ok())
-            .filter(|s| s.is_finite())
-            .map(|s| s.clamp(1.0, 3_600.0))
-            .unwrap_or(DEFAULT_POLL_SECS);
+        let mut secs = DEFAULT_POLL_SECS;
+        if let Some(text) = poll
+            && let Ok(parsed) = text.parse::<f64>()
+            && parsed.is_finite()
+        {
+            secs = parsed.clamp(1.0, 3_600.0);
+        }
         let poll_ms = (secs * 1_000.0).round() as i32;
         let bucket = data_base(data);
         let (manifest_url, base) =
@@ -171,18 +173,20 @@ async fn poll_once(
     if !any_changed || seed_only {
         return None;
     }
-    laika_viewer_io::load_manifest_with(text, &cfg.manifest_url, |f| {
-        let url = item_urls
-            .iter()
-            .find(|(k, _)| k == f)
-            .map(|(_, u)| u.as_str())
-            .unwrap_or(f);
-        cached
-            .get(url)
-            .cloned()
-            .ok_or_else(|| laika_viewer_model::Error::not_found(url))
-    })
-    .ok()
+    let scene = laika_viewer_io::load_manifest_with(text, &cfg.manifest_url, |file| {
+        let mut url = file;
+        for (key, item_url) in &item_urls {
+            if key == file {
+                url = item_url;
+                break;
+            }
+        }
+        match cached.get(url) {
+            Some(bytes) => Ok(bytes.clone()),
+            None => Err(laika_viewer_model::Error::not_found(url)),
+        }
+    });
+    scene.ok()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -217,10 +221,8 @@ async fn fetch_checked(url: &str, revs: &mut Revisions) -> Option<Option<Vec<u8>
     let new_lm = resp.headers().get("last-modified").ok().flatten();
     let buf = JsFuture::from(resp.array_buffer().ok()?).await.ok()?;
     let bytes = js_sys::Uint8Array::new(&buf).to_vec();
-    Some(
-        revs.record_changed(url, new_etag, new_lm, &bytes)
-            .then_some(bytes),
-    )
+    let changed = revs.record_changed(url, new_etag, new_lm, &bytes);
+    Some(changed.then_some(bytes))
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -1,6 +1,6 @@
 //! Step scheduler (`begin`, `finish`, `duration`) and millisecond animation ticker (`tick`).
 
-use crate::deck::{Action, Content, Kind};
+use crate::deck::{Action, Content, Kind, ObjSpec};
 use crate::run_types::{Stage, steps_of};
 
 impl Stage {
@@ -93,15 +93,14 @@ impl Stage {
         1000.0
             * match &a.kind {
                 Kind::Add(objs) => {
-                    if objs
-                        .iter()
-                        .all(|o| matches!(o.content, Content::Point(_) | Content::Label { .. }))
-                    {
+                    let is_small = |o: &ObjSpec| {
+                        matches!(o.content, Content::Point(_) | Content::Label { .. })
+                    };
+                    let is_table =
+                        |o: &ObjSpec| matches!(o.content, Content::Matrix(_) | Content::Row(_));
+                    if objs.iter().all(is_small) {
                         0.4
-                    } else if objs
-                        .iter()
-                        .any(|o| matches!(o.content, Content::Matrix(_) | Content::Row(_)))
-                    {
+                    } else if objs.iter().any(is_table) {
                         0.8
                     } else {
                         0.6

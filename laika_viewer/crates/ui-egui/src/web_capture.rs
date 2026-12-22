@@ -15,35 +15,37 @@ impl LaikaWorkbench {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn save_native_screenshot(&mut self, name: &str) {
-        use laika_viewer_model::Error;
-        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_with_options};
         let [w, h] = self.viewport.as_ref().map_or([1_280, 720], |v| v.size_px);
-        let opts = self.doc.display.to_render_options();
-        let existing_rd = self.viewport.as_ref().map(|v| v.rd.clone());
-        let res = match existing_rd {
-            Some(rd) => Ok(rd),
-            None => RenderDevice::open_headless(),
-        }
-        .and_then(|rd| {
-            let (pkt, _, _) = self.doc.build_scene_packet()?;
-            render_scene_with_options(
-                &rd,
-                &pkt,
-                &self.doc.camera,
-                &self.doc.cplane,
-                w,
-                h,
-                self.doc.theme.viewport_bg,
-                &opts,
-                None,
-            )
-        })
-        .and_then(|rgba| encode_rgba_png(w, h, &rgba))
-        .and_then(|png| std::fs::write(name, png).map_err(|e| Error::io(e.to_string())));
-        match res {
+        match self.write_native_png(name, w, h) {
             Ok(()) => self.ui_state.push_log(format!("Saved `{name}` ({w}x{h})")),
             Err(e) => self.ui_state.push_log(format!("Screenshot failed: {e}")),
         }
+    }
+
+    /// Render on the viewport's GPU device, or on a headless one when no viewport exists yet.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn write_native_png(&self, name: &str, w: u32, h: u32) -> laika_viewer_model::Result<()> {
+        use laika_viewer_model::Error;
+        use laika_viewer_render::{RenderDevice, encode_rgba_png, render_scene_with_options};
+        let rd = match &self.viewport {
+            Some(viewport) => viewport.rd.clone(),
+            None => RenderDevice::open_headless()?,
+        };
+        let (pkt, _, _) = self.doc.build_scene_packet()?;
+        let opts = self.doc.display.to_render_options();
+        let rgba = render_scene_with_options(
+            &rd,
+            &pkt,
+            &self.doc.camera,
+            &self.doc.cplane,
+            w,
+            h,
+            self.doc.theme.viewport_bg,
+            &opts,
+            None,
+        )?;
+        let png = encode_rgba_png(w, h, &rgba)?;
+        std::fs::write(name, png).map_err(|e| Error::io(e.to_string()))
     }
 }
 

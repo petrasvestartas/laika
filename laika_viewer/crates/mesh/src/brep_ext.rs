@@ -9,8 +9,8 @@ use crate::layout::{GpuVertex, STROKE_SURFACE_EDGE, StrokeSegment, pack_rgba8};
 use crate::mesh_ext::triangle_normal;
 use crate::nurbs_eval::{eval_curve_fast, eval_surface_fast, sample_nurbs_curve};
 use crate::octahedral::{NO_FACING, oct32_encode, pack_facing_oct16};
-use laika_rs::BRep;
 use laika_rs::brep::{BRepOrientation, BRepRef};
+use laika_rs::{BRep, NurbsSurface};
 use laika_viewer_model::{Error, Result};
 
 /// BRep display quality matching `laika_rs` CAD display (`5 deg` max turning, `0.001` chord ratio).
@@ -24,19 +24,19 @@ fn bounded_face_meshes(brep: &BRep, vertex_budget: usize) -> Result<Vec<laika_rs
     if brep.m_surfaces.iter().any(|s| s.m_mesh.is_some()) {
         return Ok(brep.face_meshes_q(Some(BREP_QUALITY)));
     }
-    let coarsest = BREP_FALLBACK_QUALITIES[BREP_FALLBACK_QUALITIES.len() - 1];
-    std::iter::once(BREP_QUALITY)
-        .chain(BREP_FALLBACK_QUALITIES)
-        .find_map(|q| brep.face_meshes_q_bounded(q, vertex_budget))
-        .or_else(|| {
-            brep.face_meshes_q_bounded(
-                coarsest,
-                vertex_budget.saturating_mul(BREP_LAST_BUDGET_FACTOR),
-            )
-        })
-        .ok_or_else(|| {
-            Error::out_of_bounds("BRep tessellation exceeds vertex budget at every display quality")
-        })
+    let [coarse, coarsest] = BREP_FALLBACK_QUALITIES;
+    for quality in [BREP_QUALITY, coarse, coarsest] {
+        if let Some(meshes) = brep.face_meshes_q_bounded(quality, vertex_budget) {
+            return Ok(meshes);
+        }
+    }
+    let last_budget = vertex_budget.saturating_mul(BREP_LAST_BUDGET_FACTOR);
+    match brep.face_meshes_q_bounded(coarsest, last_budget) {
+        Some(meshes) => Ok(meshes),
+        None => Err(Error::out_of_bounds(
+            "BRep tessellation exceeds vertex budget at every display quality",
+        )),
+    }
 }
 
 pub(crate) fn push_brep(
@@ -118,11 +118,8 @@ pub(crate) fn push_brep(
         let adj = all_adj.get(ei).map_or(&[][..], Vec::as_slice);
         if adj.len() >= 2 && adj[0].index == adj[1].index {
             let fi = adj[0].index.max(0) as usize;
-            if brep
-                .m_faces
-                .get(fi)
-                .and_then(|f| brep.m_surfaces.get(f.surface_index as usize))
-                .is_some_and(|s| s.is_closed(0) || s.is_closed(1))
+            if let Some(surface) = face_surface(brep, fi)
+                && (surface.is_closed(0) || surface.is_closed(1))
             {
                 continue;
             }
@@ -154,9 +151,12 @@ pub(crate) fn push_brep(
                 [0, 1, 2].map(|k| 0.5 * (p0[k] + p1[k])),
             );
             let facing_oct = if is_closed_solid && adj.len() >= 2 {
-                edge_face_nrm(brep, &face_samples, ei, &adj[0], frac, mid)
-                    .zip(edge_face_nrm(brep, &face_samples, ei, &adj[1], frac, mid))
-                    .map_or(NO_FACING, |(na, nb)| pack_facing_oct16(na, nb))
+                let normal_a = edge_face_nrm(brep, &face_samples, ei, &adj[0], frac, mid);
+                let normal_b = edge_face_nrm(brep, &face_samples, ei, &adj[1], frac, mid);
+                match (normal_a, normal_b) {
+                    (Some(na), Some(nb)) => pack_facing_oct16(na, nb),
+                    _ => NO_FACING,
+                }
             } else {
                 NO_FACING
             };
@@ -181,9 +181,8 @@ fn build_all_edge_faces(brep: &BRep) -> Vec<Vec<BRepRef>> {
         let fo = brep.face_orientation(fi);
         for wr in &brep.m_faces[fi].wires {
             for er in brep.wire_edges(wr) {
-                if let Some(slot) = usize::try_from(er.index)
-                    .ok()
-                    .and_then(|i| table.get_mut(i))
+                if let Ok(edge_index) = usize::try_from(er.index)
+                    && let Some(slot) = table.get_mut(edge_index)
                 {
                     let composed = if fo == er.orientation {
                         BRepOrientation::Forward
@@ -198,6 +197,12 @@ fn build_all_edge_faces(brep: &BRep) -> Vec<Vec<BRepRef>> {
     table
 }
 
+fn face_surface(brep: &BRep, fi: usize) -> Option<&NurbsSurface> {
+    let face = brep.m_faces.get(fi)?;
+    let surface_index = usize::try_from(face.surface_index).ok()?;
+    brep.m_surfaces.get(surface_index)
+}
+
 fn is_smooth_seam(
     brep: &BRep,
     samples: &[Vec<([f32; 3], [f32; 3])>],
@@ -205,14 +210,23 @@ fn is_smooth_seam(
     adj: &[BRepRef],
     pts: &[[f64; 3]],
 ) -> bool {
-    adj[0].index != adj[1].index
-        && [0.25_f64, 0.5, 0.75].into_iter().all(|frac| {
-            let idx = (((pts.len() - 1) as f64 * frac).round() as usize).min(pts.len() - 1);
-            let mid = pts[idx].map(|v| v as f32);
-            edge_face_nrm(brep, samples, ei, &adj[0], frac, mid)
-                .zip(edge_face_nrm(brep, samples, ei, &adj[1], frac, mid))
-                .is_some_and(|(na, nb)| dot3(na, nb) > crate::mesh_ext::CREASE_COS)
-        })
+    if adj[0].index == adj[1].index {
+        return false;
+    }
+    for frac in [0.25_f64, 0.5, 0.75] {
+        let idx = (((pts.len() - 1) as f64 * frac).round() as usize).min(pts.len() - 1);
+        let mid = pts[idx].map(|v| v as f32);
+        let normal_a = edge_face_nrm(brep, samples, ei, &adj[0], frac, mid);
+        let normal_b = edge_face_nrm(brep, samples, ei, &adj[1], frac, mid);
+        let (Some(na), Some(nb)) = (normal_a, normal_b) else {
+            return false;
+        };
+        let is_smooth = dot3(na, nb) > crate::mesh_ext::CREASE_COS;
+        if !is_smooth {
+            return false;
+        }
+    }
+    true
 }
 
 fn edge_face_nrm(
@@ -224,22 +238,15 @@ fn edge_face_nrm(
     mid: [f32; 3],
 ) -> Option<[f32; 3]> {
     let fi = u_ref.index.max(0) as usize;
-    let ref_n = samples
-        .get(fi)?
+    let face_samples = samples.get(fi)?;
+    let (_, ref_n) = *face_samples
         .iter()
-        .min_by(|a, b| dist_sq(a.0, mid).total_cmp(&dist_sq(b.0, mid)))?
-        .1;
+        .min_by(|a, b| dist_sq(a.0, mid).total_cmp(&dist_sq(b.0, mid)))?;
     let ci = brep.pcurve_index(ei, fi, u_ref.orientation);
-    let srf = brep
-        .m_faces
-        .get(fi)
-        .and_then(|f| usize::try_from(f.surface_index).ok())
-        .and_then(|si| brep.m_surfaces.get(si));
     if ci >= 0
-        && let (Some(c2), Some(s)) = (
-            brep.m_curves_2d.get(ci as usize).filter(|c| c.is_valid()),
-            srf,
-        )
+        && let Some(c2) = brep.m_curves_2d.get(ci as usize)
+        && c2.is_valid()
+        && let Some(s) = face_surface(brep, fi)
     {
         let (t0, t1) = c2.domain();
         let d_at = |t: f64| {
@@ -248,7 +255,8 @@ fn edge_face_nrm(
             dist_sq(p.map(|v| v as f32), mid)
         };
         let (ta, tb) = (t0 + frac * (t1 - t0), t1 - frac * (t1 - t0));
-        let uv = eval_curve_fast(c2, if d_at(ta) <= d_at(tb) { ta } else { tb });
+        let nearer_t = if d_at(ta) <= d_at(tb) { ta } else { tb };
+        let uv = eval_curve_fast(c2, nearer_t);
         let (_, n) = eval_surface_fast(s, uv[0], uv[1]);
         if let Some(an) = unit_f32(n.map(|v| v as f32)) {
             return Some(if dot3(an, ref_n) < 0.0 {

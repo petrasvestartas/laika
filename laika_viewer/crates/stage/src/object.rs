@@ -148,23 +148,25 @@ impl Stage {
             (false, true) => prefix,
             (false, false) => format!("{prefix}/{key}"),
         };
-        o.groups
-            .get(&full)
-            .map(|g| (oi, Some(g.clone())))
-            .or_else(|| o.drawing().then_some((oi, None)))
+        match o.groups.get(&full) {
+            Some(group) => Some((oi, Some(group.clone()))),
+            None if o.drawing() => Some((oi, None)),
+            None => None,
+        }
     }
 
     pub(crate) fn make(&mut self, spec: &ObjSpec) -> Obj {
         let label = matches!(spec.content, Content::Label { .. });
         let geo = is_geo(&spec.content);
-        let size = spec.size.map(|s| s as f32).unwrap_or(match &spec.content {
+        let default_size = match &spec.content {
             Content::Label { .. } => 24.0,
             Content::Text(_) => 25.0,
             Content::Code(_) => 19.0,
             Content::Matrix(_) | Content::Row(_) => 30.0,
             Content::Tex(_) => 36.0,
             _ => 34.0,
-        });
+        };
+        let size = spec.size.map_or(default_size, |size| size as f32);
         let color = self.color(spec.color.as_deref(), if geo { "bar" } else { "ink" });
         let (content, dynamic) = self.filled(&spec.content);
         let (expr, groups) = self.compile(&content, size, None);
@@ -184,11 +186,20 @@ impl Stage {
                 }
             }
         }
-        let width = spec.width.map(|w| w as f32).unwrap_or(match spec.content {
+        let default_width = match spec.content {
             Content::Cuboid { .. } => 1.2,
             Content::Point(_) => 2.6,
             _ => 3.2,
-        });
+        };
+        let width = spec.width.map_or(default_width, |width| width as f32);
+        let default_gap = if label { 0.0 } else { 24.0 };
+        let align = match spec.align.as_deref() {
+            Some("=") | Some("eq") | Some("equals") => Align::Equals,
+            Some("left") => Align::Left,
+            None if matches!(spec.content, Content::Code(_)) => Align::Left,
+            _ => Align::Center,
+        };
+        let at = spec.at.map(|[x, y]| [x as f32, y as f32]);
         Obj {
             id: spec.id.clone(),
             content,
@@ -202,24 +213,16 @@ impl Stage {
             hidden,
             colors: HashMap::new(),
             object_tint: None,
-            align: match spec.align.as_deref() {
-                Some("=") | Some("eq") | Some("equals") => Align::Equals,
-                Some("left") => Align::Left,
-                None if matches!(spec.content, Content::Code(_)) => Align::Left,
-                _ => Align::Center,
-            },
-            at: spec.at.map(|a| [a[0] as f32, a[1] as f32]),
-            gap: spec
-                .gap
-                .map(|g| g as f32)
-                .unwrap_or(if label { 0.0 } else { 24.0 }),
-            pos: Tween::fixed(spec.at.map_or([0.0, 0.0], |a| [a[0] as f32, a[1] as f32])),
+            align,
+            at,
+            gap: spec.gap.map_or(default_gap, |gap| gap as f32),
+            pos: Tween::fixed(at.unwrap_or([0.0, 0.0])),
             placed: false,
             fit: 1.0,
             dim: Tween::fixed(0.0),
-            opacity: spec.opacity.map(|o| o as f32).unwrap_or(1.0),
+            opacity: spec.opacity.map_or(1.0, |opacity| opacity as f32),
             geo_from: None,
-            dir: spec.dir.map(|d| [d[0] as f32, d[1] as f32]),
+            dir: spec.dir.map(|[x, y]| [x as f32, y as f32]),
             attach: None,
             boxed: None,
             label_dir: 0,

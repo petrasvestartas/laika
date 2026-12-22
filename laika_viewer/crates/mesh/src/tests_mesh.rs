@@ -87,20 +87,22 @@ fn nurbs_surface_and_curved_vault_mesh_emit_only_outer_and_hole_boundaries() {
     }
     let pts: Vec<Point> = (0..49)
         .map(|k| {
-            let (x, y) = (
-                (k / 7) as f64 * 100.0 - 300.0,
-                (k % 7) as f64 * 100.0 - 300.0,
-            );
+            let x = (k / 7) as f64 * 100.0 - 300.0;
+            let y = (k % 7) as f64 * 100.0 - 300.0;
             Point::new(x, y, 220.0 - 0.0022 * (x * x + y * y))
         })
         .collect();
-    let faces: Vec<Vec<usize>> = (0..36)
-        .filter(|k| !((2..4).contains(&(k / 6)) && (2..4).contains(&(k % 6))))
-        .map(|k| {
-            let a = (k / 6) * 7 + (k % 6);
-            vec![a, a + 7, a + 8, a + 1]
-        })
-        .collect();
+    // 6 x 6 faces over 7 x 7 points, with the middle 2 x 2 faces left open.
+    let mut faces: Vec<Vec<usize>> = Vec::new();
+    for row in 0..6 {
+        for col in 0..6 {
+            let in_hole = (2..4).contains(&row) && (2..4).contains(&col);
+            if !in_hole {
+                let a = row * 7 + col;
+                faces.push(vec![a, a + 7, a + 8, a + 1]);
+            }
+        }
+    }
     let vault = Mesh::from_vertices_and_faces(pts, faces);
     assert_eq!(ext(&Geometry::Mesh(Rc::new(vault))).strokes.len(), 32);
     let cube = Mesh::create_box(100.0, 100.0, 100.0);

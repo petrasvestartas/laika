@@ -79,16 +79,22 @@ impl OverlayCull {
             return;
         }
         let mut key: Vec<wgpu::Buffer> = bufs.iter().map(|b| (*b).clone()).collect();
-        key.extend(pages.iter().flat_map(|p| p.iter().map(|(b, _)| b.clone())));
+        for kind_pages in pages {
+            for (buffer, _) in kind_pages {
+                key.push(buffer.clone());
+            }
+        }
         key.push(self.visible_buf.clone());
         if self.bgs.is_some() && key == self.bound {
             return;
         }
         // A one-item page can still be the vertex-only buffer `SceneGpu::new` made.
-        let vertex_only = self.slots.iter().any(|s| {
-            let list = pages.get(s.kind as usize).copied().unwrap_or_default();
-            list.get(s.page as usize)
-                .is_some_and(|(b, _)| !b.usage().contains(U::STORAGE))
+        let vertex_only = self.slots.iter().any(|slot| {
+            let kind_pages = pages.get(slot.kind as usize).copied().unwrap_or_default();
+            match kind_pages.get(slot.page as usize) {
+                Some((buffer, _)) => !buffer.usage().contains(U::STORAGE),
+                None => false,
+            }
         });
         if vertex_only {
             (self.bgs, self.bound) = (None, Vec::new());
@@ -182,9 +188,10 @@ const MAX_ROW_BOXES: usize = 32_768;
 fn row_boxes(chunks: &[CullChunk], rows: usize) -> Option<Vec<RowBox>> {
     let (mut at, mut out) = (vec![u32::MAX; rows], Vec::<RowBox>::new());
     for c in chunks {
-        let i = at
-            .get_mut(c.row as usize)
-            .filter(|_| c.pad[2] & ALWAYS == 0)?;
+        if c.pad[2] & ALWAYS != 0 {
+            return None;
+        }
+        let i = at.get_mut(c.row as usize)?;
         if *i == u32::MAX {
             *i = out.len() as u32;
             out.push((c.row, c.lo, c.hi, [0; 3]));
@@ -216,8 +223,13 @@ fn world_rows(pkt: &ScenePacket, boxes: &[RowBox], out: &mut Vec<WorldRow>) -> b
         }
         out.push((a, b, *items));
     }
-    out.iter()
-        .all(|(a, b, _)| a.iter().chain(b).all(|v| v.is_finite()))
+    for (lo, hi, _) in out.iter() {
+        let is_finite = lo.iter().chain(hi).all(|v| v.is_finite());
+        if !is_finite {
+            return false;
+        }
+    }
+    true
 }
 
 /// Items of kinds `on` whose row box meets the frustum of `vp` (anchored at `anchor`), and
@@ -251,7 +263,11 @@ pub(crate) fn frustum_work(
         }
         all_in &= !cut;
         if !out {
-            work += (0..3).filter(|&k| on[k]).map(|k| items[k]).sum::<u32>();
+            for (is_on, count) in on.into_iter().zip(items) {
+                if is_on {
+                    work += count;
+                }
+            }
         }
     }
     (work, all_in)

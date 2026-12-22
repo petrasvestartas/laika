@@ -13,16 +13,22 @@ impl Net {
         let solved = self.solve();
         let len = |k: usize| {
             let (_, a, b) = &self.cables[k];
-            (0..3)
-                .map(|d| (solved[*a][d] - solved[*b][d]).powi(2))
-                .sum::<f64>()
-                .sqrt()
+            let [dx, dy, dz] = [0, 1, 2].map(|i| solved[*a][i] - solved[*b][i]);
+            (dx.powi(2) + dy.powi(2) + dz.powi(2)).sqrt()
         };
-        let diag = |v: Vec<f64>| -> Vec<Vec<f64>> {
-            let n = v.len();
-            (0..n)
-                .map(|r| (0..n).map(|c| if r == c { v[r] } else { 0.0 }).collect())
-                .collect()
+        let lengths = || -> Vec<f64> { (0..self.q.len()).map(len).collect() };
+        // Square matrix with `values` on the diagonal and zeros elsewhere.
+        let diag = |values: Vec<f64>| -> Vec<Vec<f64>> {
+            let n = values.len();
+            let mut square = vec![vec![0.0; n]; n];
+            for (i, value) in values.into_iter().enumerate() {
+                square[i][i] = value;
+            }
+            square
+        };
+        // Matrix with one column: every row holds a single value.
+        let column = |values: Vec<f64>| -> Vec<Vec<f64>> {
+            values.into_iter().map(|value| vec![value]).collect()
         };
         let coords = |nodes: &[usize], at: &[[f64; 3]]| -> Vec<Vec<f64>> {
             nodes.iter().map(|&i| at[i].to_vec()).collect()
@@ -48,32 +54,17 @@ impl Net {
                     r"\mathbf{C}_F",
                 ),
                 "Q" => (diag(self.q.clone()), cables, vec![], r"\mathbf{Q}"),
-                "q" => (
-                    self.q.iter().map(|q| vec![*q]).collect(),
-                    cables,
-                    vec![],
-                    r"\mathbf{q}",
-                ),
-                "L" => (
-                    diag((0..self.q.len()).map(len).collect()),
-                    cables,
-                    vec![],
-                    r"\mathbf{L}",
-                ),
-                "l" => (
-                    (0..self.q.len()).map(|k| vec![len(k)]).collect(),
-                    cables,
-                    vec![],
-                    r"\mathbf{l}",
-                ),
-                "f" => (
-                    (0..self.q.len())
-                        .map(|k| vec![len(k) * self.q[k]])
-                        .collect(),
-                    cables,
-                    vec![],
-                    r"\mathbf{f}",
-                ),
+                "q" => (column(self.q.clone()), cables, vec![], r"\mathbf{q}"),
+                "L" => (diag(lengths()), cables, vec![], r"\mathbf{L}"),
+                "l" => (column(lengths()), cables, vec![], r"\mathbf{l}"),
+                "f" => {
+                    // Cable force = length times force density.
+                    let mut forces = lengths();
+                    for (k, force) in forces.iter_mut().enumerate() {
+                        *force *= self.q[k];
+                    }
+                    (column(forces), cables, vec![], r"\mathbf{f}")
+                }
                 "DN" => (
                     self.density(&free, &free),
                     node(&free),
@@ -98,12 +89,7 @@ impl Net {
                     r"\mathbf{x}_F",
                 ),
                 "xN" => (coords(&free, &solved), node(&free), xyz(), r"\mathbf{x}_N"),
-                "p" => (
-                    free.iter().map(|&i| self.load[i].to_vec()).collect(),
-                    node(&free),
-                    xyz(),
-                    r"\mathbf{p}",
-                ),
+                "p" => (coords(&free, &self.load), node(&free), xyz(), r"\mathbf{p}"),
                 "b" => (
                     self.rhs().iter().map(|r| r.to_vec()).collect(),
                     node(&free),
@@ -113,11 +99,12 @@ impl Net {
                 _ => return None,
             };
         let big = rows.len() > 14 || rows.first().is_some_and(|r| r.len() > 14);
+        let mut entries = Vec::with_capacity(rows.len());
+        for row in &rows {
+            entries.push(row.iter().map(|value| num_text(*value)).collect());
+        }
         Some(MatrixSpec {
-            rows: rows
-                .iter()
-                .map(|r| r.iter().map(|v| num_text(*v)).collect())
-                .collect(),
+            rows: entries,
             name: Some(title.into()),
             rowlabels: if big { vec![] } else { row_labels },
             collabels: if big { vec![] } else { col_labels },

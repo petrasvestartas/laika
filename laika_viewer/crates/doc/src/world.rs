@@ -20,18 +20,21 @@ pub(crate) struct WorldRows {
 
 /// The geometry a row draws: the object itself, or the definition an instance places.
 pub fn row_geometry<'a>(session: &'a Session, guid: &str) -> Option<&'a Geometry> {
-    session.get_object(guid).or_else(|| {
-        let inst = session.instance_lookup.get(guid)?;
-        session.definition_lookup.get(&inst.definition_guid)
-    })
+    if let Some(object) = session.get_object(guid) {
+        return Some(object);
+    }
+    let inst = session.instance_lookup.get(guid)?;
+    session.definition_lookup.get(&inst.definition_guid)
 }
 
 /// Colour an instance carries over its definition's (`InstanceRef::FLAG_COLOR`).
 pub(crate) fn instance_rgba(session: &Session, guid: &str) -> Option<[f32; 4]> {
     let inst = session.instance_lookup.get(guid)?;
+    if inst.flags & InstanceRef::FLAG_COLOR == 0 {
+        return None;
+    }
     let c = &inst.color;
-    (inst.flags & InstanceRef::FLAG_COLOR != 0)
-        .then(|| [c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
+    Some([c.r, c.g, c.b, c.a].map(|v| v.clamp(0.0, 1.0)))
 }
 
 /// Guids drawn as rows: `Session::order()` objects, then instances in `objects.instances` order.
@@ -61,7 +64,11 @@ pub(crate) fn mat_mul(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
     let mut out = [0.0; 16];
     for j in 0..4 {
         for i in 0..4 {
-            out[j * 4 + i] = (0..4).fold(0.0, |sum, k| sum + a[k * 4 + i] * b[j * 4 + k]);
+            let mut sum = 0.0;
+            for k in 0..4 {
+                sum += a[k * 4 + i] * b[j * 4 + k];
+            }
+            out[j * 4 + i] = sum;
         }
     }
     out
@@ -118,24 +125,23 @@ impl Document {
             };
             for rec in &self.records {
                 let node = self.session.get_node(&rec.guid);
-                let parent = node
-                    .as_ref()
-                    .and_then(|nd| nd.borrow().parent())
-                    .map_or_else(Xform::identity, |p| {
-                        node_world(&self.session, &p, &mut memo, 0)
-                    });
-                let local = self.session.xforms.get(&rec.guid);
-                fresh
-                    .world
-                    .push(local.map_or_else(|| parent.clone(), |l| &parent * l));
+                let parent_node = node.as_ref().and_then(|nd| nd.borrow().parent());
+                let parent = match parent_node {
+                    Some(p) => node_world(&self.session, &p, &mut memo, 0),
+                    None => Xform::identity(),
+                };
+                let world = match self.session.xforms.get(&rec.guid) {
+                    Some(local) => &parent * local,
+                    None => parent.clone(),
+                };
+                let is_leaf = node.is_none_or(|nd| nd.borrow().children().is_empty());
+                let row_visible = row_label(&self.session, &rec.guid).is_some_and(|l| l.2);
+                let is_visible = row_visible
+                    && row_geometry(&self.session, &rec.guid).is_some_and(Geometry::is_visible);
+                fresh.world.push(world);
                 fresh.parent.push(parent);
-                fresh
-                    .leaf
-                    .push(node.is_none_or(|nd| nd.borrow().children().is_empty()));
-                fresh.visible.push(
-                    row_label(&self.session, &rec.guid).is_some_and(|l| l.2)
-                        && row_geometry(&self.session, &rec.guid).is_some_and(Geometry::is_visible),
-                );
+                fresh.leaf.push(is_leaf);
+                fresh.visible.push(is_visible);
             }
             *rows = fresh;
         }

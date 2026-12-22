@@ -14,9 +14,12 @@ use laika_viewer_render::DisplayStyle;
 
 fn pos_mm(v: f64, name: &str) -> Result<f64> {
     ensure_finite(v, name)?;
-    (0.0 < v && v <= 1.0e8)
-        .then_some(v)
-        .ok_or_else(|| Error::out_of_bounds(format!("`{name}` must be in (0, 1e8] mm")))
+    if v <= 0.0 || v > 1.0e8 {
+        return Err(Error::out_of_bounds(format!(
+            "`{name}` must be in (0, 1e8] mm"
+        )));
+    }
+    Ok(v)
 }
 
 impl Viewer {
@@ -150,9 +153,12 @@ impl Viewer {
     }
 
     fn ids_pivot(&self, ids: &[EntityId]) -> Point {
-        ids.iter()
-            .find_map(|&id| self.doc.entity_world_bounds(id))
-            .map_or_else(|| Point::new(0.0, 0.0, 0.0), |b| b.center())
+        for &id in ids {
+            if let Some(bounds) = self.doc.entity_world_bounds(id) {
+                return bounds.center();
+            }
+        }
+        Point::new(0.0, 0.0, 0.0)
     }
 
     pub fn set_color(&mut self, ids: &[EntityId], rgba: Rgba8) -> usize {
@@ -223,9 +229,10 @@ impl Viewer {
         Ok(())
     }
     pub fn set_section_z(&mut self, z_mm: Option<f64>) -> Result<()> {
-        self.doc.display.section_plane = z_mm
-            .map(|z| ensure_finite(z, "z_mm").map(|_| [0.0, 0.0, -1.0, z]))
-            .transpose()?;
+        if let Some(z) = z_mm {
+            ensure_finite(z, "z_mm")?;
+        }
+        self.doc.display.section_plane = z_mm.map(|z| [0.0, 0.0, -1.0, z]);
         Ok(())
     }
 
@@ -249,13 +256,12 @@ impl Viewer {
     }
 
     pub fn clear_clip_planes(&mut self) -> usize {
-        let ids: Vec<EntityId> = self
-            .doc
-            .records
-            .iter()
-            .filter(|r| is_clipping_plane_name(&r.name))
-            .map(|r| r.id)
-            .collect();
+        let mut ids: Vec<EntityId> = Vec::new();
+        for rec in &self.doc.records {
+            if is_clipping_plane_name(&rec.name) {
+                ids.push(rec.id);
+            }
+        }
         if ids.is_empty() {
             return 0;
         }

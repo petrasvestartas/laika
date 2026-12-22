@@ -1,9 +1,9 @@
 //! Rigid/scale `transform.*` and `select.*` (including `select.lasso` & `Controls`) commands.
 
 use crate::commands_solids::{opt_vec3, req_vec3};
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_f64};
 use laika_rs::{Point, Vector, Xform};
-use laika_viewer_doc::{Document, RowChange, SelectionMode};
+use laika_viewer_doc::{Document, EntityRecord, RowChange, SelectionMode};
 use laika_viewer_geometry::Gizmo;
 use laika_viewer_model::{EntityId, Error, Result, ensure_finite};
 use serde_json::{Value, json};
@@ -51,10 +51,7 @@ pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandO
     if axis_len <= 1.0e-9 {
         return Err(Error::invalid("rotation `axis` cannot be zero"));
     }
-    let deg = args
-        .get("angle_deg")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `angle_deg`"))?;
+    let deg = req_f64(args, "angle_deg", "missing `angle_deg`")?;
     ensure_finite(deg, "angle_deg")?;
     let targets = target_ids(doc, args);
     let copies = doc.selection.copies.clone();
@@ -73,10 +70,7 @@ pub fn cmd_transform_rotate(doc: &mut Document, args: &Value) -> Result<CommandO
 }
 
 pub fn cmd_transform_scale(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let s = args
-        .get("factor")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `factor`"))?;
+    let s = req_f64(args, "factor", "missing `factor`")?;
     ensure_finite(s, "factor")?;
     if !(1.0e-4..=1.0e4).contains(&s) {
         return Err(Error::out_of_bounds(
@@ -106,13 +100,19 @@ pub fn cmd_transform_delete(doc: &mut Document, args: &Value) -> Result<CommandO
     )
 }
 
+/// Whether selection commands may pick `rec`: visible, on a visible layer and not locked.
+pub(crate) fn is_selectable(doc: &Document, rec: &EntityRecord) -> bool {
+    rec.visible && doc.is_layer_visible(rec.layer) && !doc.is_entity_locked(rec.id)
+}
+
 pub fn cmd_select_all(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    doc.selection.selected = doc
-        .records
-        .iter()
-        .filter(|r| r.visible && doc.is_layer_visible(r.layer) && !doc.is_entity_locked(r.id))
-        .map(|r| r.id)
-        .collect();
+    let mut found = Vec::new();
+    for rec in &doc.records {
+        if is_selectable(doc, rec) {
+            found.push(rec.id);
+        }
+    }
+    doc.selection.selected = found;
     doc.selection.sub_target = None;
     let n = doc.selection.selected.len();
     doc.touch_flags();
@@ -166,10 +166,9 @@ pub fn cmd_select_show(doc: &mut Document, _args: &Value) -> Result<CommandOutpu
 }
 
 pub fn cmd_select_by_id(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args
-        .get("id")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| Error::invalid("missing `id`"))?;
+    let Some(raw) = args.get("id").and_then(Value::as_u64) else {
+        return Err(Error::invalid("missing `id`"));
+    };
     let id = EntityId(raw);
     if doc.record(id).is_none() {
         return Err(Error::not_found(format!("EntityId({raw}) not found")));
@@ -225,9 +224,14 @@ pub fn cmd_select_lasso(doc: &mut Document, _args: &Value) -> Result<CommandOutp
 }
 
 pub(crate) fn target_ids(doc: &Document, args: &Value) -> Vec<EntityId> {
-    if let Some(arr) = args.get("ids").and_then(Value::as_array) {
-        arr.iter().filter_map(Value::as_u64).map(EntityId).collect()
-    } else {
-        doc.selection.selected.clone()
+    let Some(values) = args.get("ids").and_then(Value::as_array) else {
+        return doc.selection.selected.clone();
+    };
+    let mut ids = Vec::new();
+    for value in values {
+        if let Some(raw) = value.as_u64() {
+            ids.push(EntityId(raw));
+        }
     }
+    ids
 }

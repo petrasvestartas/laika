@@ -151,13 +151,7 @@ impl ScenePacket {
                 .collect();
         }
         let mut boxes = vec![([f64::MAX; 3], [f64::MIN; 3]); count];
-        let own = self
-            .vertices
-            .iter()
-            .map(|v| (v.object_row as usize, v.position));
-        let pooled = (0..self.row_mesh.len())
-            .flat_map(|r| self.pool.mesh_points(self.mesh_of(r)).map(move |p| (r, p)));
-        for (row, p) in own.chain(pooled) {
+        let mut grow_row_box = |row: usize, p: [f32; 3]| {
             if let (Some(inst), Some(trans)) =
                 (self.instances.get(row), self.world_translations_mm.get(row))
                 && inst.flags & FLAG_HIDDEN == 0
@@ -168,6 +162,14 @@ impl ScenePacket {
                     boxes[row].0[k] = boxes[row].0[k].min(w);
                     boxes[row].1[k] = boxes[row].1[k].max(w);
                 }
+            }
+        };
+        for vertex in &self.vertices {
+            grow_row_box(vertex.object_row as usize, vertex.position);
+        }
+        for row in 0..self.row_mesh.len() {
+            for point in self.pool.mesh_points(self.mesh_of(row)) {
+                grow_row_box(row, point);
             }
         }
         boxes

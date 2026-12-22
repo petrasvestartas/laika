@@ -13,27 +13,12 @@ use std::sync::OnceLock;
 const W: u32 = 960;
 const H: u32 = 540;
 
-/// One label-free device for these tests (debug labels race in the Vulkan loader); `None`
-/// without an adapter, and the tests then return early.
+/// One device for these tests; `None` without an adapter, and the tests then return early.
 pub(crate) fn device() -> Option<RenderDevice> {
     static DEVICE: OnceLock<Option<RenderDevice>> = OnceLock::new();
-    DEVICE.get_or_init(open_quiet).clone()
-}
-
-fn open_quiet() -> Option<RenderDevice> {
-    let inst = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        flags: wgpu::InstanceFlags::empty(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let options = wgpu::RequestAdapterOptions::default();
-    let adapter = pollster::block_on(inst.request_adapter(&options)).ok()?;
-    let limits = wgpu::Limits::default().using_resolution(adapter.limits());
-    let desc = wgpu::DeviceDescriptor {
-        required_limits: limits,
-        ..Default::default()
-    };
-    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
-    Some(RenderDevice::from_parts(device, queue))
+    DEVICE
+        .get_or_init(|| RenderDevice::open_headless().ok())
+        .clone()
 }
 
 /// 24 bricks in an 8 × 3 grid, framed from the top.
@@ -112,7 +97,13 @@ fn selecting_one_copy_highlights_only_that_copy() {
     let mm_px = f64::from(H) / (2.0 * doc.camera.ortho_half_height_mm());
     let reach = b.hx.max(b.hy) * mm_px + 8.0;
     let mut changed = 0;
-    for (i, (a, b)) in plain.as_chunks::<4>().0.iter().zip(lit.as_chunks::<4>().0).enumerate() {
+    for (i, (a, b)) in plain
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(lit.as_chunks::<4>().0)
+        .enumerate()
+    {
         if a != b {
             let (x, y) = ((i as u32 % W) as f64, (i as u32 / W) as f64);
             assert!(
@@ -139,8 +130,13 @@ fn an_array_draws_the_same_pixels_as_its_exploded_plain_copies() {
     let (pkt, _, _) = doc.build_scene_packet().unwrap();
     assert!(pkt.array_rows.is_empty());
     let plain = render(&rd, &doc, &pkt);
-    let differ = (array.as_chunks::<4>().0.iter())
-        .zip(plain.as_chunks::<4>().0)
-        .filter(|(a, b)| a != b);
-    assert_eq!(differ.count(), 0);
+    let (array_pixels, _) = array.as_chunks::<4>();
+    let (plain_pixels, _) = plain.as_chunks::<4>();
+    let mut differing = 0;
+    for (array_pixel, plain_pixel) in array_pixels.iter().zip(plain_pixels) {
+        if array_pixel != plain_pixel {
+            differing += 1;
+        }
+    }
+    assert_eq!(differing, 0);
 }

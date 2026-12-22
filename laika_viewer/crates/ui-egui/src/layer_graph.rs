@@ -112,18 +112,14 @@ impl LaikaWorkbench {
             LayerAction::SelectLayer(lid, add) => {
                 let sub = self.doc.descendant_layers(lid);
                 let lock_map = self.doc.layer_lock_map();
-                let ids: Vec<EntityId> = self
-                    .doc
-                    .records
-                    .iter()
-                    .filter(|r| {
-                        sub.contains(&r.layer)
-                            && r.visible
-                            && !r.locked
-                            && !lock_map.get(&r.layer).copied().unwrap_or(false)
-                    })
-                    .map(|r| r.id)
-                    .collect();
+                let mut ids: Vec<EntityId> = Vec::new();
+                for rec in &self.doc.records {
+                    let layer_locked = lock_map.get(&rec.layer) == Some(&true);
+                    let selectable = rec.visible && !rec.locked && !layer_locked;
+                    if selectable && sub.contains(&rec.layer) {
+                        ids.push(rec.id);
+                    }
+                }
                 if !add {
                     self.doc.selection.selected = ids;
                 } else {

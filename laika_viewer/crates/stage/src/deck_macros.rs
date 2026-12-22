@@ -2,23 +2,24 @@
 
 use crate::deck_net::Cx;
 use crate::deck_types::{Action, Content, Kind, Pos, Scalar, act, plain};
-use crate::deck_values::{err, get, num, num_text, pair, strings, text};
+use crate::deck_values::{
+    err, get, get_bool, get_num, get_pair, get_text, need_text, num_text, strings, text,
+};
 use serde_yaml_ng::Value;
 
 pub(crate) fn project(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, String> {
     let Value::Mapping(m) = v else {
         return err(at, "project: {of: arrow}");
     };
-    let of = get(m, "of").and_then(text).unwrap_or_default();
-    let (tail, tip) = cx
-        .ends
-        .get(&of)
-        .cloned()
-        .ok_or_else(|| format!("{at}: no line or arrow {of} before it"))?;
-    let axes = get(m, "axes")
-        .map(strings)
-        .unwrap_or_else(|| vec!["x".into(), "y".into(), "z".into()]);
-    let parts = get(m, "parts").and_then(text);
+    let of = get_text(m, "of").unwrap_or_default();
+    let Some((tail, tip)) = cx.ends.get(&of).cloned() else {
+        return err(at, format!("no line or arrow {of} before it"));
+    };
+    let axes = match get(m, "axes") {
+        Some(names) => strings(names),
+        None => vec!["x".into(), "y".into(), "z".into()],
+    };
+    let parts = get_text(m, "parts");
     let mut corner = [tail.clone(), tail.clone(), tail];
     let mut out = Vec::new();
     let mut cuboid = plain(
@@ -32,10 +33,9 @@ pub(crate) fn project(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, S
     out.push(act(Kind::Add(vec![cuboid])));
     let mut labels = Vec::new();
     for axis in &axes {
-        let k = ["x", "y", "z"]
-            .iter()
-            .position(|a| a == axis)
-            .ok_or_else(|| format!("{at}: no axis {axis}"))?;
+        let Some(k) = ["x", "y", "z"].iter().position(|name| name == axis) else {
+            return err(at, format!("no axis {axis}"));
+        };
         let from = format!("[x({}), y({}), z({})]", corner[0], corner[1], corner[2]);
         corner[k].clone_from(&tip);
         let to = format!("[x({}), y({}), z({})]", corner[0], corner[1], corner[2]);
@@ -47,7 +47,8 @@ pub(crate) fn project(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, S
         let mut arrow = plain(format!("{of}.{axis}"), edge);
         arrow.color = Some(axis.clone());
         arrow.width = Some(3.2);
-        out.push(act(if out.len() == 1 {
+        // The first arrow grows out of the original one; `out` holds only the cuboid so far.
+        let kind = if out.len() == 1 {
             Kind::Derive {
                 from: of.clone(),
                 obj: Box::new(arrow),
@@ -55,7 +56,8 @@ pub(crate) fn project(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, S
             }
         } else {
             Kind::Add(vec![arrow])
-        }));
+        };
+        out.push(act(kind));
         if let Some(parts) = &parts {
             let label = Content::Label {
                 at: Pos::Expr(format!("mid({from}, {to})")),
@@ -93,11 +95,9 @@ pub(crate) fn walk(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, Stri
     }
     let mut reached: Option<[f64; 3]> = None;
     for arrow in strings(v) {
-        let (tail, tip) = cx
-            .ends
-            .get(&arrow)
-            .cloned()
-            .ok_or_else(|| format!("{at}: no arrow {arrow}"))?;
+        let Some((tail, tip)) = cx.ends.get(&arrow).cloned() else {
+            return err(at, format!("no arrow {arrow}"));
+        };
         let (Some(a), Some(b)) = (cx.home.get(&tail), cx.home.get(&tip)) else {
             return err(at, format!("{arrow} must run between named points"));
         };
@@ -116,19 +116,18 @@ pub(crate) fn walk(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, Stri
 pub(crate) fn node(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>, String> {
     let (name, row, clear) = match v {
         Value::Mapping(m) => (
-            get(m, "of").and_then(text).unwrap_or_default(),
-            get(m, "row").and_then(text),
-            get(m, "clear").and_then(Value::as_bool).unwrap_or(false),
+            get_text(m, "of").unwrap_or_default(),
+            get_text(m, "row"),
+            get_bool(m, "clear").unwrap_or(false),
         ),
         other => (text(other).unwrap_or_default(), None, false),
     };
-    let net = cx
-        .net
-        .as_ref()
-        .ok_or_else(|| format!("{at}: the chapter has no net"))?;
-    let i = net
-        .find(&name)
-        .ok_or_else(|| format!("{at}: the net has no node {name}"))?;
+    let Some(net) = &cx.net else {
+        return err(at, "the chapter has no net");
+    };
+    let Some(i) = net.find(&name) else {
+        return err(at, format!("the net has no node {name}"));
+    };
     let color = if clear { "reset" } else { "accent" };
     let paint = |target: String| {
         let mut a = act(Kind::Color {
@@ -164,21 +163,21 @@ pub(crate) fn eliminate(v: &Value, at: &str, cx: &mut Cx) -> Result<Vec<Action>,
     let Value::Mapping(m) = v else {
         return err(at, "eliminate: {matrix: M, row: 2, with: 1}");
     };
-    let name = get(m, "matrix").and_then(text).unwrap_or_default();
-    let index = |key: &str| {
-        get(m, key)
-            .and_then(num)
-            .map(|n| n as usize)
-            .filter(|n| *n > 0)
+    let name = get_text(m, "matrix").unwrap_or_default();
+    // The deck counts rows from 1, the table from 0.
+    let index = |key: &str| -> Option<usize> {
+        let number = get_num(m, key)? as usize;
+        if number == 0 {
+            return None;
+        }
+        Some(number - 1)
     };
     let (Some(row), Some(pivot)) = (index("row"), index("with")) else {
         return err(at, "needs `row` and `with`, counted from 1");
     };
-    let (row, pivot) = (row - 1, pivot - 1);
-    let table = cx
-        .tables
-        .get_mut(&name)
-        .ok_or_else(|| format!("{at}: no numeric matrix {name}"))?;
+    let Some(table) = cx.tables.get_mut(&name) else {
+        return err(at, format!("no numeric matrix {name}"));
+    };
     if row >= table.len() || pivot >= table.len() || table[pivot][pivot] == 0.0 {
         return err(at, "has no such rows, or a zero pivot");
     }
@@ -213,15 +212,12 @@ pub(crate) fn multiply(v: &Value, at: &str) -> Result<Vec<Action>, String> {
     let Value::Mapping(m) = v else {
         return err(at, "multiply: {left: A, right: B, into: C, entry: [0, 0]}");
     };
-    let name = |key: &str| {
-        get(m, key)
-            .and_then(text)
-            .ok_or_else(|| format!("{at}: needs `{key}`"))
+    let left = need_text(m, "left", at)?;
+    let right = need_text(m, "right", at)?;
+    let into = need_text(m, "into", at)?;
+    let Some([r, c]) = get_pair(m, "entry") else {
+        return err(at, "needs `entry: [row, column]`");
     };
-    let (left, right, into) = (name("left")?, name("right")?, name("into")?);
-    let [r, c] = get(m, "entry")
-        .and_then(pair)
-        .ok_or_else(|| format!("{at}: needs `entry: [row, column]`"))?;
     let (row, column) = (format!("{left}[{r},:]"), format!("{right}[:,{c}]"));
     let paint = |target: &String, color: &str, with: bool| {
         let mut a = act(Kind::Color {

@@ -3,7 +3,7 @@
 
 use crate::commands_edit::target_ids;
 pub use crate::commands_measure_ext::{P_DIST, cmd_measure_bounding_box, cmd_measure_distance};
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_f64};
 use laika_rs::Geometry;
 use laika_viewer_doc::Document;
 use laika_viewer_geometry::{CPlane, StandardView};
@@ -157,10 +157,7 @@ pub fn cmd_view_shadows(doc: &mut Document, args: &Value) -> Result<CommandOutpu
 }
 
 pub fn cmd_view_opacity(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args
-        .get("opacity")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `opacity` in [0.05, 1.0]"))?;
+    let raw = req_f64(args, "opacity", "missing `opacity` in [0.05, 1.0]")?;
     ensure_finite(raw, "opacity")?;
     if !(0.05..=1.0).contains(&raw) {
         return Err(Error::out_of_bounds("`opacity` must be in [0.05, 1.0]"));

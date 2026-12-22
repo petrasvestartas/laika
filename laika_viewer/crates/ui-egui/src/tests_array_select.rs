@@ -109,12 +109,11 @@ fn window_around_one_copy_selects_that_copy_and_its_drag_moves_only_it() {
         index: 1,
     });
     let g = doc.active_gizmo_with_packet(&pkt).unwrap();
-    let before = [0, 2].map(|k| {
-        doc.copy_world_xform(CopyRef {
-            entity: arr,
-            index: k,
-        })
-    });
+    let copy_matrix = |doc: &Document, index: u32| {
+        let copy = CopyRef { entity: arr, index };
+        doc.copy_world_xform(copy).unwrap().m
+    };
+    let before = [copy_matrix(&doc, 0), copy_matrix(&doc, 2)];
     let (x0, dn, tx) = (
         g.origin_mm[0],
         [0.0, 0.0, -1.0],
@@ -124,26 +123,11 @@ fn window_around_one_copy_selects_that_copy_and_its_drag_moves_only_it() {
     let mut s = GizmoDragSession::begin(&doc, &g, tx, ray(x0), 600.0).unwrap();
     assert!(s.update(&mut doc, ray(x0 + 55.0), false));
     s.finish(&mut doc);
-    let moved = doc
-        .copy_world_xform(CopyRef {
-            entity: arr,
-            index: 1,
-        })
-        .unwrap();
-    assert!((moved.m[12] - 355.0).abs() < 1e-6, "{}", moved.m[12]);
-    let after = [0, 2].map(|k| {
-        doc.copy_world_xform(CopyRef {
-            entity: arr,
-            index: k,
-        })
-    });
-    assert_eq!(before.map(|x| x.unwrap().m), after.map(|x| x.unwrap().m));
+    let moved_x = copy_matrix(&doc, 1)[12];
+    assert!((moved_x - 355.0).abs() < 1e-6, "{moved_x}");
+    let after = [copy_matrix(&doc, 0), copy_matrix(&doc, 2)];
+    assert_eq!(before, after);
     assert!(doc.undo().unwrap());
-    let back = doc
-        .copy_world_xform(CopyRef {
-            entity: arr,
-            index: 1,
-        })
-        .unwrap();
-    assert!((back.m[12] - 300.0).abs() < 1e-6);
+    let undone_x = copy_matrix(&doc, 1)[12];
+    assert!((undone_x - 300.0).abs() < 1e-6);
 }

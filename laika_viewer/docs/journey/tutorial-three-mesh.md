@@ -160,17 +160,17 @@ Point clouds, bounding-box queries, and survey-coordinate transforms all touch l
 - **Control-hull bounds (`bounds_fast.rs`):** `fast_geometry_bounds` envelopes NURBS curves/surfaces and `BRep`s via their control points (by the convex-hull property of non-negative rational B-splines) and scans up to `65,536` strided points on `PointCloud`s.
 - **Split `f64` rebasing (`rebase.rs`):** `split_world_xform` separates the `3×3` linear part into `[f32; 16]` and keeps `[f64; 3]` world translations; `AnchorRebase` updates `anchor_mm` only when the camera moves beyond `REANCHOR_STEP_MM = 50_000.0` (`50 m`), keeping `f32` offsets within `1 ULP ≤ 2⁻⁸ mm ≈ 3.91 µm`.
 
-### 2D `pcurve` seam disambiguation and inline `EdgeEntry` crease welding (`crates/mesh/src/brep_ext.rs:201:262`, `crates/mesh/src/mesh_edges.rs:11:45`, `94:138`)
+### 2D `pcurve` seam disambiguation and inline `EdgeEntry` crease welding (`crates/mesh/src/brep_ext.rs:206:270`, `crates/mesh/src/mesh_edges.rs:11:45`, `94:138`)
 
 Clean CAD wireframes show outer boundaries and sharp creases while hiding smooth surface seams and flat triangulation diagonals. `brep_ext.rs` tests analytic surface normals along 2D parameter-space trim curves, and `mesh_edges.rs` welds polygon rings in a quantized hash map.
 
 ![Trimmed BRep 2D pcurve quartile test and oct16×2 crease culling](../screenshots/tutorials/explain-03-brep-creases.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 201–262 of `crates/mesh/src/brep_ext.rs`. Type the full file in [Step 14 · `brep_ext.rs`](#step-14-cratesmeshsrcbrep_extrs).
+    Read-only excerpt: lines 206–270 of `crates/mesh/src/brep_ext.rs`. Type the full file in [Step 14 · `brep_ext.rs`](#step-14-cratesmeshsrcbrep_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:201:262"
+--8<-- "laika_viewer/crates/mesh/src/brep_ext.rs:206:270"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"

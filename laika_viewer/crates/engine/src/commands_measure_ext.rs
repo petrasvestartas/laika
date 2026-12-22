@@ -181,18 +181,31 @@ fn mesh_world_area(mesh: &Mesh, place: &Xform) -> f64 {
 }
 
 fn face_world_area(mesh: &Mesh, face: usize, place: &Xform) -> f64 {
-    let at = |k: usize| mesh.vertex_point(k).map(|p| p.transformed(place));
-    let tri = |[a, b, c]: [usize; 3]| Some([at(a)?, at(b)?, at(c)?]);
-    let tris: Vec<[Point; 3]> =
-        if let Some(cached) = mesh.triangulation.get(&face).filter(|t| !t.is_empty()) {
-            cached.iter().filter_map(|&ks| tri(ks)).collect()
-        } else {
-            let cs = mesh.face.get(&face).map_or(&[][..], Vec::as_slice);
-            (1..cs.len().saturating_sub(1))
-                .filter_map(|i| tri([cs[0], cs[i], cs[i + 1]]))
-                .collect()
-        };
-    let cached = mesh.triangulation.get(&face).is_some_and(|t| !t.is_empty());
+    let world_triangle = |[a, b, c]: [usize; 3]| -> Option<[Point; 3]> {
+        let a = mesh.vertex_point(a)?.transformed(place);
+        let b = mesh.vertex_point(b)?.transformed(place);
+        let c = mesh.vertex_point(c)?.transformed(place);
+        Some([a, b, c])
+    };
+    let mut corner_triples = Vec::new();
+    let mut cached = false;
+    if let Some(stored) = mesh.triangulation.get(&face)
+        && !stored.is_empty()
+    {
+        corner_triples.clone_from(stored);
+        cached = true;
+    } else if let Some(ring) = mesh.face.get(&face) {
+        // No stored triangles: fan out from the first corner.
+        for i in 1..ring.len().saturating_sub(1) {
+            corner_triples.push([ring[0], ring[i], ring[i + 1]]);
+        }
+    }
+    let mut tris = Vec::new();
+    for corners in corner_triples {
+        if let Some(triangle) = world_triangle(corners) {
+            tris.push(triangle);
+        }
+    }
     let (mut summed, mut unsigned) = (Vector::new(0.0, 0.0, 0.0), 0.0_f64);
     for [a, b, c] in &tris {
         let cr = (b - a).cross(&(c - a));

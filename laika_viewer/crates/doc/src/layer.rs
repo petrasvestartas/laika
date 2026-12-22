@@ -55,14 +55,12 @@ impl Document {
                 continue;
             }
             out.push(curr);
-            let mut children: Vec<LayerId> = self
-                .layers
-                .iter()
-                .filter(|l| l.parent == Some(curr))
-                .map(|l| l.id)
-                .collect();
-            children.reverse();
-            stack.extend(children);
+            // Pushed last to first, so the first child is popped first.
+            for layer in self.layers.iter().rev() {
+                if layer.parent == Some(curr) {
+                    stack.push(layer.id);
+                }
+            }
         }
         out
     }
@@ -74,12 +72,12 @@ impl Document {
             return Err(Error::not_found(format!("LayerId({}) not found", id.0)));
         };
         layer.color = color;
-        let guids: Vec<String> = self
-            .records
-            .iter()
-            .filter(|r| sub.contains(&r.layer))
-            .map(|r| r.guid.clone())
-            .collect();
+        let mut guids = Vec::new();
+        for rec in &self.records {
+            if sub.contains(&rec.layer) {
+                guids.push(rec.guid.clone());
+            }
+        }
         for guid in guids {
             if let Some(node) = self.session.get_node(&guid) {
                 let _ = self.session.set_node_color(&node, None);
@@ -145,12 +143,12 @@ impl Document {
             let new_parent = if old_lid == id {
                 src_root.parent
             } else {
-                old.parent.and_then(|p| {
-                    id_map
-                        .iter()
-                        .find_map(|&(k, v)| (k == p).then_some(v))
-                        .or(Some(p))
-                })
+                // A parent inside the subtree was copied before: point at its copy.
+                let copied = id_map.iter().find(|pair| Some(pair.0) == old.parent);
+                match copied {
+                    Some(&(_, copy)) => Some(copy),
+                    None => old.parent,
+                }
             };
             let new_name = if old_lid == id {
                 format!("{} Copy", old.name)

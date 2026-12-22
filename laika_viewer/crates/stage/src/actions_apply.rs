@@ -1,8 +1,11 @@
 //! Structural Stage action execution (`Add`, `Remove`, `Clear`, `Morph`, `Set`).
 
-use crate::deck::{Action, Content, Kind, MatrixSpec, Pos, plain};
+use crate::deck::{Action, Content, Kind, MatrixSpec, Pos, RowItem, plain};
 use crate::run_types::{Anim, Fx, Stage, Style};
-use std::collections::HashSet;
+/// True when a box target such as `M`, `M[0,1]` or `M{x}` points at the object `id`.
+fn points_at_object(target: &str, id: &str) -> bool {
+    target == id || target.starts_with(&format!("{id}[")) || target.starts_with(&format!("{id}{{"))
+}
 
 impl Stage {
     pub(crate) fn apply(&mut self, a: &Action, now: f64, animate: bool) {
@@ -90,21 +93,16 @@ impl Stage {
                     gone.push(id.clone());
                     gone.push(format!("{id}.label"));
                 }
-                let boxed: Vec<String> = self
-                    .objs
-                    .iter()
-                    .filter(|o| {
-                        o.boxed.as_ref().is_some_and(|(t, _)| {
-                            gone.iter().any(|g| {
-                                t == g
-                                    || t.starts_with(&format!("{g}["))
-                                    || t.starts_with(&format!("{g}{{"))
-                            })
-                        })
-                    })
-                    .map(|o| o.id.clone())
-                    .collect();
-                gone.extend(boxed);
+                // A box disappears together with the object it frames.
+                let mut boxes: Vec<String> = Vec::new();
+                for o in &self.objs {
+                    if let Some((target, _)) = &o.boxed
+                        && gone.iter().any(|id| points_at_object(target, id))
+                    {
+                        boxes.push(o.id.clone());
+                    }
+                }
+                gone.extend(boxes);
                 for id in gone {
                     if let Some(i) = self.find(&id) {
                         if self.objs[i].geo() {
@@ -123,12 +121,12 @@ impl Stage {
                 self.relayout(now, animate);
             }
             Kind::Clear => {
-                let ids: Vec<String> = self
-                    .objs
-                    .iter()
-                    .filter(|o| o.block() || o.boxed.is_some())
-                    .map(|o| o.id.clone())
-                    .collect();
+                let mut ids: Vec<String> = Vec::new();
+                for o in &self.objs {
+                    if o.block() || o.boxed.is_some() {
+                        ids.push(o.id.clone());
+                    }
+                }
                 for id in ids {
                     if let Some(i) = self.find(&id) {
                         let draws = self.snapshot(i, now);
@@ -188,31 +186,36 @@ impl Stage {
         let mut content = self.objs[i].content.clone();
         let spec: Option<&mut MatrixSpec> = match (&mut content, &item) {
             (Content::Matrix(m), None) => Some(m),
-            (Content::Row(items), Some(it)) => items
-                .iter_mut()
-                .find(|x| x.id.as_deref() == Some(it))
-                .and_then(|x| match &mut x.content {
-                    Content::Matrix(m) => Some(m),
+            (Content::Row(items), Some(it)) => {
+                let named = items.iter_mut().find(|x| x.id.as_deref() == Some(it));
+                match named {
+                    Some(RowItem {
+                        content: Content::Matrix(m),
+                        ..
+                    }) => Some(m),
                     _ => None,
-                }),
+                }
+            }
             _ => None,
         };
         if let Some(m) = spec
-            && let Some(cell) = m.rows.get_mut(rc[0]).and_then(|r| r.get_mut(rc[1]))
+            && let Some(row) = m.rows.get_mut(rc[0])
+            && let Some(cell) = row.get_mut(rc[1])
         {
             *cell = value.to_owned();
         }
-        let hidden_before = self.objs[i].hidden.clone();
+        let mut hidden = self.objs[i].hidden.clone();
         self.morph_to(i, content, &[], now, dur, animate);
         let cell = match &item {
             Some(it) => format!("{it}/{},{}", rc[0], rc[1]),
             None => format!("{},{}", rc[0], rc[1]),
         };
-        let shown = self.objs[i].groups.get(&cell);
-        let keep: HashSet<usize> = hidden_before
-            .into_iter()
-            .filter(|j| !shown.is_some_and(|g| g.contains(j)))
-            .collect();
-        self.objs[i].hidden = keep;
+        // What was hidden stays hidden, except the cell that just got its value.
+        if let Some(shown) = self.objs[i].groups.get(&cell) {
+            for j in shown {
+                hidden.remove(j);
+            }
+        }
+        self.objs[i].hidden = hidden;
     }
 }

@@ -4,8 +4,16 @@ use crate::deck_net::{Cx, net};
 use crate::deck_palette::{chapter_palette, parse_overrides};
 use crate::deck_step::step;
 use crate::deck_types::{CameraSpec, Chapter, Grid, Index, Slide, Step, Theme};
-use crate::deck_values::{camera, err, get, list, num, pair, strings, text};
-use serde_yaml_ng::Value;
+use crate::deck_values::{
+    camera, err, get, get_bool, get_list, get_num, get_pair, get_strings, get_text, list, num, text,
+};
+use serde_yaml_ng::{Mapping, Value};
+
+/// The `title` of a deck or chapter; `name` is accepted in its place.
+fn title(m: &Mapping) -> String {
+    let value = get(m, "title").or(get(m, "name"));
+    value.and_then(text).unwrap_or_default()
+}
 
 /// Parse `index.yaml` into a Stage `Index`.
 pub fn index(src: &str) -> Result<Index, String> {
@@ -13,21 +21,19 @@ pub fn index(src: &str) -> Result<Index, String> {
     let Value::Mapping(m) = &v else {
         return err("index", "expected a map");
     };
-    let chapters = get(m, "chapters").map(strings).unwrap_or_default();
+    let chapters = get_strings(m, "chapters");
     if chapters.is_empty() {
         return err("index", "lists no chapters");
     }
-    let theme = match get(m, "theme").and_then(text) {
-        Some(t) => {
-            Some(Theme::parse(&t).ok_or_else(|| format!("index: theme {t}: light or dark"))?)
+    let mut theme = None;
+    if let Some(name) = get_text(m, "theme") {
+        theme = Theme::parse(&name);
+        if theme.is_none() {
+            return err("index", format!("theme {name}: light or dark"));
         }
-        None => None,
-    };
+    }
     Ok(Index {
-        title: get(m, "title")
-            .or(get(m, "name"))
-            .and_then(text)
-            .unwrap_or_default(),
+        title: title(m),
         chapters,
         theme,
     })
@@ -53,10 +59,10 @@ pub fn chapter(src: &str, name: &str) -> Result<Chapter, String> {
     }
     let grid = match get(m, "grid") {
         Some(Value::Mapping(g)) => Some(Grid {
-            center: get(g, "center").and_then(pair).unwrap_or([0.0, 0.0]),
-            size: get(g, "size").and_then(num).unwrap_or(10.0),
-            step: get(g, "step").and_then(num).unwrap_or(1.0),
-            z: get(g, "z").and_then(num).unwrap_or(0.0),
+            center: get_pair(g, "center").unwrap_or([0.0, 0.0]),
+            size: get_num(g, "size").unwrap_or(10.0),
+            step: get_num(g, "step").unwrap_or(1.0),
+            z: get_num(g, "z").unwrap_or(0.0),
         }),
         Some(Value::Bool(true)) => Some(Grid {
             center: [0.0, 0.0],
@@ -87,28 +93,18 @@ pub fn chapter(src: &str, name: &str) -> Result<Chapter, String> {
         cx.home = points.iter().cloned().collect();
     }
     let mut slides = Vec::new();
-    for (si, s) in get(m, "slides")
-        .map(list)
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-    {
+    for (si, s) in get_list(m, "slides").iter().enumerate() {
         let Value::Mapping(sm) = s else {
             return err(name, format!("slide {} is not a map", si + 1));
         };
         let mut steps = Vec::new();
-        for (ti, t) in get(sm, "steps")
-            .map(list)
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-        {
+        for (ti, t) in get_list(sm, "steps").iter().enumerate() {
             let at = format!("{name} slide {} step {}", si + 1, ti + 1);
             let Value::Mapping(tm) = t else {
                 return err(&at, "a step is a map with `say` and `do`");
             };
             steps.push(Step {
-                say: get(tm, "say").and_then(text),
+                say: get_text(tm, "say"),
                 actions: step(tm, &at, &mut cx)?,
             });
         }
@@ -119,8 +115,8 @@ pub fn chapter(src: &str, name: &str) -> Result<Chapter, String> {
             });
         }
         slides.push(Slide {
-            title: get(sm, "title").and_then(text).unwrap_or_default(),
-            keep: get(sm, "keep").and_then(Value::as_bool).unwrap_or(false),
+            title: get_text(sm, "title").unwrap_or_default(),
+            keep: get_bool(sm, "keep").unwrap_or(false),
             steps,
         });
     }
@@ -128,10 +124,7 @@ pub fn chapter(src: &str, name: &str) -> Result<Chapter, String> {
         return err(name, "has no slides");
     }
     Ok(Chapter {
-        title: get(m, "title")
-            .or(get(m, "name"))
-            .and_then(text)
-            .unwrap_or_default(),
+        title: title(m),
         palette,
         overrides,
         points,
@@ -139,7 +132,7 @@ pub fn chapter(src: &str, name: &str) -> Result<Chapter, String> {
             Some(c) => camera(c, name)?,
             None => CameraSpec::default(),
         },
-        split: get(m, "split").and_then(num).unwrap_or(0.46) as f32,
+        split: get_num(m, "split").unwrap_or(0.46) as f32,
         grid,
         slides,
     })

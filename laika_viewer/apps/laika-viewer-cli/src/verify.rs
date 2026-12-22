@@ -98,9 +98,8 @@ pub fn verify_all_thirteen_stages() -> Result<(), String> {
 }
 
 fn copy_file(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> Result<(), String> {
-    std::fs::copy(src, dst)
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    std::fs::copy(src, dst).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn materialize_stage(
@@ -235,11 +234,12 @@ fn detect_host_triple() -> Result<String, String> {
         .output()
         .map_err(|e| format!("failed to run `rustc -vV`: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
-    stdout
-        .lines()
-        .find_map(|l| l.strip_prefix("host: ").map(str::trim))
-        .map(str::to_owned)
-        .ok_or_else(|| "could not parse host triple from `rustc -vV`".to_owned())
+    for line in stdout.lines() {
+        if let Some(triple) = line.strip_prefix("host: ") {
+            return Ok(triple.trim().to_owned());
+        }
+    }
+    Err("could not parse host triple from `rustc -vV`".to_owned())
 }
 
 fn run_cargo(cwd: &Path, shared_target: &Path, args: &[&str]) -> Result<(), String> {
@@ -250,7 +250,8 @@ fn run_cargo(cwd: &Path, shared_target: &Path, args: &[&str]) -> Result<(), Stri
         .args(args)
         .status()
         .map_err(|e| e.to_string())?;
-    st.success()
-        .then_some(())
-        .ok_or_else(|| format!("cargo {:?} failed in {}", args, cwd.display()))
+    if !st.success() {
+        return Err(format!("cargo {:?} failed in {}", args, cwd.display()));
+    }
+    Ok(())
 }

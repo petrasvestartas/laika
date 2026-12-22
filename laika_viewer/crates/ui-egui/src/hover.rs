@@ -44,14 +44,18 @@ pub fn apply_harvested_hover(
     hit: Option<PickHit>,
 ) -> bool {
     let hit = hit.filter(|h| !doc.selection.contains(h.entity) && is_selectable(doc, h.entity));
-    let copy = hit.and_then(|h| {
-        h.index.map(|index| CopyRef {
-            entity: h.entity,
-            index,
-        })
-    });
-    let next_copy = copy.filter(|&c| !doc.selection.contains_copy(c));
-    let next = hit.filter(|h| h.index.is_none()).map(|h| h.entity);
+    let (mut next, mut next_copy) = (None, None);
+    if let Some(h) = hit {
+        let entity = h.entity;
+        if let Some(index) = h.index {
+            let copy = CopyRef { entity, index };
+            if !doc.selection.contains_copy(copy) {
+                next_copy = Some(copy);
+            }
+        } else {
+            next = Some(entity);
+        }
+    }
     let sel = &mut doc.selection;
     if next == sel.hovered && next_copy == sel.hovered_copy {
         return false;
@@ -83,11 +87,12 @@ pub(crate) fn collect_packet_snaps(
     };
     let has_spans = pkt.row_spans.len() == pkt.instances.len();
     let has_bounds = pkt.local_bounds.len() == pkt.instances.len();
-    let view_cull = vp_px.filter(|_| has_bounds).map(|[vw, vh]| {
+    let mut view_cull = None;
+    if has_bounds && let Some([vw, vh]) = vp_px {
         let anchor = doc.camera.target_mm();
         let mvp = doc.camera.view_proj_anchored(vw / vh.max(1.0), anchor);
-        (anchor, mvp, vw, vh)
-    });
+        view_cull = Some((anchor, mvp, vw, vh));
+    }
     let mut out = Vec::with_capacity(512);
     fn push(out: &mut Vec<SnapCandidate>, sec: Option<[f64; 4]>, kind: SnapKind, p: [f64; 3]) {
         if section_ok(sec, p) && out.len() < 4_096 {
@@ -103,12 +108,12 @@ pub(crate) fn collect_packet_snaps(
         }
         if let Some((ref anchor, ref mvp, vw, vh)) = view_cull {
             let pad = 48.0;
-            let on_screen = project_row_screen_aabb(pkt, r, *anchor, mvp, vw, vh).is_some_and(
-                |(s_lo, s_hi)| {
-                    s_hi[0] >= -pad && s_lo[0] <= vw + pad && s_hi[1] >= -pad && s_lo[1] <= vh + pad
-                },
-            );
-            if !on_screen {
+            let Some((lo, hi)) = project_row_screen_aabb(pkt, r, *anchor, mvp, vw, vh) else {
+                continue;
+            };
+            let x_on_screen = hi[0] >= -pad && lo[0] <= vw + pad;
+            let y_on_screen = hi[1] >= -pad && lo[1] <= vh + pad;
+            if !x_on_screen || !y_on_screen {
                 continue;
             }
         }

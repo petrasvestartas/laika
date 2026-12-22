@@ -75,17 +75,17 @@ pub use laika_viewer_doc as doc;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### Shape-keyed `BatchCache`, `O(tree_depth)` `world_xform` & two-revision sync (`crates/doc/src/cache.rs:15:152`, `crates/doc/src/ext.rs:20:69`, `crates/doc/src/bounds.rs:124:159`)
+### Shape-keyed `BatchCache`, `O(tree_depth)` `world_xform` & two-revision sync (`crates/doc/src/cache.rs:15:151`, `crates/doc/src/ext.rs:20:69`, `crates/doc/src/bounds.rs:128:163`)
 
 Dragging a 3D Gumball handle or toggling selection moves existing `Session` objects in world space without altering their local `BRep`, `Mesh`, or NURBS definitions. Separating `geom_revision` from `revision` lets `Document` cache local `DisplayBatch`es per shape and refresh per-row matrices without re-tessellating.
 
 ![split_world_xform 3×3 f32 + f64 decomposition and Arvo O(1) affine AABB drag sync](../screenshots/tutorials/explain-06-document.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 15–152 of `crates/doc/src/cache.rs`. Type the full file in [Step 3 · `cache.rs`](#step-3-cratesdocsrccachers).
+    Read-only excerpt: lines 15–151 of `crates/doc/src/cache.rs`. Type the full file in [Step 3 · `cache.rs`](#step-3-cratesdocsrccachers).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/cache.rs:15:152"
+--8<-- "laika_viewer/crates/doc/src/cache.rs:15:151"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -99,23 +99,23 @@ Dragging a 3D Gumball handle or toggling selection moves existing `Session` obje
 - **`O(tree_depth)` `world_xform` (`ext.rs`):** Single-entity queries (`control_net`, `move_control_point`, `active_gizmo`, `entity_world_bounds`) walk `session.get_node(guid)` parent links up to `64` levels directly from `session.xforms`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 124–159 of `crates/doc/src/bounds.rs`. Type the full file in [Step 13 · `bounds.rs`](#step-13-cratesdocsrcboundsrs).
+    Read-only excerpt: lines 128–163 of `crates/doc/src/bounds.rs`. Type the full file in [Step 13 · `bounds.rs`](#step-13-cratesdocsrcboundsrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/bounds.rs:124:159"
+--8<-- "laika_viewer/crates/doc/src/bounds.rs:128:163"
 ```
 
 - **Instance-only revision updates:** `transform_entities` (`bounds.rs`) marks its moved rows and bumps only `revision` whenever no clipping plane moves, so `refresh_packet_instances` updates `pkt.instances`, `world_translations_mm`, and `solid_min_z_mm` from `WorldRows` while `SceneGpu::upload` rewrites only rows of `instance_buf` and `translation_buf` (see the dirty-row section below). `active_gizmo_with_packet` resolves `World`, `Object`, and `CPlane` Gumball frames in `O(selected)` from `pkt.row_world_bounds`.
 
-### Cached world rows, undo-free drag previews & session instances (`crates/doc/src/world.rs:11:27`, `crates/doc/src/dirty.rs:122:181`)
+### Cached world rows, undo-free drag previews & session instances (`crates/doc/src/world.rs:11:28`, `crates/doc/src/dirty.rs:122:181`)
 
 A transform-only refresh runs every drag frame, so it must not rebuild a guid-keyed world-transform map for the whole session: at `100,000` rows that map alone costs about `95 ms`. `WorldRows` keeps one world `Xform` per record row, keyed by `(geom_revision, Session::revision, rows)`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 11–27 of `crates/doc/src/world.rs`. Type the full file in [Step 16 · `world.rs`](#step-16-cratesdocsrcworldrs).
+    Read-only excerpt: lines 11–28 of `crates/doc/src/world.rs`. Type the full file in [Step 16 · `world.rs`](#step-16-cratesdocsrcworldrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/world.rs:11:27"
+--8<-- "laika_viewer/crates/doc/src/world.rs:11:28"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -129,7 +129,7 @@ A transform-only refresh runs every drag frame, so it must not rebuild a guid-ke
 - **Undo-free previews:** `place_xforms(delta, bases, false)` sets `delta * base` without recording a `History` op, so a Gumball drag records only its first and final pose. Each call marks the rows it moved in the dirty log, so the next refresh rewrites only those.
 - **Instances:** `row_guids` lists `Session::order()` objects and then `InstanceRef`s; `row_geometry` resolves an instance row to its definition, so the instance draws, picks, selects, and transforms like an object while its batch comes from the definition's single cached tessellation. Its world transform is its placement composed with its tree parents, and `FLAG_COLOR` / `FLAG_HIDDEN` override colour and visibility.
 
-### Dirty rows: refresh and upload only what changed (`crates/doc/src/dirty.rs:99:120`, `183:223`, `crates/doc/src/refresh.rs:37:97`, `120:167`)
+### Dirty rows: refresh and upload only what changed (`crates/doc/src/dirty.rs:99:120`, `183:223`, `crates/doc/src/refresh.rs:37:97`, `120:169`)
 
 Dragging one object in a `1,000,000`-row scene used to rewrite and upload every `112 B` instance row and `16 B` translation, `67 ms` of CPU and `122 MiB` per frame. The document now keeps a log of the rows an edit changed, and the refresh rewrites only those.
 
@@ -157,15 +157,15 @@ Dragging one object in a `1,000,000`-row scene used to rewrite and upload every 
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 120–167 of `crates/doc/src/refresh.rs`. Type the full file in [Step 18 · `refresh.rs`](#step-18-cratesdocsrcrefreshrs).
+    Read-only excerpt: lines 120–169 of `crates/doc/src/refresh.rs`. Type the full file in [Step 18 · `refresh.rs`](#step-18-cratesdocsrcrefreshrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/refresh.rs:120:167"
+--8<-- "laika_viewer/crates/doc/src/refresh.rs:120:169"
 ```
 
 - **Refresh (`refresh.rs`):** `plan_rows` accepts the log only when the packet is the one the previous refresh produced (same document, revision, geometry revision and session revision); it adds the rows whose selection or hover changed and the rows of layers whose lamp flipped. `write_row` is the same per-row code for one row or all of them, so an incremental packet equals a rebuilt one byte for byte (`dirty_tests.rs` checks this after random edits, undo and redo). `SolidBlocks` keeps the visible solid box exact through moves that shrink it, `placement_revision` advances only when a row moved or changed visibility, and `dirty_rows` / `dirty_base` tell `SceneGpu::upload` which byte ranges to write ([Tutorial 4](tutorial-four-render.md)).
 
-### `Transaction`-backed `UndoStack` & `Rc` structural sharing (`crates/doc/src/undo.rs:19:48`, `51:87`, `153:268`)
+### `Transaction`-backed `UndoStack` & `Rc` structural sharing (`crates/doc/src/undo.rs:19:48`, `51:87`, `153:260`)
 
 Most CAD commands mutate a handful of transforms, geometry pointers, or layer attributes. Recording `laika_rs::History` `Transaction` deltas alongside reference-counted `Rc<[EntityRecord]>`, `Rc<[Layer]>`, and `Rc<[GraphEdge]>` slices keeps undo/redo bounded and fast while still supporting whole-scene file opens.
 
@@ -186,26 +186,26 @@ Most CAD commands mutate a handful of transforms, geometry pointers, or layer at
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 153–268 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
+    Read-only excerpt: lines 153–260 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/undo.rs:153:268"
+--8<-- "laika_viewer/crates/doc/src/undo.rs:153:260"
 ```
 
 - **Three-state `UndoPayload`:** `snapshot_for_undo` seals any open `Transaction` into `UndoPayload::Tx(tx)` (trimming oldest steps past `MAX_UNDO_STEPS = 64` or `MAX_UNDO_BYTES = 256 MiB`) and opens a fresh `Transaction::new("doc")` under `UndoPayload::Open`, whereas `load_session` and `adopt_loaded` park whole-scene replacements in `UndoPayload::Wholesale(Box<Session>)`.
 - **Transform `Ctrl+Z` & atomic rollback:** When every op in `tx.ops` has `kind() == "xform"` and `records`/`layers` match (`same_meta`), `apply_meta` calls `bump_instance_revision()` so `Ctrl+Z` and `Ctrl+Y` reuse cached GPU geometry buffers, while reconciling `session.graph` against `Rc<[GraphEdge]>`. Inside `run_atomic`, any `Err` calls `cancel_last_undo()` and restores `redo_stack`.
 
-### `ControlNet` cage editing & five-mode `ClipMode` half-spaces (`crates/doc/src/control_net.rs:93:172`, `crates/doc/src/clip_doc.rs:47:144`)
+### `ControlNet` cage editing & five-mode `ClipMode` half-spaces (`crates/doc/src/control_net.rs:95:174`, `crates/doc/src/clip_doc.rs:47:144`)
 
 `Controls` (`F10`) mode exposes the underlying control polygon of curves, surfaces, polylines, and meshes in world millimetres, while `ClipMode` constructs interactive `laika_rs::Plane` widgets whose world transforms drive GPU section planes.
 
 ![3D NURBS ControlNet cage editing via inverse world_xform and World/Object/CPlane GizmoAlign frames](../screenshots/tutorials/explain-06-control-net.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 93–172 of `crates/doc/src/control_net.rs`. Type the full file in [Step 6 · `control_net.rs`](#step-6-cratesdocsrccontrol_netrs).
+    Read-only excerpt: lines 95–174 of `crates/doc/src/control_net.rs`. Type the full file in [Step 6 · `control_net.rs`](#step-6-cratesdocsrccontrol_netrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/control_net.rs:93:172"
+--8<-- "laika_viewer/crates/doc/src/control_net.rs:95:174"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -239,15 +239,15 @@ Interactive viewports pick via `Rg32Uint` GPU tiles ([Tutorial 5](tutorial-five-
 - **`build_scene_packet` (`sync.rs`):** Pulls `Rc<DisplayBatch>` entries from `BatchCache` (an instance row uses its definition's), places them with `WorldRows`, resolves face colours (`rec.face_color` → instance `FLAG_COLOR` → `TreeNode`/ancestor group → `Layer.color` → `theme.surface_clay`), merges per-entity NURBS spans via `packet.nurbs.append_entity` + `finish_translucent_surfaces`, places translucent mesh indices after `opaque_index_count`, and records per-entity `RowSpan` `[start, end)` slices.
 - **`ray_pick_packet` & `screen_ray_pick` (`ray_pick.rs`):** Unprojects viewport pixels via `OrbitCamera::screen_ray_mm`, culls each visible row's `row_world_bounds` AABB (`ray_hits_aabb`), tests Möller–Trumbore triangles (`ray_triangle_t`), stroke/marker segments (`ray_segment_hit`), and sampled `NurbsGpuTable` curves/surfaces (`pick_nurbs_row`), and filters hits against active `clip_planes`.
 
-### Instance arrays: one record, `N` copy rows, tagged pick slots & the layer row index (`crates/doc/src/array.rs:83:111`, `crates/doc/src/array_sync.rs:115:131`, `196:208`, `crates/doc/src/array_refresh.rs:125:165`, `crates/doc/src/layer_rows.rs:57:84`)
+### Instance arrays: one record, `N` copy rows, tagged pick slots & the layer row index (`crates/doc/src/array.rs:85:113`, `crates/doc/src/array_sync.rs:115:131`, `196:208`, `crates/doc/src/array_refresh.rs:125:175`, `crates/doc/src/layer_rows.rs:57:84`)
 
 A wall of `100,000` identical bricks as plain objects costs `100,000` records, session objects and guids. An instance array keeps one record and one session object, and a list of copy transforms (`InstanceArray`, [Tutorial 1](tutorial-one-model.md)). The packet still needs one row per copy so the GPU can place, colour, hide and pick each copy alone, so copies get rows after all record rows: `packet_row_count()` is `records.len()` plus every array's copy count, and `array_rows()` lays the arrays out in record order.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 83–111 of `crates/doc/src/array.rs`. Type the full file in [Step 22 · `array.rs`](#step-22-cratesdocsrcarrayrs).
+    Read-only excerpt: lines 85–113 of `crates/doc/src/array.rs`. Type the full file in [Step 22 · `array.rs`](#step-22-cratesdocsrcarrayrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/array.rs:83:111"
+--8<-- "laika_viewer/crates/doc/src/array.rs:85:113"
 ```
 
 `append_array_rows` runs at the end of `build_scene_packet`, through one hook in `sync.rs`. Each copy takes the array's cached batch (one tessellation for every copy, like copies of one shape), places it at `world(record) · transforms[k]`, styles it with `copy_style` (its own colour, else the record's), and writes `copy_slot(row)` as the pick slot. The array's own record row stays an empty hidden placeholder.
@@ -269,10 +269,10 @@ A wall of `100,000` identical bricks as plain objects costs `100,000` records, s
 `set_copy_xform`, `set_copy_color` and `set_copy_visible` mark only the copy's row; a move of the whole array marks its record row, and `extend_copy_rows` adds that array's copy rows to the refresh. Selection and hover of single copies (`SelectionState::copies`, `hovered_copy`) are compared with what the packet last showed, like record selection.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 125–165 of `crates/doc/src/array_refresh.rs`. Type the full file in [Step 24 · `array_refresh.rs`](#step-24-cratesdocsrcarray_refreshrs).
+    Read-only excerpt: lines 125–175 of `crates/doc/src/array_refresh.rs`. Type the full file in [Step 24 · `array_refresh.rs`](#step-24-cratesdocsrcarray_refreshrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/array_refresh.rs:125:165"
+--8<-- "laika_viewer/crates/doc/src/array_refresh.rs:125:175"
 ```
 
 A layer toggle used to scan every record for the layer's rows (`7.7 ms` at `1,000,000` rows). `LayerRows` keeps each layer's record rows as coalesced ranges and its arrays; `register_object` appends a new row without a rebuild, and other structure changes rebuild it once on the next query.

@@ -204,17 +204,17 @@ fn push_obb(
         &obb.z_axis,
         &obb.half_size,
     );
+    let corner = |sx: f64, sy: f64, sz: f64| {
+        [0, 1, 2].map(|k| c[k] + ax[k] * hs[0] * sx + ay[k] * hs[1] * sy + az[k] * hs[2] * sz)
+    };
     let ring = |sz: f64| {
         [
-            (-1.0, -1.0),
-            (1.0, -1.0),
-            (1.0, 1.0),
-            (-1.0, 1.0),
-            (-1.0, -1.0),
+            corner(-1.0, -1.0, sz),
+            corner(1.0, -1.0, sz),
+            corner(1.0, 1.0, sz),
+            corner(-1.0, 1.0, sz),
+            corner(-1.0, -1.0, sz),
         ]
-        .map(|(sx, sy)| {
-            [0, 1, 2].map(|k| c[k] + ax[k] * hs[0] * sx + ay[k] * hs[1] * sy + az[k] * hs[2] * sz)
-        })
     };
     let (b, t) = (ring(-1.0), ring(1.0));
     push_raw_segments(out, &b, row, rgba, 1.5, NO_FACING, Arrowhead::NONE, 0, lim)?;

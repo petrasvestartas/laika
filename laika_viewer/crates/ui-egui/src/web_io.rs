@@ -27,10 +27,8 @@ impl LaikaWorkbench {
         };
         match action {
             "download_text" => {
-                let (n, t) = (
-                    str_or(&out.data, "filename", "scene.laika"),
-                    str_or(&out.data, "content", ""),
-                );
+                let n = str_or(&out.data, "filename", "scene.laika");
+                let t = str_or(&out.data, "content", "");
                 #[cfg(target_arch = "wasm32")]
                 wasm::download_bytes(n, t.as_bytes());
                 #[cfg(not(target_arch = "wasm32"))]
@@ -71,11 +69,10 @@ pub fn import_dropped_files(
     for df in files {
         let name = if !df.name.is_empty() {
             df.name.clone()
+        } else if let Some(file_name) = df.path.as_ref().and_then(|p| p.file_name()) {
+            file_name.to_string_lossy().into_owned()
         } else {
-            df.path
-                .as_ref()
-                .and_then(|p| p.file_name())
-                .map_or_else(|| "drop".into(), |s| s.to_string_lossy().into_owned())
+            "drop".to_owned()
         };
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = &df.path {
@@ -97,12 +94,13 @@ pub fn import_dropped_files(
         let (n, nms, errs) = import_byte_batch(doc, &mem, false, &mut snap);
         count += n;
         names.extend(nms);
-        errs.into_iter().for_each(|e| state.push_log(e));
+        for err in errs {
+            state.push_log(err);
+        }
     }
     if was_empty && !doc.records.is_empty() {
-        let _ = doc
-            .camera
-            .fit_bounds(&doc.selection_or_scene_bounds(), 16.0 / 9.0);
+        let bounds = doc.selection_or_scene_bounds();
+        let _ = doc.camera.fit_bounds(&bounds, 16.0 / 9.0);
     }
     if !names.is_empty() {
         state.push_log(format!("Imported {} ({count} object(s))", names.join(", ")));
@@ -126,9 +124,8 @@ fn apply_native_drop(
         laika_viewer_io::open_document_path(doc, path)?;
         return Ok(doc.records.len());
     }
-    Ok(laika_viewer_io::import_into_document_path(doc, path)?
-        .1
-        .len())
+    let (_, imported) = laika_viewer_io::import_into_document_path(doc, path)?;
+    Ok(imported.len())
 }
 
 fn str_or<'a>(v: &'a Value, key: &str, fallback: &'a str) -> &'a str {
@@ -168,7 +165,9 @@ pub(crate) mod wasm {
                         .collect();
                     let mut snap = false;
                     let (cnt, nms, errs) = import_byte_batch(doc, &refs, is_open, &mut snap);
-                    errs.into_iter().for_each(|e| state.push_log(e));
+                    for err in errs {
+                        state.push_log(err);
+                    }
                     if !nms.is_empty() {
                         state.push_log(format!("Loaded {} ({cnt} object(s))", nms.join(", ")));
                         changed = true;
@@ -201,12 +200,13 @@ pub(crate) mod wasm {
         Some(())
     }
 
+    fn create_file_input() -> Option<web_sys::HtmlInputElement> {
+        let dom = web_sys::window()?.document()?;
+        dom.create_element("input").ok()?.dyn_into().ok()
+    }
+
     pub(crate) fn pick_file(is_open: bool, ctx: Option<egui::Context>) {
-        let Some(inp) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.create_element("input").ok())
-            .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-        else {
+        let Some(inp) = create_file_input() else {
             return;
         };
         inp.set_type("file");
@@ -252,7 +252,9 @@ pub(crate) mod wasm {
             if let Some(b) = fetch_one(&u).await {
                 let mut batch = vec![(u.clone(), b)];
                 for sib in companion_urls(&u) {
-                    batch.extend(fetch_one(&sib).await.map(|sb| (sib, sb)));
+                    if let Some(bytes) = fetch_one(&sib).await {
+                        batch.push((sib, bytes));
+                    }
                 }
                 push_q(Pending::Batch(batch, true), &ctx);
             }
@@ -262,7 +264,9 @@ pub(crate) mod wasm {
     async fn fetch_one(url: &str) -> Option<Vec<u8>> {
         let p = web_sys::window()?.fetch_with_str(url);
         let resp: web_sys::Response = JsFuture::from(p).await.ok()?.dyn_into().ok()?;
-        resp.ok().then_some(())?;
+        if !resp.ok() {
+            return None;
+        }
         let buf = JsFuture::from(resp.array_buffer().ok()?).await.ok()?;
         Some(js_sys::Uint8Array::new(&buf).to_vec())
     }

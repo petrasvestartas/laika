@@ -56,13 +56,15 @@ impl Document {
     pub fn refresh_packet_flags(&self, pkt: &mut ScenePacket, ids: &[EntityId]) -> Vec<usize> {
         let mut rows = Vec::with_capacity(ids.len());
         for &id in ids {
-            let Some((row, inst)) = self
-                .row_of(id)
-                .and_then(|r| Some((r, pkt.instances.get_mut(r)?)))
-                .filter(|(_, inst)| inst.entity_slot == id.to_pick_slot())
-            else {
+            let Some(row) = self.row_of(id) else {
                 continue;
             };
+            let Some(inst) = pkt.instances.get_mut(row) else {
+                continue;
+            };
+            if inst.entity_slot != id.to_pick_slot() {
+                continue;
+            }
             inst.flags &= !(FLAG_SELECTED | FLAG_HOVERED);
             if self.selection.contains(id) {
                 inst.flags |= FLAG_SELECTED;
@@ -79,7 +81,9 @@ impl Document {
         let world_xforms = self.session.world_xforms();
         let mut sel = AABB::empty();
         for &id in &self.selection.selected {
-            if let Some(rec) = self.record(id).filter(|_| !self.is_instance_array(id)) {
+            if !self.is_instance_array(id)
+                && let Some(rec) = self.record(id)
+            {
                 merge_guid_bounds(&mut sel, &self.session, &world_xforms, &rec.guid);
             }
         }

@@ -153,26 +153,29 @@ pub fn typed_value(handle: GizmoHandle, text: &str) -> Result<Option<f64>, Strin
     if t.is_empty() {
         return Ok(None);
     }
-    let err = || format!("`{t}` is not a number");
-    let v = t
-        .parse::<f64>()
-        .ok()
-        .filter(|x| x.is_finite())
-        .ok_or_else(err)?;
-    match handle {
-        GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform if v <= 0.0 => {
-            Err("scale wants a factor above zero".into())
-        }
-        GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform => Ok((v != 1.0).then_some(v)),
-        _ => Ok((v != 0.0).then_some(v)),
+    let value = match t.parse::<f64>() {
+        Ok(number) if number.is_finite() => number,
+        _ => return Err(format!("`{t}` is not a number")),
+    };
+    let is_scale = matches!(handle, GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform);
+    if is_scale && value <= 0.0 {
+        return Err("scale wants a factor above zero".into());
     }
+    let unchanged = if is_scale { 1.0 } else { 0.0 };
+    if value == unchanged {
+        return Ok(None);
+    }
+    Ok(Some(value))
 }
 
 fn closest_on_axis(f: [f64; 3], d: [f64; 3], o: [f64; 3], u: [f64; 3]) -> Option<[f64; 3]> {
-    (dot3(d, u).abs() <= 0.97)
-        .then(|| line_line_parameters(o, u, f, d))
-        .flatten()
-        .map(|(s, _)| add_scaled(o, u, s))
+    // A ray almost parallel to the axis has no stable closest point.
+    let alignment = dot3(d, u).abs();
+    if alignment <= 0.97 {
+        let (s, _) = line_line_parameters(o, u, f, d)?;
+        return Some(add_scaled(o, u, s));
+    }
+    None
 }
 
 fn angle_in_basis(p: [f64; 3], origin: [f64; 3], u: [f64; 3], v: [f64; 3]) -> f64 {
@@ -207,13 +210,10 @@ fn nonzero(v: f64) -> f64 {
 }
 
 fn facing_axis(d: [f64; 3], ax: &[[f64; 3]; 3]) -> (GizmoAxis, [f64; 3]) {
+    let alignment = |axis: &GizmoAxis| dot3(d, ax[axis.index()]).abs();
     let best = GizmoAxis::ALL
         .into_iter()
-        .max_by(|a, b| {
-            dot3(d, ax[a.index()])
-                .abs()
-                .total_cmp(&dot3(d, ax[b.index()]).abs())
-        })
+        .max_by(|a, b| alignment(a).total_cmp(&alignment(b)))
         .unwrap_or(GizmoAxis::Z);
     (best, ax[best.index()])
 }

@@ -77,10 +77,8 @@ impl Viewer {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&mut self, path: impl AsRef<Path>) -> Result<()> {
         let p = path.as_ref();
-        let is_obj = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("obj"));
+        let extension = p.extension().and_then(|e| e.to_str());
+        let is_obj = extension.is_some_and(|e| e.eq_ignore_ascii_case("obj"));
         let bytes = if is_obj {
             self.to_obj().into_bytes()
         } else {
@@ -121,9 +119,9 @@ impl Viewer {
     }
 
     pub fn set_active_layer(&mut self, id: LayerId) -> Result<()> {
-        self.doc
-            .layer(id)
-            .ok_or_else(|| Error::not_found(format!("LayerId({}) not found", id.0)))?;
+        if self.doc.layer(id).is_none() {
+            return Err(Error::not_found(format!("LayerId({}) not found", id.0)));
+        }
         self.doc.active_layer = id;
         self.doc.touch_flags();
         Ok(())
@@ -176,9 +174,10 @@ impl Viewer {
             let (pkt, _, _) = self.doc.build_scene_packet()?;
             *slot = Some((self.doc.revision, self.doc.geom_revision, pkt));
         }
-        slot.as_ref()
-            .map(|(_, _, pkt)| f(pkt))
-            .ok_or_else(|| Error::invalid("scene packet unavailable"))
+        let Some((_, _, pkt)) = slot.as_ref() else {
+            return Err(Error::invalid("scene packet unavailable"));
+        };
+        Ok(f(pkt))
     }
 
     pub fn pick_ray(

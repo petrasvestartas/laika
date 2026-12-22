@@ -1,4 +1,4 @@
-use crate::cull::{CHUNK_INDICES, build_chunks};
+use crate::cull::{CHUNK_INDICES, CullPass, build_chunks};
 use crate::device::{DisplayStyle, RenderDevice};
 use crate::packet::{RowSpan, ScenePacket};
 use crate::pick::map_buffer_sync;
@@ -248,4 +248,20 @@ fn multi_block_scan_compacts_rows_in_order_across_scan_slices() {
         render_scene_rgba8(&rd, p, &cam, &cp, 320, 200, bg, st, 1.0, None, None, false).unwrap()
     };
     assert!(render(&pkt) == render(&uncull), "picture changed");
+}
+
+/// Devices opened, used and dropped on many threads at once must not crash the Vulkan loader.
+#[test]
+fn headless_devices_open_on_many_threads_at_once() {
+    if RenderDevice::open_headless().is_err() {
+        return;
+    }
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                let rd = RenderDevice::open_headless().unwrap();
+                CullPass::new(&rd.device);
+            });
+        }
+    });
 }

@@ -50,7 +50,9 @@ laika-course/
             ├── units.rs
             ├── id.rs
             ├── error.rs
-            └── theme.rs
+            ├── theme.rs
+            ├── instance_array.rs
+            └── array_rows.rs
 ```
 
 1. Make the folders and clone the kernel next to `laika_viewer/`:
@@ -169,24 +171,24 @@ Civil and timber surveys often place structures thousands of kilometres from the
 - **`f64` precision:** Because `2³³ ≤ 10¹⁰ < 2³⁴` (`e = 33`), IEEE-754 `f64` (`52` fraction bits) keeps `1 ULP = 2^(33 - 52) = 2⁻¹⁹ mm ≈ 1.91 nm` at `10,000 km`.
 - **`f32` quantization:** At `10¹⁰ mm`, `f32` (`23` fraction bits) widens to `1 ULP = 2^(33 - 23) = 1,024 mm` (`1.0 mm` at `10 km`), so world coordinates stay in `f64` until camera rebasing in [Tutorial 2](tutorial-two-geometry.md) and [Tutorial 3](tutorial-three-mesh.md).
 
-### 1-based GPU pick slots, 0-based layers, and `CommandId` grammar (`crates/model/src/id.rs:7:66`)
+### 1-based GPU pick slots, 0-based layers, and `CommandId` grammar (`crates/model/src/id.rs:7:71`)
 
 Offscreen GPU ID buffers clear to `0` at the start of a pick pass. Making `EntityId` 1-based gives every live object a non-zero `u32` pick slot while keeping `0` unambiguous as empty background.
 
 ![1-based EntityId GPU pick-slot bijection and 0-based LayerId](../screenshots/tutorials/explain-01-pick-slot.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 7–66 of `crates/model/src/id.rs`. Type the full file in [Step 6 · `id.rs`](#step-6-cratesmodelsrcidrs).
+    Read-only excerpt: lines 7–71 of `crates/model/src/id.rs`. Type the full file in [Step 6 · `id.rs`](#step-6-cratesmodelsrcidrs).
 
 ```rust
---8<-- "laika_viewer/crates/model/src/id.rs:7:66"
+--8<-- "laika_viewer/crates/model/src/id.rs:7:71"
 ```
 
 - **`EntityId(u64)`:** `to_pick_slot` saturates at `u32::MAX` and `from_pick_slot(0)` returns `None`, reserving `Rg32Uint` slot `0` for background pixels in [Tutorial 5](tutorial-five-picking.md).
 - **`LayerId(u32)`:** Starts at `LayerId::DEFAULT = LayerId(0)` inside a distinct newtype so entity and layer indices cannot be mixed.
 - **`CommandId`:** `CommandId::parse` requires `2` or `3` dot-separated segments, each starting with `'a'..='z'` followed by `'a'..='z'`, `'0'..='9'`, or `'_'`.
 
-### Instance arrays and copy pick slots (`crates/model/src/instance_array.rs:12:23`, `crates/model/src/array_rows.rs:7:34`)
+### Instance arrays and copy pick slots (`crates/model/src/instance_array.rs:12:23`, `crates/model/src/array_rows.rs:7:37`)
 
 A wall of identical bricks is one geometry at many placements. `InstanceArray` stores those placements once per copy (`128 B`), and leaves the colour, hidden and name columns empty until a copy sets one.
 
@@ -200,10 +202,10 @@ A wall of identical bricks is one geometry at many placements. `InstanceArray` s
 Each copy draws as its own GPU row, so a pick must say which copy it hit. A copy row's pick slot sets the top bit (`COPY_SLOT_TAG`) over its row number; `EntityId` slots stay below `2³¹`, and `ArrayRows::target` turns either kind of slot into a `PickTarget`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 7–34 of `crates/model/src/array_rows.rs`. Type the full file in [Step 9 · `array_rows.rs`](#step-9-cratesmodelsrcarray_rowsrs).
+    Read-only excerpt: lines 7–37 of `crates/model/src/array_rows.rs`. Type the full file in [Step 9 · `array_rows.rs`](#step-9-cratesmodelsrcarray_rowsrs).
 
 ```rust
---8<-- "laika_viewer/crates/model/src/array_rows.rs:7:34"
+--8<-- "laika_viewer/crates/model/src/array_rows.rs:7:37"
 ```
 
 - **Hostile input:** `validate` rejects more than `MAX_COPIES` copies, columns whose length differs from the copy count, and non-finite or out-of-bounds placements, so `.laika` loading can trust a checked array.
@@ -228,7 +230,7 @@ Declares the `laika-viewer-model` manifest with workspace lints and `serde` as i
 
 ### Step 3 · `crates/model/src/lib.rs`
 
-Wires the `error`, `id`, `theme`, and `units` modules, scopes test-only lint allowances, and re-exports the crate root types.
+Wires the six model modules, scopes test-only lint allowances, and re-exports the crate root types.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/lib.rs"
@@ -268,7 +270,11 @@ Defines `Rgba8` sRGB normalization and `ThemeTokens::wood_light()` (`corner_radi
 
 ### Step 8 · `crates/model/src/instance_array.rs`
 
-Defines `InstanceArray`: column-major `f64` copy transforms with sparse per-copy colours, hidden flags and names, bounds checks, and per-copy getters and setters.
+Defines `InstanceArray`: one list of placements plus optional lists of colours, hidden flags and names, one entry per copy.
+
+- **Placement (`[f64; 16]`):** A `4 × 4` matrix stored column by column. The last column (`12`, `13`, `14`) is the position in mm.
+- **Checks:** `check_xform` checks one placement, `check_column` a list length, `check_index` a copy number. The `?` after a call returns early if the check failed.
+- **Optional lists:** An empty list means "none set", so a list where nothing is set is stored as `Vec::new()`.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/instance_array.rs"
@@ -276,7 +282,11 @@ Defines `InstanceArray`: column-major `f64` copy transforms with sparse per-copy
 
 ### Step 9 · `crates/model/src/array_rows.rs`
 
-Defines tagged copy pick slots (`COPY_SLOT_TAG`, `copy_slot`), `CopyRef`, `PickTarget`, and `ArrayRows`, the packet row ranges that resolve a pick slot to `(EntityId, copy index)`.
+Defines `ArrayRows`, which answers "the user clicked GPU row 21: which array is that, and which copy?"
+
+- **`push`:** Records that an array draws `count` rows starting at `first_row`.
+- **`copy_at`:** Goes from a row to a copy. **`row_of`:** goes back from a copy to its row.
+- **`|span| span.first_row <= row`:** A closure, a small unnamed function. `partition_point` calls it on spans to find where the answer changes from `true` to `false`.
 
 ```rust
 --8<-- "laika_viewer/crates/model/src/array_rows.rs"

@@ -22,10 +22,10 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
         &[]
     };
 
-    let color_scalar = layout
-        .rgb
-        .map(|[ir, _, _]| layout.props[ir].scalar)
-        .unwrap_or(PlyScalar::Uint8);
+    let color_scalar = match layout.rgb {
+        Some([ir, _, _]) => layout.props[ir].scalar,
+        None => PlyScalar::Uint8,
+    };
     let float_color = layout.rgb.is_some() && color_scalar.is_float();
     let is_u16_color = color_scalar == PlyScalar::Uint16;
     let cap = if layout.is_binary_le {
@@ -134,17 +134,12 @@ pub fn import_ply_bytes(bytes: &[u8]) -> Result<PointCloud> {
 }
 
 pub(crate) fn file_stem_label(name: &str) -> String {
-    match name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(name)
-        .split('.')
-        .next()
-        .unwrap_or("")
-    {
-        "" => "Imported".to_owned(),
-        stem => stem.to_owned(),
+    let file_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = file_name.split('.').next().unwrap_or("");
+    if stem.is_empty() {
+        return "Imported".to_owned();
     }
+    stem.to_owned()
 }
 
 #[cfg(test)]

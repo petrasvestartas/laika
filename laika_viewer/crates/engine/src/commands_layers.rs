@@ -2,7 +2,7 @@
 //! `layer.create_sublayer`, `layer.rename`, `layer.delete`, `layer.duplicate`,
 //! `layer.set_visible`, `layer.set_locked`, `layer.set_color`, `layer.set_current`).
 
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_str};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{Error, LayerId, Result, Rgba8};
 use serde_json::{Value, json};
@@ -52,9 +52,10 @@ fn out(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOutput> {
 }
 
 fn to_lid(n: u64) -> Result<LayerId> {
-    u32::try_from(n)
-        .map(LayerId)
-        .map_err(|_| Error::invalid("bad layer_id"))
+    match u32::try_from(n) {
+        Ok(id) => Ok(LayerId(id)),
+        Err(_) => Err(Error::invalid("bad layer_id")),
+    }
 }
 
 fn lid_opt(doc: &Document, args: &Value, key: &str) -> Result<LayerId> {
@@ -65,8 +66,10 @@ fn lid_opt(doc: &Document, args: &Value, key: &str) -> Result<LayerId> {
 }
 
 fn lid_req(args: &Value) -> Result<LayerId> {
-    let raw = args.get("layer_id").and_then(Value::as_u64);
-    to_lid(raw.ok_or_else(|| Error::invalid("missing `layer_id`"))?)
+    match args.get("layer_id").and_then(Value::as_u64) {
+        Some(raw) => to_lid(raw),
+        None => Err(Error::invalid("missing `layer_id`")),
+    }
 }
 
 fn missing(id: LayerId) -> Error {
@@ -75,10 +78,8 @@ fn missing(id: LayerId) -> Error {
 
 pub fn cmd_layer_panel(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let mut all = false;
-    let b_opt = args
-        .get("enabled")
-        .or_else(|| args.get("mode"))
-        .and_then(Value::as_bool);
+    let flag = args.get("enabled").or_else(|| args.get("mode"));
+    let b_opt = flag.and_then(Value::as_bool);
     let next = match (b_opt, args.get("mode").and_then(Value::as_str)) {
         (Some(b), _) => b,
         (None, Some(s)) => match s.to_ascii_lowercase().as_str() {
@@ -154,11 +155,7 @@ pub fn cmd_layer_create_sublayer(doc: &mut Document, args: &Value) -> Result<Com
 
 pub fn cmd_layer_rename(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let id = lid_opt(doc, args, "layer_id")?;
-    let name = args
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::invalid("missing `name`"))?
-        .trim();
+    let name = req_str(args, "name", "missing `name`")?.trim();
     if name.is_empty() {
         return Err(Error::invalid("layer `name` cannot be empty"));
     }
@@ -216,13 +213,13 @@ pub fn cmd_layer_set_locked(doc: &mut Document, args: &Value) -> Result<CommandO
     };
     if next {
         let sub = doc.descendant_layers(id);
-        let ids: std::collections::HashSet<_> = doc
-            .records
-            .iter()
-            .filter(|r| sub.contains(&r.layer))
-            .map(|r| r.id)
-            .collect();
-        doc.selection.selected.retain(|s| !ids.contains(s));
+        let mut locked_ids = std::collections::HashSet::new();
+        for rec in &doc.records {
+            if sub.contains(&rec.layer) {
+                locked_ids.insert(rec.id);
+            }
+        }
+        doc.selection.selected.retain(|s| !locked_ids.contains(s));
     }
     doc.touch_flags();
     out("layer.set_locked", msg, json!({ "layer_id": id.0 }))
@@ -230,10 +227,7 @@ pub fn cmd_layer_set_locked(doc: &mut Document, args: &Value) -> Result<CommandO
 
 pub fn cmd_layer_set_color(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let id = lid_opt(doc, args, "layer_id")?;
-    let raw = args
-        .get("color")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::invalid("missing `color`"))?;
+    let raw = req_str(args, "color", "missing `color`")?;
     let c = if raw.eq_ignore_ascii_case("original") || raw.eq_ignore_ascii_case("default") {
         doc.theme.surface_clay
     } else {

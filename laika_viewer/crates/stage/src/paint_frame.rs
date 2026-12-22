@@ -20,23 +20,29 @@ pub fn picture(bytes: &[u8]) -> Result<Picture, String> {
     let mut data = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
     data.truncate(info.buffer_size());
-    let rgba: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => data,
-        png::ColorType::Rgb => data
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|&[r, g, b]| [r, g, b, 255])
-            .collect(),
-        png::ColorType::GrayscaleAlpha => data
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .flat_map(|&[g, a]| [g, g, g, a])
-            .collect(),
-        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+    let mut rgba: Vec<u8> = Vec::new();
+    match info.color_type {
+        png::ColorType::Rgba => rgba = data,
+        png::ColorType::Rgb => {
+            // `as_chunks` views the flat bytes as whole pixels plus an incomplete rest.
+            let (pixels, _) = data.as_chunks::<3>();
+            for &[r, g, b] in pixels {
+                rgba.extend([r, g, b, 255]);
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            let (pixels, _) = data.as_chunks::<2>();
+            for &[gray, a] in pixels {
+                rgba.extend([gray, gray, gray, a]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for gray in data {
+                rgba.extend([gray, gray, gray, 255]);
+            }
+        }
         png::ColorType::Indexed => return Err("indexed PNG did not expand".into()),
-    };
+    }
     Ok(Picture {
         size: [info.width as usize, info.height as usize],
         rgba,

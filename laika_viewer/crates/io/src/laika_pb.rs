@@ -157,15 +157,19 @@ pub fn decode_base64_bounded(raw: &str) -> Result<Vec<u8>> {
 /// Extract `#session=<base64_or_url_safe_base64>` from a URL hash fragment and decode its `Session`.
 pub fn decode_hash_session(hash: &str) -> Result<Option<Session>> {
     let trimmed = hash.trim().strip_prefix('#').unwrap_or(hash.trim());
-    let payload = trimmed
-        .split('&')
-        .find_map(|pair| pair.strip_prefix("session="))
-        .filter(|s| !s.is_empty());
-    let Some(b64) = payload else {
+    let mut payload = "";
+    for pair in trimmed.split('&') {
+        if let Some(value) = pair.strip_prefix("session=") {
+            payload = value;
+            break;
+        }
+    }
+    if payload.is_empty() {
         return Ok(None);
-    };
-    let bytes = decode_base64_bounded(b64)?;
-    decode_session_pb(&bytes).map(Some)
+    }
+    let bytes = decode_base64_bounded(payload)?;
+    let session = decode_session_pb(&bytes)?;
+    Ok(Some(session))
 }
 
 fn percent_unescape(s: &str) -> Result<Cow<'_, str>> {
@@ -192,9 +196,10 @@ fn percent_unescape(s: &str) -> Result<Cow<'_, str>> {
             i += 1;
         }
     }
-    String::from_utf8(out)
-        .map(Cow::Owned)
-        .map_err(|_| Error::io("non-UTF-8 #session= fragment"))
+    match String::from_utf8(out) {
+        Ok(text) => Ok(Cow::Owned(text)),
+        Err(_) => Err(Error::io("non-UTF-8 #session= fragment")),
+    }
 }
 
 #[cfg(test)]

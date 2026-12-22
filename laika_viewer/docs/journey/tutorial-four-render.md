@@ -201,7 +201,7 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 - **`RowSpan` & Arvo `O(1)` bounds (`packet.rs`):** `RowSpan` records per-instance `[start, end)` ranges across `vertices`, `indices`, `strokes`, `markers`, `nurbs_crv`, and `nurbs_srf` for `O(hit)` CPU marquee, lasso, and ray queries, while `row_world_bounds` transforms `local_bounds[row]` in `18` multiplications and `ambient_and_footprint` computes `[r_ao, r_gnd, floor]` plus the XY `footprint` circle in one `O(instances)` pass.
 - **Capacity reuse & cached `BindGroup`s:** `write_or_grow_buf` writes into `buf` via `queue.write_buffer` when `buf.size() >= needed` and grows to the next power of two (clamped at `256 MiB`) only on overflow. `SceneGpu`, `NurbsGpuPass`, `SectionPass`, `EdlPass`, and `SsaoPass` rebuild their `BindGroup`s only when an underlying buffer grows or an attachment `TextureView` changes.
 
-### Dirty-row uploads: changed byte ranges & `SolidBlocks` (`crates/render/src/scene_gpu.rs:175:206`, `crates/render/src/dirty_rows.rs:120:192`, `51:111`)
+### Dirty-row uploads: changed byte ranges & `SolidBlocks` (`crates/render/src/scene_gpu.rs:175:206`, `crates/render/src/dirty_rows.rs:125:197`, `51:112`)
 
 A drag, a click or a layer toggle changes a few rows of `instance_buf` (`112 B` each) and `translation_buf` (`16 B` each). `refresh_packet_instances` ([Tutorial 6](tutorial-six-document.md)) leaves the changed rows as coalesced `[start, end)` ranges in `pkt.dirty_rows` together with `pkt.dirty_base`, the packet revision they start from, and `SceneGpu::upload` writes only those ranges.
 
@@ -213,20 +213,20 @@ A drag, a click or a layer toggle changes a few rows of `instance_buf` (`112 B` 
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 120–192 of `crates/render/src/dirty_rows.rs`. Type the full file in [Step 51 · `dirty_rows.rs`](#step-51-cratesrendersrcdirty_rowsrs).
+    Read-only excerpt: lines 125–197 of `crates/render/src/dirty_rows.rs`. Type the full file in [Step 51 · `dirty_rows.rs`](#step-51-cratesrendersrcdirty_rowsrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/dirty_rows.rs:120:192"
+--8<-- "laika_viewer/crates/render/src/dirty_rows.rs:125:197"
 ```
 
 - **When ranges apply:** only when `dirty_base` equals the revision already on the GPU, for the same document, geometry revision and camera anchor (`rows_only`). Otherwise, or once the ranges' rows plus `RANGE_COST_ROWS = 64` per range reach the row count, the whole buffers are written as before. Ranges closer than `64` rows are joined, because one more range costs about as much as `64` more rows.
 - **Direct writes or one staging copy:** up to `DIRECT_RANGES = 4` ranges each take one `queue.write_buffer` per buffer; more ranges pack their rows into one staging write and one `copy_buffer_to_buffer` per range, since each `write_buffer` call costs about `2 µs` on the CPU. `row_upload_bytes` reports what the last upload wrote.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 51–111 of `crates/render/src/dirty_rows.rs`. Type the full file in [Step 51 · `dirty_rows.rs`](#step-51-cratesrendersrcdirty_rowsrs).
+    Read-only excerpt: lines 51–112 of `crates/render/src/dirty_rows.rs`. Type the full file in [Step 51 · `dirty_rows.rs`](#step-51-cratesrendersrcdirty_rowsrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/dirty_rows.rs:51:111"
+--8<-- "laika_viewer/crates/render/src/dirty_rows.rs:51:112"
 ```
 
 - **`SolidBlocks`:** the visible solid world box (`solid_bounds`, `solid_min_z_mm`) is kept in a binary tree over `8`-row leaves. A changed row re-reduces its leaf and its ancestors, and the root is the same min and max as one pass over every row, also when a moved row shrinks the box.
@@ -288,15 +288,15 @@ Without culling, every triangle of every instance runs the vertex shader each fr
 - **Order-preserving compaction (`cs_compact`):** Each `256`-invocation workgroup copies `8` visible chunks to their scanned offsets, spreading their indices over all lanes, so surviving triangles keep their original order: translucent rows still blend after all opaque ones in the same sequence, and the culled picture is byte-identical to the unculled one.
 - **Limits:** Frustum culling alone still draws boxes hidden behind nearer geometry; the occlusion pass below removes them on large opaque scenes. Every chunk's bounds and instance are read each frame, so a fully visible scene of about `10⁶` rows whose data exceeds the GPU's L2 cache pays roughly `0.5 ms` that only hierarchical culling avoids. Picking and section caps keep the full index buffer, and devices below the required compute limits, or index buffers above `max_storage_buffer_binding_size`, fall back to direct draws.
 
-### Two-phase Hi-Z occlusion culling: depth-only phase 1, farthest-depth pyramid & ordered color pass (`crates/render/src/occlusion.rs:151:238`, `crates/render/src/shaders/hzb.wgsl:42:62`, `crates/render/src/shaders/occlusion.wgsl:33:77`, `79:139`, `141:167`)
+### Two-phase Hi-Z occlusion culling: depth-only phase 1, farthest-depth pyramid & ordered color pass (`crates/render/src/occlusion.rs:152:239`, `crates/render/src/shaders/hzb.wgsl:42:62`, `crates/render/src/shaders/occlusion.wgsl:33:77`, `79:139`, `141:167`)
 
 Frustum culling still draws every chunk inside the view, so a dense brick assembly seen from outside sends millions of hidden triangles through the vertex shader. `OcclusionPass` removes chunks that nearer opaque geometry hides, and keeps the picture byte-identical: culled chunks are ones whose every fragment would have failed the depth test.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 151–238 of `crates/render/src/occlusion.rs`. Type the full file in [Step 27 · `occlusion.rs`](#step-27-cratesrendersrcocclusionrs).
+    Read-only excerpt: lines 152–239 of `crates/render/src/occlusion.rs`. Type the full file in [Step 27 · `occlusion.rs`](#step-27-cratesrendersrcocclusionrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/occlusion.rs:151:238"
+--8<-- "laika_viewer/crates/render/src/occlusion.rs:152:239"
 ```
 
 - **Phase 1 (`cs_gate`, `cs_cull_p1`, `cs_scan_p1`):** One bit per opaque chunk, stored after the scan offsets, records whether the chunk was visible last frame. Frustum survivors with the bit set are compacted with `CullPass`'s scan and drawn depth-only into the frame's own `Depth32Float` through `mesh.wgsl` `vs_main` + `fs_main` with no color target, so clip-plane discards match the color pass.
@@ -396,7 +396,7 @@ v1 draws from one vertex and index buffer in which every row carries its own cop
 - **Two-phase Hi-Z per cluster (`encode_cull2`, `scene2_occl.wgsl`):** The occlusion state machine is `OcclusionPass`'s (camera cuts, `OcclusionMode` read-back, learning every eighth frame, `2 p + f / 16 < f`), but the history is one word per `(row, cluster)` pair instead of one bit per chunk. Phase 1 (`P1`) draws last frame's visible pairs depth-only with the pulled depth pipeline, `HzbPass` reduces that depth, and phase 2 (`P2`) keeps the frustum survivors whose box the pyramid cannot hide and records them for the next frame. Small boxes test against fine mips, so cluster occlusion hides more than chunk occlusion: behind the test wall it draws `238,704` triangles where chunks draw `325,088`.
 - **Uploads and fallbacks:** A geometry change uploads the pool and every `InstanceCull` (`scene2_upload.rs`); a moved row writes its `112 B` row, `16 B` translation and `32 B` `InstanceCull` (`160 B`) and never vertices. Translucent rows stay in the v1 index buffer with v1 culling, and a packet whose pool or scratch would pass one `128 MiB` storage binding stays v1 (`pool_fits`). Scratch is `4 (rows + 4 pairs + 3 triangles)` bytes plus block sums.
 
-### Overlay culling: row-bounded chunks, the ink pyramid & pulled indirect draws (`crates/render/src/overlay_chunks.rs:76:106`, `crates/render/src/shaders/hzb.wgsl:88:116`, `crates/render/src/shaders/overlay_cull.wgsl:77:137`, `165:191`, `crates/render/src/overlay_cull.rs:208:271`, `crates/render/src/overlay_sync.rs:223:258`, `crates/render/src/overlay_draw.rs:137:169`)
+### Overlay culling: row-bounded chunks, the ink pyramid & pulled indirect draws (`crates/render/src/overlay_chunks.rs:76:106`, `crates/render/src/shaders/hzb.wgsl:88:116`, `crates/render/src/shaders/overlay_cull.wgsl:77:137`, `165:191`, `crates/render/src/overlay_cull.rs:208:279`, `crates/render/src/overlay_sync.rs:235:274`, `crates/render/src/overlay_draw.rs:137:169`)
 
 Creases, edges, markers and NURBS curves are drawn after depth is final, and every hidden or off-screen one still costs its vertices and fragments: `171,000` floor edges take `7.6 ms` on an Intel iGPU even when most face away or lie behind boards. Overlay culling removes chunks whose every fragment would be discarded, so the picture stays byte-identical with culling off, frustum only, or frustum plus pyramid.
 
@@ -439,20 +439,20 @@ Creases, edges, markers and NURBS curves are drawn after depth is final, and eve
 - **Culled or full draw per slot:** Each slot writes two `DrawIndirect` commands (`first_instance = 0`): the kept ids, or, once `7/8` of its items survive, its whole page through the existing vertex-buffer pipeline. Exactly one has instances, the draws keep packet order, and the compaction dispatch covers every chunk but returns at once when no slot culls. The scan leaves the kept count in `args[22]` and zeroes the counter, so no `clear_buffer` or indirect dispatch is needed.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 208–271 of `crates/render/src/overlay_cull.rs`. Type the full file in [Step 55 · `overlay_cull.rs`](#step-55-cratesrendersrcoverlay_cullrs).
+    Read-only excerpt: lines 208–279 of `crates/render/src/overlay_cull.rs`. Type the full file in [Step 55 · `overlay_cull.rs`](#step-55-cratesrendersrcoverlay_cullrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/overlay_cull.rs:208:271"
+--8<-- "laika_viewer/crates/render/src/overlay_cull.rs:208:279"
 ```
 
 - **Two calls a frame:** Markers are culled after the base pass and section caps, before Stage 4 draws them; strokes and curves after Stage 4, so the pyramid includes the depth the markers and compute points wrote. Each call has its own `256 B` parameter block because queue writes land before the frame runs.
 - **What is culled when:** Scenes under `8,192` overlay items are not culled. `Wireframe`, `XRay` and opacity below `0.999` draw overlays through or without solids, so they cull against the frustum only, as do markers drawn into the Eye-Dome Lighting target; markers are not culled at all while cloud points take the compute path. Picking keeps its full draws.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 223–258 of `crates/render/src/overlay_sync.rs`. Type the full file in [Step 56 · `overlay_sync.rs`](#step-56-cratesrendersrcoverlay_syncrs).
+    Read-only excerpt: lines 235–274 of `crates/render/src/overlay_sync.rs`. Type the full file in [Step 56 · `overlay_sync.rs`](#step-56-cratesrendersrcoverlay_syncrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/overlay_sync.rs:223:258"
+--8<-- "laika_viewer/crates/render/src/overlay_sync.rs:235:274"
 ```
 
 - **CPU frustum estimate (`frustum_work`):** Each frame `sync_overlays` moves every row's overlay box to world space (`O(rows)`, up to `32,768` rows), and `frustum_work` counts the items whose row box meets the view. When every row lies inside and no pyramid is wanted the cull is skipped, and the pyramid is built only for `≥ 32,768` such items.

@@ -36,18 +36,26 @@ impl GizmoDragSession {
         vh: f64,
     ) -> Option<Self> {
         let drag = gizmo.begin_drag(handle, ray, gizmo.mm_per_px(&doc.camera, vh))?;
-        let initial_xforms: Vec<(EntityId, Xform)> = doc
-            .selection
-            .selected
-            .iter()
-            .filter_map(|&id| doc.record(id))
-            .filter(|rec| !doc.is_layer_locked(rec.layer))
-            .map(|rec| (rec.id, doc.session.xform(&rec.guid)))
-            .collect();
-        let initial_copies: Vec<(CopyRef, [f64; 16])> = (doc.selection.copies.iter())
-            .filter_map(|&c| Some((c, *doc.instance_array(c.entity)?.xform(c.index as usize)?)))
-            .collect();
-        (!initial_xforms.is_empty() || !initial_copies.is_empty()).then_some(Self {
+        let mut initial_xforms = Vec::new();
+        for &id in &doc.selection.selected {
+            if let Some(rec) = doc.record(id)
+                && !doc.is_layer_locked(rec.layer)
+            {
+                initial_xforms.push((rec.id, doc.session.xform(&rec.guid)));
+            }
+        }
+        let mut initial_copies = Vec::new();
+        for &copy in &doc.selection.copies {
+            if let Some(array) = doc.instance_array(copy.entity)
+                && let Some(xform) = array.xform(copy.index as usize)
+            {
+                initial_copies.push((copy, *xform));
+            }
+        }
+        if initial_xforms.is_empty() && initial_copies.is_empty() {
+            return None;
+        }
+        Some(Self {
             drag,
             initial_xforms,
             initial_copies,

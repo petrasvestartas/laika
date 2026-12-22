@@ -141,14 +141,18 @@ pub fn manifest_asset_urls(yaml_text: &str, base: &str) -> Result<Vec<(String, S
             continue;
         };
         for entry in seq {
-            let Some(f) = entry.get("file").and_then(Value::as_str).map(str::trim) else {
+            let Some(raw_file) = entry.get("file").and_then(Value::as_str) else {
                 continue;
             };
-            if f.is_empty() {
+            let file = raw_file.trim();
+            if file.is_empty() {
                 continue;
             }
-            for rel in core::iter::once(f.to_owned()).chain(laika_viewer_io::companion_urls(f)) {
-                if !out.iter().any(|(k, _)| k == &rel) {
+            let mut assets = vec![file.to_owned()];
+            assets.extend(laika_viewer_io::companion_urls(file));
+            for rel in assets {
+                let listed = out.iter().any(|(known, _)| known == &rel);
+                if !listed {
                     let url = resolve_item_url(base, &rel);
                     out.push((rel, url));
                 }
@@ -205,17 +209,18 @@ pub async fn load(manifest: &str, base: &str) -> Result<Scene, String> {
         String::from_utf8(fetch_bytes(manifest).await?).map_err(|e| format!("{manifest}: {e}"))?;
     let pairs = manifest_asset_urls(&text, base).map_err(|e| format!("{manifest}: {e}"))?;
     let urls: Vec<String> = pairs.iter().map(|(_, u)| u.clone()).collect();
-    let mut payloads: BTreeMap<String, Vec<u8>> = pairs
-        .into_iter()
-        .map(|(k, _)| k)
-        .zip(fetch_all(&urls).await?)
-        .collect();
-    laika_viewer_io::load_manifest_with(&text, manifest, |f| {
-        payloads
-            .remove(f)
-            .ok_or_else(|| laika_viewer_model::Error::not_found(f))
-    })
-    .map_err(|e| e.to_string())
+    let bodies = fetch_all(&urls).await?;
+    let mut payloads: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for ((key, _), body) in pairs.into_iter().zip(bodies) {
+        payloads.insert(key, body);
+    }
+    let scene = laika_viewer_io::load_manifest_with(&text, manifest, |file| {
+        let Some(body) = payloads.remove(file) else {
+            return Err(laika_viewer_model::Error::not_found(file));
+        };
+        Ok(body)
+    });
+    scene.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

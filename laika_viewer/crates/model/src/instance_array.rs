@@ -3,7 +3,7 @@
 
 use crate::error::{Error, Result};
 use crate::theme::Rgba8;
-use crate::units::{MAX_COORD_MM, ensure_bounded_mm};
+use crate::units::MAX_COORD_MM;
 use serde::{Deserialize, Serialize};
 
 /// Most copies one array holds: `8x` the `500k`-object import guard.
@@ -22,11 +22,14 @@ pub struct InstanceArray {
     names: Vec<String>,
 }
 
-fn check_xform(m: &[f64; 16]) -> Result<()> {
-    if m.iter().any(|v| !v.is_finite() || v.abs() > MAX_COORD_MM) {
-        return Err(Error::non_finite("instance transform"));
+/// Accept a placement only when all 16 numbers are finite and within `MAX_COORD_MM`.
+fn check_xform(xform: &[f64; 16]) -> Result<()> {
+    for value in xform {
+        if !value.is_finite() || value.abs() > MAX_COORD_MM {
+            return Err(Error::non_finite("instance transform"));
+        }
     }
-    ensure_bounded_mm([m[12], m[13], m[14]], "instance translation").map(|_| ())
+    Ok(())
 }
 
 impl InstanceArray {
@@ -41,30 +44,47 @@ impl InstanceArray {
 
     /// Per-copy colours (`None` keeps the object's colour); all `None` stores nothing.
     pub fn with_colors(mut self, colors: Vec<Option<Rgba8>>) -> Result<Self> {
-        self.colors = self.sized(colors, Option::is_some, "colors")?;
+        self.check_column(colors.len(), "colors")?;
+        let mut any_set = false;
+        for color in &colors {
+            if color.is_some() {
+                any_set = true;
+            }
+        }
+        self.colors = if any_set { colors } else { Vec::new() };
         Ok(self)
     }
 
+    /// Per-copy hidden flags; all `false` stores nothing.
     pub fn with_hidden(mut self, hidden: Vec<bool>) -> Result<Self> {
-        self.hidden = self.sized(hidden, |h| *h, "hidden")?;
+        self.check_column(hidden.len(), "hidden")?;
+        let any_set = hidden.contains(&true);
+        self.hidden = if any_set { hidden } else { Vec::new() };
         Ok(self)
     }
 
     /// Per-copy names that `explode` gives the plain copies; all empty stores nothing.
     pub fn with_names(mut self, names: Vec<String>) -> Result<Self> {
-        self.names = self.sized(names, |n| !n.is_empty(), "names")?;
+        self.check_column(names.len(), "names")?;
+        let mut any_set = false;
+        for name in &names {
+            if !name.is_empty() {
+                any_set = true;
+            }
+        }
+        self.names = if any_set { names } else { Vec::new() };
         Ok(self)
     }
 
-    fn sized<T>(&self, v: Vec<T>, set: impl Fn(&T) -> bool, what: &str) -> Result<Vec<T>> {
-        if v.len() != self.transforms.len() {
+    /// A column must hold exactly one entry per copy.
+    fn check_column(&self, len: usize, what: &str) -> Result<()> {
+        let copies = self.transforms.len();
+        if len != copies {
             return Err(Error::invalid(format!(
-                "{what} has {} entries for {} copies",
-                v.len(),
-                self.transforms.len()
+                "{what} has {len} entries for {copies} copies"
             )));
         }
-        Ok(if v.iter().any(set) { v } else { Vec::new() })
+        Ok(())
     }
 
     /// Bounds-check a deserialized array: copy count, finite placements, column lengths.
@@ -75,18 +95,20 @@ impl InstanceArray {
                 "instance array has {n} copies (max {MAX_COPIES})"
             )));
         }
-        for (len, what) in [
-            (self.colors.len(), "colors"),
-            (self.hidden.len(), "hidden"),
-            (self.names.len(), "names"),
-        ] {
-            if len != 0 && len != n {
-                return Err(Error::invalid(format!(
-                    "{what} has {len} entries for {n} copies"
-                )));
-            }
+        // An empty column means "none set", so only filled columns are checked.
+        if !self.colors.is_empty() {
+            self.check_column(self.colors.len(), "colors")?;
         }
-        self.transforms.iter().try_for_each(check_xform)
+        if !self.hidden.is_empty() {
+            self.check_column(self.hidden.len(), "hidden")?;
+        }
+        if !self.names.is_empty() {
+            self.check_column(self.names.len(), "names")?;
+        }
+        for xform in &self.transforms {
+            check_xform(xform)?;
+        }
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -106,61 +128,72 @@ impl InstanceArray {
     }
 
     pub fn color(&self, k: usize) -> Option<Rgba8> {
-        self.colors.get(k).copied().flatten()
+        match self.colors.get(k) {
+            Some(color) => *color,
+            None => None,
+        }
     }
 
     pub fn is_hidden(&self, k: usize) -> bool {
-        self.hidden.get(k).copied().unwrap_or(false)
+        self.hidden.get(k) == Some(&true)
     }
 
     pub fn name(&self, k: usize) -> Option<&str> {
-        self.names
-            .get(k)
-            .map(String::as_str)
-            .filter(|n| !n.is_empty())
+        match self.names.get(k) {
+            Some(name) if !name.is_empty() => Some(name),
+            _ => None,
+        }
     }
 
-    fn slot(&self, k: usize) -> Result<usize> {
-        (k < self.transforms.len())
-            .then_some(k)
-            .ok_or_else(|| Error::out_of_bounds(format!("copy {k} of {}", self.transforms.len())))
+    /// Copy `k` must exist.
+    fn check_index(&self, k: usize) -> Result<()> {
+        let copies = self.transforms.len();
+        if k >= copies {
+            return Err(Error::out_of_bounds(format!("copy {k} of {copies}")));
+        }
+        Ok(())
     }
 
-    pub fn set_xform(&mut self, k: usize, m: [f64; 16]) -> Result<()> {
-        let k = self.slot(k)?;
-        check_xform(&m)?;
-        self.transforms[k] = m;
+    pub fn set_xform(&mut self, k: usize, xform: [f64; 16]) -> Result<()> {
+        self.check_index(k)?;
+        check_xform(&xform)?;
+        self.transforms[k] = xform;
         Ok(())
     }
 
     pub fn set_color(&mut self, k: usize, color: Option<Rgba8>) -> Result<()> {
-        let k = self.slot(k)?;
+        self.check_index(k)?;
+        // The first colour creates the column; clearing a colour never needs one.
         if self.colors.is_empty() && color.is_some() {
             self.colors = vec![None; self.transforms.len()];
         }
-        if let Some(c) = self.colors.get_mut(k) {
-            *c = color;
+        if let Some(entry) = self.colors.get_mut(k) {
+            *entry = color;
         }
         Ok(())
     }
 
     pub fn set_hidden(&mut self, k: usize, hidden: bool) -> Result<()> {
-        let k = self.slot(k)?;
+        self.check_index(k)?;
         if self.hidden.is_empty() && hidden {
             self.hidden = vec![false; self.transforms.len()];
         }
-        if let Some(h) = self.hidden.get_mut(k) {
-            *h = hidden;
+        if let Some(entry) = self.hidden.get_mut(k) {
+            *entry = hidden;
         }
         Ok(())
     }
 
     /// Heap bytes held by the copy columns.
     pub fn heap_bytes(&self) -> usize {
-        self.transforms.capacity() * 128
-            + self.colors.capacity() * size_of::<Option<Rgba8>>()
-            + self.hidden.capacity()
-            + self.names.iter().map(|n| n.capacity() + 24).sum::<usize>()
+        let transforms = self.transforms.capacity() * size_of::<[f64; 16]>();
+        let colors = self.colors.capacity() * size_of::<Option<Rgba8>>();
+        let hidden = self.hidden.capacity();
+        let mut names = 0;
+        for name in &self.names {
+            names += size_of::<String>() + name.capacity();
+        }
+        transforms + colors + hidden + names
     }
 }
 
@@ -168,24 +201,40 @@ impl InstanceArray {
 mod tests {
     use super::*;
 
+    #[rustfmt::skip]
     const ID: [f64; 16] = [
-        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
     ];
 
     #[test]
     fn copies_validate_and_store_sparse_columns() {
         let mut a = InstanceArray::new(vec![ID; 3]).unwrap();
-        assert_eq!(
-            a.clone().with_colors(vec![None; 3]).unwrap().colors.len(),
-            0
-        );
+        let uncolored = a.clone().with_colors(vec![None; 3]).unwrap();
+        assert!(uncolored.colors.is_empty());
         assert!(a.clone().with_hidden(vec![false; 2]).is_err());
+
         a.set_color(1, Some(Rgba8::rgb(9, 8, 7))).unwrap();
         a.set_hidden(2, true).unwrap();
-        assert_eq!((a.color(0), a.color(1)), (None, Some(Rgba8::rgb(9, 8, 7))));
-        assert!(a.is_hidden(2) && !a.is_hidden(0) && a.set_xform(3, ID).is_err());
+        assert_eq!(a.color(0), None);
+        assert_eq!(a.color(1), Some(Rgba8::rgb(9, 8, 7)));
+        assert!(a.is_hidden(2));
+        assert!(!a.is_hidden(0));
+        assert!(a.set_xform(3, ID).is_err());
+
         let mut bad = ID;
         bad[12] = f64::NAN;
-        assert!(a.set_xform(0, bad).is_err() && InstanceArray::new(vec![bad]).is_err());
+        assert!(a.set_xform(0, bad).is_err());
+        assert!(InstanceArray::new(vec![bad]).is_err());
+        let mut far = ID;
+        far[12] = 2.0 * MAX_COORD_MM;
+        assert!(a.set_xform(0, far).is_err());
+
+        let names = vec![String::new(), "beam".to_owned(), String::new()];
+        let named = a.with_names(names).unwrap();
+        assert_eq!(named.name(0), None);
+        assert_eq!(named.name(1), Some("beam"));
     }
 }

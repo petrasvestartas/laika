@@ -138,7 +138,10 @@ impl PotreeLayout {
         if (0..3).any(|k| root_max_mm[k] < root_min_mm[k]) {
             return Err(Error::io("Potree boundingBox max < min"));
         }
-        let root_size_mm = (0..3).fold(1e-6_f64, |acc, k| acc.max(root_max_mm[k] - root_min_mm[k]));
+        let mut root_size_mm = 1e-6_f64;
+        for k in 0..3 {
+            root_size_mm = root_size_mm.max(root_max_mm[k] - root_min_mm[k]);
+        }
         let root_spacing_mm =
             positive_or(meta.spacing * unit_scale, (root_size_mm / 128.0).max(1e-6));
 
@@ -220,8 +223,10 @@ pub fn is_potree2_metadata_path(path: &str) -> bool {
 pub fn potree2_sibling_paths(entry: &str) -> Option<(String, String)> {
     let trimmed = entry.trim();
     let dir = trimmed.rfind(['/', '\\']).map_or("", |i| &trimmed[..=i]);
-    is_potree2_metadata_path(trimmed)
-        .then(|| (format!("{dir}hierarchy.bin"), format!("{dir}octree.bin")))
+    if !is_potree2_metadata_path(trimmed) {
+        return None;
+    }
+    Some((format!("{dir}hierarchy.bin"), format!("{dir}octree.bin")))
 }
 
 pub fn build_default_lod(cloud: &mut PointCloud) {
@@ -244,11 +249,17 @@ pub(crate) fn load_potree_named(path: &std::path::Path) -> Result<(PointCloud, S
     } else {
         path.parent()
     };
-    let dir_name = dir.and_then(|d| d.file_name()).and_then(|s| s.to_str());
-    let label = Some(cloud.name.as_str())
-        .filter(|s| !s.is_empty() && *s != "potree")
-        .or(dir_name)
-        .unwrap_or("potree")
-        .to_owned();
+    // "potree" is the decoder's name for an unnamed cloud; the folder name says more.
+    let label = if !cloud.name.is_empty() && cloud.name != "potree" {
+        cloud.name.as_str()
+    } else if let Some(dir) = dir
+        && let Some(folder) = dir.file_name()
+        && let Some(folder_name) = folder.to_str()
+    {
+        folder_name
+    } else {
+        "potree"
+    };
+    let label = label.to_owned();
     Ok((cloud, label))
 }

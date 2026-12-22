@@ -54,9 +54,9 @@ fn camera_cuts_and_geometry_changes_reset_visibility_history() {
     }
     let mut moved = pkt.clone();
     moved.geom_revision = 2;
-    moved.world_translations_mm[..32 * 32]
-        .iter_mut()
-        .for_each(|t| t[1] = 25_000.0);
+    for translation in &mut moved.world_translations_mm[..32 * 32] {
+        translation[1] = 25_000.0;
+    }
     for (i, mode) in [false, true].into_iter().enumerate() {
         let (a, args) = on.draw(&rd, &moved, &front(3.1), &o);
         assert_eq!(phase1(&args), mode, "geometry step {i}");

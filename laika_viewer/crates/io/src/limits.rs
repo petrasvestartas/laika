@@ -43,7 +43,10 @@ pub fn validate_session(session: &Session) -> Result<()> {
 }
 
 fn validate_geometry(geo: &Geometry) -> Result<()> {
-    let chk = |xyz: [f64; 3]| ensure_bounded_mm(xyz, "Session geometry").map(|_| ());
+    let chk = |xyz: [f64; 3]| -> Result<()> {
+        ensure_bounded_mm(xyz, "Session geometry")?;
+        Ok(())
+    };
     match geo {
         Geometry::Point(p) => chk([p[0], p[1], p[2]])?,
         Geometry::Line(l) => {
@@ -63,12 +66,9 @@ fn validate_geometry(geo: &Geometry) -> Result<()> {
         }
         Geometry::PointCloud(pc) => {
             let raw = pc.coords();
-            for &c in raw
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .step_by(((raw.len() / 3) / 65_536).max(1))
-            {
+            // Sample a huge cloud evenly instead of testing every point.
+            let step = ((raw.len() / 3) / 65_536).max(1);
+            for &c in raw.as_chunks::<3>().0.iter().step_by(step) {
                 chk(c)?;
             }
         }

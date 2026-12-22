@@ -99,7 +99,7 @@ fn terrain(total: usize) -> ScenePacket {
 }
 
 fn open(adapter_name: &str) -> (RenderDevice, String) {
-    let inst = wgpu::Instance::default();
+    let inst = &crate::device::HEADLESS_INSTANCE;
     let adapters = pollster::block_on(inst.enumerate_adapters(wgpu::Backends::all()));
     let adapter = adapters
         .into_iter()

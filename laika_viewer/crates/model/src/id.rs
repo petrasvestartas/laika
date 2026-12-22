@@ -15,7 +15,10 @@ impl EntityId {
     }
 
     pub fn from_pick_slot(slot: u32) -> Option<Self> {
-        (slot != 0).then_some(Self(u64::from(slot)))
+        if slot == 0 {
+            return None;
+        }
+        Some(Self(u64::from(slot)))
     }
 }
 
@@ -33,14 +36,14 @@ pub struct CommandId(String);
 
 impl CommandId {
     pub fn parse(raw: &str) -> Result<Self> {
-        let segs: Vec<&str> = raw.split('.').collect();
-        if !(2..=3).contains(&segs.len()) {
+        let segments: Vec<&str> = raw.split('.').collect();
+        if segments.len() != 2 && segments.len() != 3 {
             return Err(Error::invalid(format!(
                 "command id `{raw}` must match <area>.<thing>[.<variant>]"
             )));
         }
-        for seg in segs {
-            let mut chars = seg.chars();
+        for segment in segments {
+            let mut chars = segment.chars();
             let Some(first) = chars.next() else {
                 return Err(Error::invalid(format!(
                     "command id `{raw}` has an empty segment"
@@ -48,13 +51,15 @@ impl CommandId {
             };
             if !first.is_ascii_lowercase() {
                 return Err(Error::invalid(format!(
-                    "segment `{seg}` in `{raw}` must start with a-z"
+                    "segment `{segment}` in `{raw}` must start with a-z"
                 )));
             }
-            if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
-                return Err(Error::invalid(format!(
-                    "segment `{seg}` in `{raw}` may contain only a-z, 0-9, or '_'"
-                )));
+            for c in chars {
+                if !c.is_ascii_lowercase() && !c.is_ascii_digit() && c != '_' {
+                    return Err(Error::invalid(format!(
+                        "segment `{segment}` in `{raw}` may contain only a-z, 0-9, or '_'"
+                    )));
+                }
             }
         }
         Ok(Self(raw.to_owned()))

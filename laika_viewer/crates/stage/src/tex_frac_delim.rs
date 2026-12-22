@@ -199,9 +199,15 @@ impl Ctx<'_> {
         let s = st.scale(self.f);
         let up = sup.map(|n| self.node(n, st.sup()));
         let dn = sub.map(|n| self.node(n, st.sub()));
-        let w =
-            bb.w.max(up.as_ref().map_or(0.0, |u| u.w))
-                .max(dn.as_ref().map_or(0.0, |d| d.w));
+        let up_width = match &up {
+            Some(u) => u.w,
+            None => 0.0,
+        };
+        let down_width = match &dn {
+            Some(d) => d.w,
+            None => 0.0,
+        };
+        let w = bb.w.max(up_width).max(down_width);
         let mut b = MBox {
             w,
             h: bb.h,

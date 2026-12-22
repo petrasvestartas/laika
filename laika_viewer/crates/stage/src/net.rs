@@ -32,12 +32,9 @@ pub(crate) fn eliminate(a: &mut [Vec<f64>], b: &mut [[f64; 3]]) {
     }
     for k in (0..n).rev() {
         b[k] = core::array::from_fn(|d| {
-            let sub: f64 = a[k][k + 1..n]
-                .iter()
-                .zip(&b[k + 1..n])
-                .map(|(&akc, bc)| akc * bc[d])
-                .sum();
-            (b[k][d] - sub) / a[k][k]
+            // The unknowns after `k` are already solved: move them to the right-hand side.
+            let solved: f64 = (k + 1..n).map(|c| a[k][c] * b[c][d]).sum();
+            (b[k][d] - solved) / a[k][k]
         });
     }
 }

@@ -4,7 +4,10 @@
 use crate::deck_content::{content, object};
 use crate::deck_net::Cx;
 use crate::deck_types::{Action, Kind, act};
-use crate::deck_values::{camera, err, get, list, mapping, num, pos, strings, text};
+use crate::deck_values::{
+    camera, err, first_key, get, get_bool, get_text, list, mapping, need_text, num, pos, strings,
+    text,
+};
 use serde_yaml_ng::Value;
 
 pub(crate) const KINDS: [&str; 19] = [
@@ -23,10 +26,7 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
             _ => err(at, "an action is a map such as `add: {...}`"),
         };
     };
-    let Some((key, v)) = KINDS
-        .into_iter()
-        .find_map(|k| get(m, k).map(|val| (k, val)))
-    else {
+    let Some((key, v)) = first_key(m, &KINDS) else {
         return err(at, format!("an action needs one of {}", KINDS.join(", ")));
     };
     let at = &format!("{at} {key}");
@@ -43,9 +43,7 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
             let Value::Mapping(mm) = v else {
                 return err(at, "morph: {target: id, tex: ...}");
             };
-            let target = get(mm, "target")
-                .and_then(text)
-                .ok_or_else(|| format!("{at}: needs `target`"))?;
+            let target = need_text(mm, "target", at)?;
             Kind::Morph {
                 target,
                 to: content(mm, at, cx)?,
@@ -56,9 +54,7 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
             let Value::Mapping(mm) = v else {
                 return err(at, "derive: {from: id, id: new, tex: ...}");
             };
-            let from = get(mm, "from")
-                .and_then(text)
-                .ok_or_else(|| format!("{at}: needs `from`"))?;
+            let from = need_text(mm, "from", at)?;
             Kind::Derive {
                 from,
                 obj: Box::new(object(v, at, cx)?),
@@ -70,27 +66,23 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
                 return err(at, "fly: {from: ref, to: ref}");
             };
             Kind::Fly {
-                from: get(mm, "from")
-                    .and_then(text)
-                    .ok_or_else(|| format!("{at}: needs `from`"))?,
-                to: get(mm, "to")
-                    .and_then(text)
-                    .ok_or_else(|| format!("{at}: needs `to`"))?,
-                keep: get(mm, "keep").and_then(Value::as_bool).unwrap_or(true),
+                from: need_text(mm, "from", at)?,
+                to: need_text(mm, "to", at)?,
+                keep: get_bool(mm, "keep").unwrap_or(true),
             }
         }
-        "indicate" => Kind::Indicate(strings(v), get(m, "color").and_then(text)),
+        "indicate" => Kind::Indicate(strings(v), get_text(m, "color")),
         "box" => match v {
             Value::Mapping(mm) => {
-                let target = get(mm, "target")
-                    .and_then(text)
-                    .ok_or_else(|| format!("{at}: needs `target`"))?;
+                let target = need_text(mm, "target", at)?;
+                let id = match get_text(mm, "id") {
+                    Some(id) => id,
+                    None => format!("box:{target}"),
+                };
                 Kind::Box {
-                    id: get(mm, "id")
-                        .and_then(text)
-                        .unwrap_or_else(|| format!("box:{target}")),
+                    id,
                     target,
-                    color: get(mm, "color").and_then(text),
+                    color: get_text(mm, "color"),
                 }
             }
             other => {
@@ -98,7 +90,7 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
                 Kind::Box {
                     id: format!("box:{target}"),
                     target,
-                    color: get(m, "color").and_then(text),
+                    color: get_text(m, "color"),
                 }
             }
         },
@@ -107,22 +99,21 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
                 return err(at, "color: {target: ref, color: name}");
             };
             Kind::Color {
-                target: get(mm, "target").and_then(text).unwrap_or_default(),
-                color: get(mm, "color").and_then(text).unwrap_or_default(),
+                target: get_text(mm, "target").unwrap_or_default(),
+                color: get_text(mm, "color").unwrap_or_default(),
             }
         }
         "move" => {
             let Value::Mapping(mm) = v else {
                 return err(at, "move: {point: P0, to: [x, y, z]}");
             };
+            let point = need_text(mm, "point", at)?;
+            let Some(to) = get(mm, "to") else {
+                return err(at, "needs `to`");
+            };
             Kind::Move {
-                point: get(mm, "point")
-                    .and_then(text)
-                    .ok_or_else(|| format!("{at}: needs `point`"))?,
-                to: pos(
-                    get(mm, "to").ok_or_else(|| format!("{at}: needs `to`"))?,
-                    at,
-                )?,
+                point,
+                to: pos(to, at)?,
             }
         }
         "camera" => Kind::Camera(camera(v, at)?),
@@ -132,8 +123,8 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
                 return err(at, "set: {target: M[0,0], tex: ...}");
             };
             Kind::Set {
-                target: get(mm, "target").and_then(text).unwrap_or_default(),
-                tex: get(mm, "tex").and_then(text).unwrap_or_default(),
+                target: get_text(mm, "target").unwrap_or_default(),
+                tex: get_text(mm, "tex").unwrap_or_default(),
             }
         }
         "dim" => Kind::Dim(strings(v)),
@@ -151,18 +142,35 @@ pub(crate) fn action(v: &Value, at: &str, cx: &mut Cx) -> Result<Action, String>
             Kind::Play(acts)
         }
     };
-    let inner = |k: &str| {
-        get(m, k).or(match v {
-            Value::Mapping(vm) => get(vm, k),
+    // `dur`, `with` and `delay` may stand beside the action's key or inside its own map.
+    let option = |name: &str| {
+        if let Some(beside) = get(m, name) {
+            return Some(beside);
+        }
+        match v {
+            Value::Mapping(inside) => get(inside, name),
             _ => None,
-        })
+        }
     };
-    let wait = (key == "wait").then(|| num(v).unwrap_or(1.0));
-    let dur = inner("dur").and_then(num).or(wait);
+    let mut dur = match option("dur") {
+        Some(value) => num(value),
+        None => None,
+    };
+    if dur.is_none() && key == "wait" {
+        dur = Some(num(v).unwrap_or(1.0));
+    }
+    let with = match option("with") {
+        Some(value) => value.as_bool().unwrap_or(false),
+        None => false,
+    };
+    let delay = match option("delay") {
+        Some(value) => num(value).unwrap_or(0.0),
+        None => 0.0,
+    };
     Ok(Action {
         kind,
         dur,
-        with: inner("with").and_then(Value::as_bool).unwrap_or(false),
-        delay: inner("delay").and_then(num).unwrap_or(0.0),
+        with,
+        delay,
     })
 }

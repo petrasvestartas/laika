@@ -59,15 +59,15 @@ pub use laika_viewer_io as io;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### Declarative `FormatDriver` table & the 3-stage untrusted-input pipeline (`crates/io/src/driver.rs:6:120`, `crates/io/src/limits.rs:7:43`, `crates/io/src/laika_pb.rs:16:40`, `102:169`)
+### Declarative `FormatDriver` table & the 3-stage untrusted-input pipeline (`crates/io/src/driver.rs:6:127`, `crates/io/src/limits.rs:7:43`, `crates/io/src/laika_pb.rs:16:40`, `102:173`)
 
 Desktop CLI flags, MCP tools, and browser `<input type="file">` dialogs all open and import the same formats. Declaring extensions and capabilities once in `FORMAT_DRIVERS` keeps open/import behavior symmetric across `.laika` and `.session` archives, while every byte buffer passes through byte-ceiling, parser, and finiteness checks.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 6–120 of `crates/io/src/driver.rs`. Type the full file in [Step 2 · `driver.rs`](#step-2-cratesiosrcdriverrs).
+    Read-only excerpt: lines 6–127 of `crates/io/src/driver.rs`. Type the full file in [Step 2 · `driver.rs`](#step-2-cratesiosrcdriverrs).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/driver.rs:6:120"
+--8<-- "laika_viewer/crates/io/src/driver.rs:6:127"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -85,26 +85,26 @@ Desktop CLI flags, MCP tools, and browser `<input type="file">` dialogs all open
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 102–169 of `crates/io/src/laika_pb.rs`. Type the full file in [Step 4 · `laika_pb.rs`](#step-4-cratesiosrclaika_pbrs).
+    Read-only excerpt: lines 102–173 of `crates/io/src/laika_pb.rs`. Type the full file in [Step 4 · `laika_pb.rs`](#step-4-cratesiosrclaika_pbrs).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/laika_pb.rs:102:169"
+--8<-- "laika_viewer/crates/io/src/laika_pb.rs:102:173"
 ```
 
 - **Declarative dispatch (`driver.rs`):** `FORMAT_DRIVERS` marks `.laika` and `.session` with `is_archive: true` (`is_archive_name`), excludes `.yaml`/`.yml` scene manifests when `is_open == false` (`accepted_extensions`), and resolves `[".../hierarchy.bin", ".../octree.bin"]` via `companion_urls` whenever a URL ends with `metadata.json`.
 - **3-stage firewall (`limits.rs`, `laika_pb.rs`):** `validate_bytes_len` caps inputs at `512 MiB`, `unpack_gzip_if_needed` borrows uncompressed slices directly and bounds `GzDecoder` at `MAX_FILE_BYTES + 1` bytes, `decode_base64_bounded` unescapes `%XX` URLs into a 4-sextet `grp: [u8; 4]` accumulator, and `validate_session` checks `MAX_SCENE_OBJECTS = 500,000`, `world_xforms` entries, and inner geometry coordinates (`validate_geometry`).
 
-### Potree 2.0 `PotreeLayout`, `hierarchy.bin` BFS & sibling slice pairing (`crates/io/src/potree_meta.rs:107:237`, `crates/io/src/potree.rs:60:222`, `crates/io/src/lib.rs:50:138`)
+### Potree 2.0 `PotreeLayout`, `hierarchy.bin` BFS & sibling slice pairing (`crates/io/src/potree_meta.rs:107:242`, `crates/io/src/potree.rs:60:222`, `crates/io/src/lib.rs:50:143`)
 
 Potree 2.0 splits an octree across three sibling files: `metadata.json` (attribute schema and root bounds), `hierarchy.bin` (`22`-byte node records paginated into proxy chunks), and `octree.bin` (interleaved binary points). Decoding those slices in breadth-first chunk order builds a multi-resolution `PointCloud` directly in memory.
 
 ![3D Potree 2.0 octree child_mask subdivision and 22-byte hierarchy.bin proxy BFS decoder](../screenshots/tutorials/explain-07-formats.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 107–237 of `crates/io/src/potree_meta.rs`. Type the full file in [Step 5 · `potree_meta.rs`](#step-5-cratesiosrcpotree_metars).
+    Read-only excerpt: lines 107–242 of `crates/io/src/potree_meta.rs`. Type the full file in [Step 5 · `potree_meta.rs`](#step-5-cratesiosrcpotree_metars).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/potree_meta.rs:107:237"
+--8<-- "laika_viewer/crates/io/src/potree_meta.rs:107:242"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -115,16 +115,16 @@ Potree 2.0 splits an octree across three sibling files: `metadata.json` (attribu
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 50–138 of `crates/io/src/lib.rs`. Type the full file in [Step 12 · `lib.rs`](#step-12-cratesiosrclibrs).
+    Read-only excerpt: lines 50–143 of `crates/io/src/lib.rs`. Type the full file in [Step 12 · `lib.rs`](#step-12-cratesiosrclibrs).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/lib.rs:50:138"
+--8<-- "laika_viewer/crates/io/src/lib.rs:50:143"
 ```
 
 - **Pre-sized `ProtoCloud` & strides (`potree_meta.rs`):** `PotreeLayout::alloc_proto` bounds capacity by `meta.points.min(max_pts).min(oct_len / stride)` (`max_points = 12,000,000`), `from_metadata` validates `"DEFAULT"` uncompressed strides (`1..=4,096 B`), and `build_default_lod` builds `4,096`-point-leaf octrees for flat `.ply` and `.xyz` imports.
 - **Proxy-guarded BFS (`potree.rs`) & batch pairing (`lib.rs`):** `decode_potree2` walks `22`-byte `hierarchy.bin` records (`as_chunks::<RECORD_BYTES>()`), tracks `visited_chunks` to reject cyclic `node_type == 2` proxy pointers, converts `node_type ≤ 1` points to millimetres, and shifts high-byte `uint16` RGB channels (`*chan >>= 8`). `import_byte_batch` and `load_potree_pair` borrow sibling `hierarchy.bin` and `octree.bin` `&[u8]` slices directly from `pairs`.
 
-### `PlyVertexLayout` header parsing, `.ply`/`.obj` decoding, `.laika` archives & YAML manifests (`crates/io/src/ply_header.rs:75:202`, `crates/io/src/ply.rs:9:134`, `crates/io/src/mesh_cloud.rs:12:74`, `crates/io/src/archive.rs:73:154`, `crates/io/src/manifest.rs:41:137`)
+### `PlyVertexLayout` header parsing, `.ply`/`.obj` decoding, `.laika` archives & YAML manifests (`crates/io/src/ply_header.rs:75:202`, `crates/io/src/ply.rs:9:134`, `crates/io/src/mesh_cloud.rs:12:73`, `crates/io/src/archive.rs:92:162`, `crates/io/src/manifest.rs:41:136`)
 
 Separating Stanford `.ply` header layout (`ply_header.rs`) from vertex body decoding (`ply.rs`) isolates property offsets and trailing `element face` sections cleanly before reading ASCII or little-endian binary rows.
 
@@ -147,24 +147,24 @@ Separating Stanford `.ply` header layout (`ply_header.rs`) from vertex body deco
 - **`PlyScalar` & `PlyVertexLayout` (`ply_header.rs`, `ply.rs`):** `PlyVertexLayout::parse` scans up to `1,024` header lines (`≤ 12,000,000` vertices), maps `8` `PlyScalar` types to byte offsets, and flips `in_vertex = false` on trailing `element` sections. `import_ply_bytes` slices `body.get(..nv.checked_mul(layout.stride)?)` in `binary_little_endian 1.0` mode, validates `ensure_bounded_mm` coordinates, normalizes `uchar`, `ushort`, or `[0, 1]` float RGBA channels, and builds octree LODs.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 12–74 of `crates/io/src/mesh_cloud.rs`. Type the full file in [Step 9 · `mesh_cloud.rs`](#step-9-cratesiosrcmesh_cloudrs).
+    Read-only excerpt: lines 12–73 of `crates/io/src/mesh_cloud.rs`. Type the full file in [Step 9 · `mesh_cloud.rs`](#step-9-cratesiosrcmesh_cloudrs).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/mesh_cloud.rs:12:74"
+--8<-- "laika_viewer/crates/io/src/mesh_cloud.rs:12:73"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 73–154 of `crates/io/src/archive.rs`. Type the full file in [Step 10 · `archive.rs`](#step-10-cratesiosrcarchivers).
+    Read-only excerpt: lines 92–162 of `crates/io/src/archive.rs`. Type the full file in [Step 10 · `archive.rs`](#step-10-cratesiosrcarchivers).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/archive.rs:73:154"
+--8<-- "laika_viewer/crates/io/src/archive.rs:92:162"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 41–137 of `crates/io/src/manifest.rs`. Type the full file in [Step 11 · `manifest.rs`](#step-11-cratesiosrcmanifestrs).
+    Read-only excerpt: lines 41–136 of `crates/io/src/manifest.rs`. Type the full file in [Step 11 · `manifest.rs`](#step-11-cratesiosrcmanifestrs).
 
 ```rust
---8<-- "laika_viewer/crates/io/src/manifest.rs:41:137"
+--8<-- "laika_viewer/crates/io/src/manifest.rs:41:136"
 ```
 
 - **Streaming `.obj` (`mesh_cloud.rs`):** `import_obj_str` clones a prototype `Point` on each `"v"` line and resolves positive `1`-based and negative relative `"f"` indices (`≤ 256` vertices per polygon) into `Mesh`, while `export_document_obj` writes world-transformed meshes, `BRep`s, and surfaces via `writeln!`.

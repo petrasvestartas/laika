@@ -1,7 +1,7 @@
 //! Multi-plane `clip.*` (`<= 6` arbitrary oriented `Clipping Plane`s: `XY`, `YZ`, `ZX`,
 //! `Normal`, `3Point`, `Flip`, `On`/`Off`/`Fill`, `Clear`) and Session Viewer phrase normalizer.
 
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_array};
 use laika_rs::{Geometry, Vector, Xform};
 use laika_viewer_doc::{
     CLIPPING_PLANE_NAME, ClipMode, Document, MAX_CLIP_PLANES, clip_plane_from_mode,
@@ -35,10 +35,7 @@ pub fn cmd_clip_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
             "at most 6 clipping planes can be active",
         ));
     }
-    let arr = args
-        .get("points")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::invalid("missing clipping plane `points`"))?;
+    let arr = req_array(args, "points", "missing clipping plane `points`")?;
     let mut pts = Vec::with_capacity(arr.len().min(4));
     for item in arr.iter().take(4) {
         let v = item
@@ -47,11 +44,10 @@ pub fn cmd_clip_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
         if v.len() != 3 {
             return Err(Error::invalid("point must have 3 coordinates"));
         }
-        pts.push([
-            v[0].as_f64().ok_or_else(|| Error::invalid("bad x"))?,
-            v[1].as_f64().ok_or_else(|| Error::invalid("bad y"))?,
-            v[2].as_f64().ok_or_else(|| Error::invalid("bad z"))?,
-        ]);
+        let x = v[0].as_f64().ok_or_else(|| Error::invalid("bad x"))?;
+        let y = v[1].as_f64().ok_or_else(|| Error::invalid("bad y"))?;
+        let z = v[2].as_f64().ok_or_else(|| Error::invalid("bad z"))?;
+        pts.push([x, y, z]);
     }
     let mode = match args.get("mode").and_then(Value::as_str) {
         Some(w) => ClipMode::parse(w).ok_or_else(|| Error::invalid(format!("bad mode `{w}`")))?,
@@ -81,26 +77,28 @@ pub fn cmd_clip_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     )
 }
 
+fn clipping_plane_ids(doc: &Document) -> Vec<EntityId> {
+    let mut ids = Vec::new();
+    for rec in &doc.records {
+        if is_clipping_plane_name(&rec.name) {
+            ids.push(rec.id);
+        }
+    }
+    ids
+}
+
 pub fn cmd_clip_flip(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    let sel_clips: Vec<EntityId> = doc
-        .selection
-        .selected
-        .iter()
-        .copied()
-        .filter(|&id| {
-            doc.record(id)
-                .is_some_and(|r| is_clipping_plane_name(&r.name))
-        })
-        .collect();
-    let targets: Vec<EntityId> = if sel_clips.is_empty() {
-        doc.records
-            .iter()
-            .filter(|r| is_clipping_plane_name(&r.name))
-            .map(|r| r.id)
-            .collect()
-    } else {
-        sel_clips
-    };
+    let mut targets = Vec::new();
+    for &id in &doc.selection.selected {
+        if let Some(rec) = doc.record(id)
+            && is_clipping_plane_name(&rec.name)
+        {
+            targets.push(id);
+        }
+    }
+    if targets.is_empty() {
+        targets = clipping_plane_ids(doc);
+    }
     if !targets.is_empty() {
         let world_xforms = doc.session.world_xforms();
         let mut flipped = 0_usize;
@@ -176,12 +174,7 @@ pub fn cmd_clip_toggle(doc: &mut Document, args: &Value) -> Result<CommandOutput
 }
 
 pub fn cmd_clip_clear(doc: &mut Document, _args: &Value) -> Result<CommandOutput> {
-    let ids: Vec<EntityId> = doc
-        .records
-        .iter()
-        .filter(|r| is_clipping_plane_name(&r.name))
-        .map(|r| r.id)
-        .collect();
+    let ids = clipping_plane_ids(doc);
     let removed = doc.delete_entities(&ids);
     doc.display.clip_planes = [[0.0; 4]; MAX_CLIP_PLANES];
     doc.display.clip_count = 0;

@@ -18,7 +18,7 @@ Build `laika-viewer-engine` (`L5`, `36` files) registering `118` `<area>.<thing>
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **36 files** in `crates/engine/`:
+Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-formats.md). Owns **37 files** in `crates/engine/`:
 
 1. `crates/engine/Cargo.toml`
 2. `crates/engine/src/lib.rs`
@@ -56,6 +56,7 @@ Requires [Tutorial 6](tutorial-six-document.md) and [Tutorial 7](tutorial-seven-
 34. `crates/engine/src/tests_scene2.rs`
 35. `crates/engine/src/bench_scene2_scenes.rs`
 36. `crates/engine/src/bench_scene2.rs`
+37. `crates/engine/src/tests_hostile.rs`
 
 ### Append-only checkpoint slice (`Stage 08`)
 
@@ -134,43 +135,43 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 - `positional_idx` skips optional `"vec3"` slots when a token lacks `,` or `<` (`solid.box 120 240 600` vs `solid.box 0,0,100 120 240 600`) and skips optional `"f64"`, `"bool"`, and `clip.add` `"mode"` slots on type mismatch; `"rest"` joins the unparsed tail verbatim (`Select By Name Timber Beam`), `"points"` collects coordinates up to `key=value`, and required `"vec3"` accepts either `CPlane` coordinates (`x,y,z`, `@dx,dy,dz`, `r<deg`) or three consecutive scalars `dx dy dz`.
 - `run_by_id` validates `CommandId::parse(id)` and wraps `mutates_doc == true` handlers inside `doc.run_atomic`, while `save_canonical_laika` sorts `laika_proto::Mesh` `HashMap<u64, _>` wire fields (`vertices`, `faces`, `triangulation`) by ascending `u64` key so separate processes emit byte-identical `.laika` and `.session` archives.
 
-### 3D NURBS surfacing: `align_and_loft`, 4D homogeneous `sweep1`, and bipartite `network_surface` (`crates/engine/src/surfacing_ext.rs:21:133`, `165:228`)
+### 3D NURBS surfacing: `align_and_loft`, 4D homogeneous `sweep1`, and bipartite `network_surface` (`crates/engine/src/surfacing_ext.rs:30:139`, `168:232`)
 
 ![3D NURBS surfacing constructions: align_and_loft seam alignment, sweep1 perpendicular frames, and bipartite network_surface](../screenshots/tutorials/explain-08-commands.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 21–133 of `crates/engine/src/surfacing_ext.rs`. Type the full file in [Step 15 · `surfacing_ext.rs`](#step-15-cratesenginesrcsurfacing_extrs).
+    Read-only excerpt: lines 30–139 of `crates/engine/src/surfacing_ext.rs`. Type the full file in [Step 15 · `surfacing_ext.rs`](#step-15-cratesenginesrcsurfacing_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs:21:133"
+--8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs:30:139"
 ```
 
 - `align_and_loft` flips closed loops whose 32-sample Newell `loop_normal` opposes the previous loop (`a · b < 0`), shifts seams via `change_closed_curve_seam(cur.closest_parameter(&prev.point_at_start()))`, and reverses open curves when `‖s1 - e0‖ + ‖e1 - s0‖ < ‖s1 - s0‖ + ‖e1 - e0‖`.
 - `sweep1` pulls each profile into `rail.perpendicular_plane_at(t, false)` via `Xform::world_to_frame`, homogenizes multi-profile knot vectors through a degree-1 loft plus `iso_curve(0, v)`, interpolates 4D control points `(wx, wy, wz, w)` in `blend_curves`, and maps sections back with `Xform::to_frame`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 165–228 of `crates/engine/src/surfacing_ext.rs`. Type the full file in [Step 15 · `surfacing_ext.rs`](#step-15-cratesenginesrcsurfacing_extrs).
+    Read-only excerpt: lines 168–232 of `crates/engine/src/surfacing_ext.rs`. Type the full file in [Step 15 · `surfacing_ext.rs`](#step-15-cratesenginesrcsurfacing_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs:165:228"
+--8<-- "laika_viewer/crates/engine/src/surfacing_ext.rs:168:232"
 ```
 
 `network_surface` (`4..=32` curves) tries a 4-edge Coons patch (`Primitives::create_edge`) first when `input.len() == 4`, then records pairwise intersections within `tol = 1e-3 * pts_diag` via `closest_parameters_curve`. Depth-first 2-coloring partitions `side[i]` into `U` and `V` families, rejects same-family crossings or missing `(U, V)` intersections, sorts `U` curves along `vs[0]`, and calls `align_and_loft`.
 
-### Cube-sphere seam welding with a `3×3×3` spatial hash (`crates/engine/src/commands_solids_ext.rs:206:247`)
+### Cube-sphere seam welding with a `3×3×3` spatial hash (`crates/engine/src/commands_solids_ext.rs:205:247`)
 
 ![Cube-sphere projection with 3×3×3 spatial-hash seam welding and parametric joinery Element features](../screenshots/tutorials/explain-08-solids-weld.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 206–247 of `crates/engine/src/commands_solids_ext.rs`. Type the full file in [Step 13 · `commands_solids_ext.rs`](#step-13-cratesenginesrccommands_solids_extrs).
+    Read-only excerpt: lines 205–247 of `crates/engine/src/commands_solids_ext.rs`. Type the full file in [Step 13 · `commands_solids_ext.rs`](#step-13-cratesenginesrccommands_solids_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/commands_solids_ext.rs:206:247"
+--8<-- "laika_viewer/crates/engine/src/commands_solids_ext.rs:205:247"
 ```
 
 `solid.quad_sphere` subdivides six projected cube patches into `6 × sub × sub` quads (`384` quads at default `sub = 8`) whose shared seam vertices differ by `1e-15` rounding. `weld_pt` sets `step = max(size * 1e-9, 1e-12)`, hashes `key = round(p[i] / step)`, and probes all `27` neighbor cells (`dx, dy, dz in -1..=1`) to merge seam points within Euclidean distance `≤ step`.
 
-### 3-landmark rigid `orient3` and local-frame topological `edit.split` (`crates/engine/src/commands_edit_ext.rs:75:108`, `crates/engine/src/commands_split_ext.rs:86:146`)
+### 3-landmark rigid `orient3` and local-frame topological `edit.split` (`crates/engine/src/commands_edit_ext.rs:75:108`, `crates/engine/src/commands_split_ext.rs:86:147`)
 
 ![3-point rigid frame alignment (transform.orient3) and 3-mode plane/curve splitting and trimming](../screenshots/tutorials/explain-08-orient-split.png)
 
@@ -184,36 +185,36 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 `cmd_transform_orient3` builds right-handed orthonormal frames `ux = unit(p1 - p0)`, `uz = unit((p1 - p0) × (p2 - p0))`, `uy = uz × ux` from `(s0, s1, s2)` and `(t0, t1, t2)` via `frame_axes`, rejecting collinear triples. Left-multiplying `Xform::frame_to_world(dst) * Xform::world_to_frame(src)` aligns selected entities rigidly with zero shear or scale.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 86–146 of `crates/engine/src/commands_split_ext.rs`. Type the full file in [Step 19 · `commands_split_ext.rs`](#step-19-cratesenginesrccommands_split_extrs).
+    Read-only excerpt: lines 86–147 of `crates/engine/src/commands_split_ext.rs`. Type the full file in [Step 19 · `commands_split_ext.rs`](#step-19-cratesenginesrccommands_split_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/commands_split_ext.rs:86:146"
+--8<-- "laika_viewer/crates/engine/src/commands_split_ext.rs:86:147"
 ```
 
 `split_by_cutters` promotes each cutter to a world `NurbsCurve`, multiplies it by `inv = place.inverse()` into the target's local frame, and invokes `laika_rs::split` across `Line`, `Polyline`, `NurbsCurve`, `NurbsSurface`, or `BRep` sub-face `active_sub_id`. `replace_with_parts` re-attaches `place` and `rec.layer` to every resulting piece.
 
-### `8×8` Gauss–Legendre surface-area quadrature and signed fan areas (`crates/engine/src/commands_measure_ext.rs:183:233`)
+### `8×8` Gauss–Legendre surface-area quadrature and signed fan areas (`crates/engine/src/commands_measure_ext.rs:183:246`)
 
 ![8×8 Gauss-Legendre knot-span surface area quadrature and determinant-scaled world volume](../screenshots/tutorials/explain-08-gauss-area.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 183–233 of `crates/engine/src/commands_measure_ext.rs`. Type the full file in [Step 21 · `commands_measure_ext.rs`](#step-21-cratesenginesrccommands_measure_extrs).
+    Read-only excerpt: lines 183–246 of `crates/engine/src/commands_measure_ext.rs`. Type the full file in [Step 21 · `commands_measure_ext.rs`](#step-21-cratesenginesrccommands_measure_extrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/commands_measure_ext.rs:183:233"
+--8<-- "laika_viewer/crates/engine/src/commands_measure_ext.rs:183:246"
 ```
 
 `nurbs_surface_area` integrates `‖S_u(u, v) × S_v(u, v)‖` over each knot span `get_span_vector(0) × get_span_vector(1)`, mapping `GAUSS_8` nodes onto `[u0, u1] × [v0, v1]` (`64` evaluations per span, exact up to degree `15`). For polygonal `Mesh` and `BRep` faces without cached `mesh.triangulation`, `face_world_area` compares unsigned fan cross-product sum `unsigned = ∑ ‖(b - a) × (c - a)‖` against vector sum `‖summed‖`. If any fan triangle opposes `summed` (`dot < 0`, concave planar polygon), it returns `0.5 * ‖summed‖`; otherwise it returns `0.5 * unsigned`.
 
-### Instance arrays from the command line (`crates/engine/src/commands_array.rs:173:222`)
+### Instance arrays from the command line (`crates/engine/src/commands_array.rs:181:233`)
 
 `array.create` draws one object at a grid (`grid`, `spacing`), a translation list or a transform list; `array.convert` replaces selected identical copies by one array and `array.explode` gives the copies back; `array.copy` reads or edits one copy. `transform.move`, `transform.rotate` and `transform.scale` also move the copies selected alone (`SelectionState::copies`).
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 173–222 of `crates/engine/src/commands_array.rs`. Type the full file in [Step 33 · `commands_array.rs`](#step-33-cratesenginesrccommands_arrayrs).
+    Read-only excerpt: lines 181–233 of `crates/engine/src/commands_array.rs`. Type the full file in [Step 33 · `commands_array.rs`](#step-33-cratesenginesrccommands_arrayrs).
 
 ```rust
---8<-- "laika_viewer/crates/engine/src/commands_array.rs:173:222"
+--8<-- "laika_viewer/crates/engine/src/commands_array.rs:181:233"
 ```
 
 - **One undo step:** every `array.*` command mutates the document, so `run_by_id` wraps it in `run_atomic`: a failed copy edit rolls back, and one `doc.undo()` reverts a whole convert.
@@ -509,9 +510,17 @@ Measures v1 against GPU scene v2 at `1920×1080`: packet build and upload CPU ti
 --8<-- "laika_viewer/crates/engine/src/bench_scene2.rs"
 ```
 
+### Step 37 · `crates/engine/src/tests_hostile.rs`
+
+Runs every command with broken arguments and broken text, and fails if any of them panics instead of returning an `Err`.
+
+```rust
+--8<-- "laika_viewer/crates/engine/src/tests_hostile.rs"
+```
+
 ## Run and observe
 
-Lint `laika-viewer-engine`, run all `13` unit tests (plus the ignored overlay and scene v2 benchmarks) and the `lib.rs` doctest, and verify `wasm32` compilation:
+Lint `laika-viewer-engine`, run all `15` unit tests (plus the ignored overlay and scene v2 benchmarks) and the `lib.rs` doctest, and verify `wasm32` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -554,4 +563,4 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 ## Validation
 
-`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `13` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).
+`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `15` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).

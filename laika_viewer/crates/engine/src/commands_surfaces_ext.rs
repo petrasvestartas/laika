@@ -142,10 +142,10 @@ pub fn cmd_surface_four_points(doc: &mut Document, args: &Value) -> Result<Comma
     .map(|v| Point::new(v[0], v[1], v[2]));
     let [a, b, c, d] = &corners;
     let area2 = (c - a).cross(&(d - b)).magnitude();
-    let size = [b, c, d]
-        .iter()
-        .map(|p| p.distance(a, None))
-        .fold(1.0_f64, f64::max);
+    let mut size = 1.0_f64;
+    for corner in [b, c, d] {
+        size = size.max(corner.distance(a, None));
+    }
     if area2 <= 1.0e-12 * size * size {
         return Err(Error::invalid("the 4 corner points enclose zero area"));
     }
@@ -183,11 +183,8 @@ pub fn cmd_surface_revolve_ext(doc: &mut Document, args: &Value) -> Result<Comma
     if axis.magnitude() <= 1.0e-9 {
         return Err(Error::invalid("revolve axis start and end must differ"));
     }
-    let deg = args
-        .get("angle_deg")
-        .or_else(|| args.get("radius"))
-        .and_then(Value::as_f64)
-        .unwrap_or(360.0);
+    let angle_arg = args.get("angle_deg").or_else(|| args.get("radius"));
+    let deg = angle_arg.and_then(Value::as_f64).unwrap_or(360.0);
     ensure_finite(deg, "angle_deg")?;
     if !(deg > 0.0 && deg <= 360.0) {
         return Err(Error::out_of_bounds(

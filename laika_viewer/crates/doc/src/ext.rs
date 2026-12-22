@@ -97,7 +97,10 @@ impl Document {
             Geometry::Polyline(p) => {
                 let mut pts = p.get_points();
                 pts.dedup_by(|a, b| a.distance(b, None) <= 1.0e-9);
-                (pts.len() >= 2).then(|| NurbsCurve::create(false, 1, &pts))?
+                if pts.len() < 2 {
+                    return None;
+                }
+                NurbsCurve::create(false, 1, &pts)
             }
             Geometry::NurbsCurve(c) => {
                 let mut dup = (**c).clone();
@@ -118,10 +121,10 @@ impl Document {
         if self.is_entity_locked(id) {
             return Err(Error::invalid("selected object is locked"));
         }
-        let guid = self
-            .record(id)
-            .map(|r| r.guid.clone())
-            .ok_or_else(|| Error::not_found(format!("EntityId({}) not found", id.0)))?;
+        let Some(rec) = self.record(id) else {
+            return Err(Error::not_found(format!("EntityId({}) not found", id.0)));
+        };
+        let guid = rec.guid.clone();
         let new_kind = geometry_kind_label(&geo).to_owned();
         if !self.session.replace(&guid, geo) {
             return Err(Error::not_found("session object missing during replace"));

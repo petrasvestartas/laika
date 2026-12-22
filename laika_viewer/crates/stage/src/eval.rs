@@ -3,6 +3,11 @@
 
 use crate::deck_types::{Pos, Scalar};
 
+/// Most brackets and minus signs in one expression; each may nest one call deeper on the stack.
+const MAX_NESTING: usize = 128;
+/// An `f64` has at most 17 meaningful decimal digits.
+const MAX_DIGITS: usize = 17;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Val {
     S(f64),
@@ -28,11 +33,11 @@ fn add(a: Val, b: Val, sign: f64) -> Result<Val, String> {
 }
 
 fn mul(a: Val, b: Val, div: bool) -> Result<Val, String> {
-    let f = |x: f64, y: f64| if div { x / y } else { x * y };
+    let apply = |x: f64, y: f64| if div { x / y } else { x * y };
     match (a, b) {
-        (Val::S(a), Val::S(b)) => Ok(Val::S(f(a, b))),
-        (Val::V(v), Val::S(s)) => Ok(Val::V(v.map(|x| f(x, s)))),
-        (Val::S(s), Val::V(v)) if !div => Ok(Val::V(v.map(|x| s * x))),
+        (Val::S(x), Val::S(y)) => Ok(Val::S(apply(x, y))),
+        (Val::V([x, y, z]), Val::S(s)) => Ok(Val::V([apply(x, s), apply(y, s), apply(z, s)])),
+        (Val::S(s), Val::V([x, y, z])) if !div => Ok(Val::V([s * x, s * y, s * z])),
         _ => Err("cannot multiply two points".into()),
     }
 }
@@ -125,7 +130,10 @@ impl<'a, T: Points> Parser<'a, T> {
                 }
             }
             let t = &self.src[start..self.at];
-            return t.parse().map(Val::S).map_err(|_| format!("bad number {t}"));
+            return match t.parse() {
+                Ok(number) => Ok(Val::S(number)),
+                Err(_) => Err(format!("bad number {t}")),
+            };
         }
         while let Some(ch) = self.peek_char() {
             if ch.is_alphanumeric() || ch == '_' {
@@ -158,10 +166,10 @@ impl<'a, T: Points> Parser<'a, T> {
             }
             return eval_call(name, &args[..argc.min(args.len())]);
         }
-        self.pts
-            .point(name)
-            .map(Val::V)
-            .ok_or_else(|| format!("unknown point {name}"))
+        match self.pts.point(name) {
+            Some(point) => Ok(Val::V(point)),
+            None => Err(format!("unknown point {name}")),
+        }
     }
 }
 
@@ -204,6 +212,10 @@ fn eval_call(name: &str, args: &[Val]) -> Result<Val, String> {
 }
 
 pub fn eval<T: Points>(src: &str, pts: &T) -> Result<Val, String> {
+    let nesting = src.matches(['(', '[', '-']).count();
+    if nesting > MAX_NESTING {
+        return Err(format!("expression has more than {MAX_NESTING} brackets"));
+    }
     let mut parser = Parser { src, at: 0, pts };
     let v = parser.expr()?;
     parser.skip_space();
@@ -249,17 +261,13 @@ pub fn fill<T: Points>(tex: &str, pts: &T) -> String {
             return out;
         };
         let (expr, digits) = match after[..end].rsplit_once(":.") {
-            Some((e, d)) => (e, d.parse::<usize>().unwrap_or(3)),
+            Some((e, d)) => (e, d.parse().unwrap_or(3).min(MAX_DIGITS)),
             None => (&after[..end], 3),
         };
         let text = match eval(expr, pts) {
             Ok(Val::S(x)) => {
-                let x = if x.abs() < 0.5 * 10_f64.powi(-(digits as i32)) {
-                    0.0
-                } else {
-                    x
-                };
-                format!("{x:.digits$}")
+                let rounds_to_zero = x.abs() < 0.5 * 10_f64.powi(-(digits as i32));
+                format!("{:.digits$}", if rounds_to_zero { 0.0 } else { x })
             }
             Ok(Val::V(v)) => format!("({:.digits$}, {:.digits$}, {:.digits$})", v[0], v[1], v[2]),
             Err(_) => "?".into(),

@@ -59,9 +59,10 @@ impl BoxSelectState {
         {
             self.cursor = pos;
         }
-        resp.drag_stopped()
-            .then(|| self.finish(doc, pkt, vp_rect, shift, ctrl))
-            .flatten()
+        if !resp.drag_stopped() {
+            return None;
+        }
+        self.finish(doc, pkt, vp_rect, shift, ctrl)
     }
 
     pub fn finish(
@@ -216,7 +217,10 @@ pub(crate) fn select_entities_in_box(
             .unwrap_or([0.0; 3]);
         let proj = |p: [f32; 3]| -> Option<[f64; 2]> {
             let w = to_world(&inst.model, wt, p);
-            section_ok(sec, w).then(|| project_anchored_pixels(w, anchor, &mvp, vw, vh))?
+            if !section_ok(sec, w) {
+                return None;
+            }
+            project_anchored_pixels(w, anchor, &mvp, vw, vh)
         };
         let sp = pkt.row_spans[r];
         let (mut has, mut all_in, mut hit) = (false, true, false);
@@ -231,12 +235,16 @@ pub(crate) fn select_entities_in_box(
             }
             MarqueePrim::Seg(a0, b0) => {
                 has = true;
-                let (p0, p1) = (proj(a0), proj(b0));
-                all_in &= p0.is_some_and(|q| in_rect(q, min, max))
-                    && p1.is_some_and(|q| in_rect(q, min, max));
-                hit |= p0
-                    .zip(p1)
-                    .is_some_and(|(a, b)| segment_intersects_rect(a, b, min, max));
+                if let (Some(a), Some(b)) = (proj(a0), proj(b0)) {
+                    if !in_rect(a, min, max) || !in_rect(b, min, max) {
+                        all_in = false;
+                    }
+                    if segment_intersects_rect(a, b, min, max) {
+                        hit = true;
+                    }
+                } else {
+                    all_in = false;
+                }
             }
         };
         for p in pkt.row_points(r) {

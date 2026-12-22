@@ -205,10 +205,10 @@ pub(crate) fn place_origin(doc: &mut Document, id: EntityId, xyz: [f64; 3]) {
 }
 
 pub(crate) fn pos_f64(args: &Value, key: &str) -> Result<f64> {
-    let v = args
-        .get(key)
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid(format!("missing numeric parameter `{key}`")))?;
+    let Some(v) = args.get(key).and_then(Value::as_f64) else {
+        let message = format!("missing numeric parameter `{key}`");
+        return Err(Error::invalid(message));
+    };
     ensure_finite(v, key)?;
     if v <= 0.0 || v > 1.0e8 {
         return Err(Error::out_of_bounds(format!(

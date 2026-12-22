@@ -13,31 +13,22 @@ impl Stage {
     pub(crate) fn matrix(&mut self, spec: &MatrixSpec) -> (Expr, HashMap<String, Vec<usize>>) {
         let e = 0.8_f32;
         let blank = Rc::new(Expr::default());
-        let entries: Vec<Vec<Rc<Expr>>> = spec
-            .rows
-            .iter()
-            .map(|r| {
-                r.iter()
-                    .map(|t| {
-                        if spec.pattern {
-                            blank.clone()
-                        } else {
-                            self.typeset(t, TypesetMode::InlineMath, 0.0)
-                        }
-                    })
-                    .collect()
-            })
-            .collect();
-        let maxw = entries
-            .iter()
-            .flatten()
-            .map(|x| x.w * e)
-            .fold(0.0_f32, f32::max);
-        let maxh = entries
-            .iter()
-            .flatten()
-            .map(|x| (x.h + x.d) * e)
-            .fold(0.0_f32, f32::max);
+        let mut entries: Vec<Vec<Rc<Expr>>> = Vec::with_capacity(spec.rows.len());
+        let (mut maxw, mut maxh) = (0.0_f32, 0.0_f32);
+        for row in &spec.rows {
+            let mut row_entries = Vec::with_capacity(row.len());
+            for tex in row {
+                let entry = if spec.pattern {
+                    blank.clone()
+                } else {
+                    self.typeset(tex, TypesetMode::InlineMath, 0.0)
+                };
+                maxw = maxw.max(entry.w * e);
+                maxh = maxh.max((entry.h + entry.d) * e);
+                row_entries.push(entry);
+            }
+            entries.push(row_entries);
+        }
         let (rows, cols) = (spec.rows.len(), spec.rows.first().map_or(1, Vec::len));
         let longest = rows.max(cols) as f32;
         let ch = match spec.cell {
@@ -67,7 +58,10 @@ impl Stage {
             .iter()
             .map(|t| self.typeset(t, TypesetMode::InlineMath, 0.0))
             .collect();
-        let rlw = rl.iter().map(|x| x.w * ls).fold(0.0_f32, f32::max);
+        let mut rlw = 0.0_f32;
+        for label in &rl {
+            rlw = rlw.max(label.w * ls);
+        }
         let left = if rl.is_empty() { 0.0 } else { rlw + 0.3 };
         let top = -(axis + mh / 2.0);
         let mut out = Expr {
@@ -96,20 +90,17 @@ impl Stage {
                 part: None,
             });
         }
-        for r in 0..rows {
+        for (r, row) in spec.rows.iter().enumerate() {
             for c in 0..cols {
-                let raw = spec
-                    .rows
-                    .get(r)
-                    .and_then(|row| row.get(c))
-                    .map_or("", String::as_str);
-                let value = raw.replace('−', "-").trim().parse::<f64>().ok();
-                let named = spec
-                    .colors
-                    .get(r)
-                    .and_then(|row| row.get(c))
-                    .cloned()
-                    .flatten();
+                let raw = row.get(c).map_or("", String::as_str);
+                let ascii = raw.replace('−', "-");
+                let value = ascii.trim().parse::<f64>().ok();
+                let mut named = None;
+                if let Some(row_colors) = spec.colors.get(r)
+                    && let Some(Some(name)) = row_colors.get(c)
+                {
+                    named = Some(name);
+                }
                 let entry = raw.trim();
                 let sign = match value {
                     Some(v) if v > 1e-12 => 1,
@@ -123,7 +114,7 @@ impl Stage {
                     continue;
                 }
                 let color = match (named, sign) {
-                    (Some(n), _) => self.color(Some(&n), "cell"),
+                    (Some(name), _) => self.color(Some(name), "cell"),
                     (None, 1) if spec.signs => self.color(Some("pos"), "pos"),
                     (None, -1) if spec.signs => self.color(Some("neg"), "neg"),
                     _ => neutral,

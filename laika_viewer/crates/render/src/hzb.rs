@@ -180,9 +180,11 @@ impl HzbPass {
             let words = [valid[0], valid[1], (mips - first).min(MIPS_PER_PASS), 0];
             rd.queue
                 .write_buffer(&self.levels, at, bytemuck::cast_slice(&words));
-            let outs: Vec<_> = (first..first + MIPS_PER_PASS)
-                .map(|m| (m < mips).then(|| view(&tex, m, 1)))
-                .collect();
+            let mut outs = Vec::new();
+            for mip in first..first + MIPS_PER_PASS {
+                let exists = mip < mips;
+                outs.push(exists.then(|| view(&tex, mip, 1)));
+            }
             let below = (first > 0).then(|| view(&tex, first - 1, 1));
             let mut entries = vec![wgpu::BindGroupEntry {
                 binding: 0,

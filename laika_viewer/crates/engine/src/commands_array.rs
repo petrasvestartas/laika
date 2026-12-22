@@ -53,10 +53,12 @@ pub const P_ARRAY_COPY: &[ParamSpec] = &[
 ];
 
 fn matrix(v: &Value) -> Result<[f64; 16]> {
-    let a = v.as_array().filter(|a| a.len() == 16);
-    let a = a.ok_or_else(|| Error::invalid("a transform is 16 numbers"))?;
+    let numbers = match v.as_array() {
+        Some(numbers) if numbers.len() == 16 => numbers,
+        _ => return Err(Error::invalid("a transform is 16 numbers")),
+    };
     let mut m = [0.0; 16];
-    for (slot, x) in m.iter_mut().zip(a) {
+    for (slot, x) in m.iter_mut().zip(numbers) {
         *slot = x
             .as_f64()
             .ok_or_else(|| Error::non_finite("transform entry"))?;
@@ -65,27 +67,35 @@ fn matrix(v: &Value) -> Result<[f64; 16]> {
 }
 
 fn placements(args: &Value) -> Result<Vec<[f64; 16]>> {
-    let list = |key| args.get(key).and_then(Value::as_array);
-    if let Some(ts) = list("transforms") {
-        return ts.iter().map(matrix).collect();
+    let mut out = Vec::new();
+    if let Some(transforms) = args.get("transforms").and_then(Value::as_array) {
+        for transform in transforms {
+            out.push(matrix(transform)?);
+        }
+        return Ok(out);
     }
-    if let Some(ps) = list("translations") {
-        let at = |p| val_to_vec3(p, "translation").map(|[x, y, z]| Xform::translation(x, y, z).m);
-        return ps.iter().map(at).collect();
+    if let Some(offsets) = args.get("translations").and_then(Value::as_array) {
+        for offset in offsets {
+            let [x, y, z] = val_to_vec3(offset, "translation")?;
+            out.push(Xform::translation(x, y, z).m);
+        }
+        return Ok(out);
     }
-    let n = args
-        .get("grid")
-        .map_or(Ok([1.0; 3]), |g| val_to_vec3(g, "grid"))?;
-    let step = args
-        .get("spacing")
-        .map_or(Ok([100.0; 3]), |s| val_to_vec3(s, "spacing"))?;
-    let [nx, ny, nz] = n.map(|c| c.clamp(1.0, MAX_COPIES as f64) as usize);
+    let counts = match args.get("grid") {
+        Some(grid) => val_to_vec3(grid, "grid")?,
+        None => [1.0; 3],
+    };
+    let step = match args.get("spacing") {
+        Some(spacing) => val_to_vec3(spacing, "spacing")?,
+        None => [100.0; 3],
+    };
+    let [nx, ny, nz] = counts.map(|c| c.clamp(1.0, MAX_COPIES as f64) as usize);
     if nx.saturating_mul(ny).saturating_mul(nz) > MAX_COPIES {
         return Err(Error::out_of_bounds(format!(
             "more than {MAX_COPIES} copies"
         )));
     }
-    let mut out = Vec::with_capacity(nx * ny * nz);
+    out.reserve_exact(nx * ny * nz);
     for k in 0..nz {
         for j in 0..ny {
             for i in 0..nx {
@@ -98,13 +108,11 @@ fn placements(args: &Value) -> Result<Vec<[f64; 16]>> {
 }
 
 fn one_target(doc: &Document, args: &Value) -> Result<EntityId> {
-    match args.get("id").and_then(Value::as_u64) {
-        Some(id) => Ok(EntityId(id)),
-        None => doc
-            .selection
-            .primary()
-            .ok_or_else(|| Error::invalid("select an object or pass `id`")),
+    if let Some(id) = args.get("id").and_then(Value::as_u64) {
+        return Ok(EntityId(id));
     }
+    let selected = doc.selection.primary();
+    selected.ok_or_else(|| Error::invalid("select an object or pass `id`"))
 }
 
 pub fn cmd_array_create(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
@@ -171,14 +179,13 @@ pub fn cmd_array_explode(doc: &mut Document, args: &Value) -> Result<CommandOutp
 }
 
 pub fn cmd_array_copy(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let id = args.get("id").and_then(Value::as_u64).map(EntityId);
-    let index = args
-        .get("index")
-        .and_then(Value::as_u64)
-        .and_then(|i| u32::try_from(i).ok());
-    let (Some(entity), Some(index)) = (id, index) else {
+    let id = args.get("id").and_then(Value::as_u64);
+    let raw_index = args.get("index").and_then(Value::as_u64);
+    let index = raw_index.and_then(|i| u32::try_from(i).ok());
+    let (Some(id), Some(index)) = (id, index) else {
         return Err(Error::invalid("`id` and `index` are required"));
     };
+    let entity = EntityId(id);
     let c = CopyRef { entity, index };
     if doc.copy_row(c).is_none() {
         return Err(Error::not_found(format!(
@@ -195,8 +202,12 @@ pub fn cmd_array_copy(doc: &mut Document, args: &Value) -> Result<CommandOutput>
     }
     if let Some(raw) = args.get("color").and_then(Value::as_str) {
         let reset = raw.eq_ignore_ascii_case("reset") || raw.eq_ignore_ascii_case("default");
-        let rgba = if reset { None } else { Some(parse_rgba8(raw)?) };
-        doc.set_copy_color(c, rgba.map(|[r, g, b, a]| Rgba8::new(r, g, b, a)))?;
+        let mut color = None;
+        if !reset {
+            let [r, g, b, a] = parse_rgba8(raw)?;
+            color = Some(Rgba8::new(r, g, b, a));
+        }
+        doc.set_copy_color(c, color)?;
     }
     if let Some(v) = args.get("visible").and_then(Value::as_bool) {
         doc.set_copy_visible(c, v)?;

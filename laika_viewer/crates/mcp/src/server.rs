@@ -66,10 +66,12 @@ impl McpServer {
 
     fn document_summary(&self) -> Value {
         let b = self.doc.selection_or_scene_bounds();
-        let bounds_mm = b.is_valid().then(|| {
+        let bounds_mm = if b.is_valid() {
             let (lo, hi) = (b.min_point(), b.max_point());
             json!({ "min": [lo[0], lo[1], lo[2]], "max": [hi[0], hi[1], hi[2]] })
-        });
+        } else {
+            Value::Null
+        };
         json!({
             "revision": self.doc.revision,
             "object_count": self.doc.records.len(),
@@ -104,16 +106,14 @@ impl McpServer {
                 error: None,
             },
             "tools/list" => {
-                let mut tools: Vec<Value> = COMMANDS
-                    .iter()
-                    .map(|spec| {
-                        json!({
-                            "name": spec.id,
-                            "description": format!("{} — {}", spec.label, spec.summary),
-                            "inputSchema": spec.json_schema(),
-                        })
-                    })
-                    .collect();
+                let mut tools = Vec::new();
+                for spec in COMMANDS {
+                    tools.push(json!({
+                        "name": spec.id,
+                        "description": format!("{} — {}", spec.label, spec.summary),
+                        "inputSchema": spec.json_schema(),
+                    }));
+                }
                 tools.push(json!({
                     "name": "command.run",
                     "description": "Command Run — Execute any Command: line (dotted ID or Rhino/Session alias)",

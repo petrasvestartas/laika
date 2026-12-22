@@ -3,7 +3,7 @@
 
 use crate::commands_clip::out;
 use crate::commands_edit::target_ids;
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_f64, req_str};
 use laika_viewer_doc::{Document, RowChange};
 use laika_viewer_model::{Error, Result, ensure_finite};
 use serde_json::{Value, json};
@@ -85,10 +85,7 @@ pub fn cmd_view_edges(doc: &mut Document, args: &Value) -> Result<CommandOutput>
 }
 
 pub fn cmd_view_point_size(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args
-        .get("size")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `size` in [0.25, 16.0]"))?;
+    let raw = req_f64(args, "size", "missing `size` in [0.25, 16.0]")?;
     ensure_finite(raw, "size")?;
     if !(0.25..=16.0).contains(&raw) {
         return Err(Error::out_of_bounds("`size` must be in [0.25, 16.0]"));
@@ -136,10 +133,7 @@ pub fn cmd_view_edl(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
 }
 
 pub fn cmd_edit_color(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args
-        .get("color")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::invalid("missing `color`"))?;
+    let raw = req_str(args, "color", "missing `color`")?;
     let edge = args.get("edge").and_then(Value::as_bool).unwrap_or(false);
     let targets = target_ids(doc, args);
     if targets.is_empty() {
@@ -224,6 +218,9 @@ pub fn cmd_edit_alpha(doc: &mut Document, args: &Value) -> Result<CommandOutput>
 pub(crate) fn parse_rgba8(s: &str) -> Result<[u8; 4]> {
     let t = s.trim();
     if let Some(hex) = t.strip_prefix('#') {
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::invalid(format!("bad hex color `{t}`")));
+        }
         let b = |i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| Error::invalid("bad hex"));
         return match hex.len() {
             6 => Ok([b(0)?, b(2)?, b(4)?, 255]),
@@ -232,12 +229,14 @@ pub(crate) fn parse_rgba8(s: &str) -> Result<[u8; 4]> {
         };
     }
     if t.contains(',') {
-        let p: Vec<u8> = t
-            .split(',')
-            .map(|x| x.trim().parse::<u8>())
-            .collect::<core::result::Result<_, _>>()
-            .map_err(|_| Error::invalid("RGB bytes must be 0..255"))?;
-        return match p.as_slice() {
+        let mut channels = Vec::new();
+        for part in t.split(',') {
+            let Ok(channel) = part.trim().parse::<u8>() else {
+                return Err(Error::invalid("RGB bytes must be 0..255"));
+            };
+            channels.push(channel);
+        }
+        return match channels.as_slice() {
             [r, g, b] => Ok([*r, *g, *b, 255]),
             [r, g, b, a] => Ok([*r, *g, *b, *a]),
             _ => Err(Error::invalid("RGB tuple must be r,g,b or r,g,b,a")),

@@ -32,12 +32,11 @@ pub(crate) fn logos(out: &mut Out, atlas: &mut Atlas, f: &Frame, ink: Rgba) {
         }
     }
     let heights = [HIGH, HIGH * 0.82];
-    let widths: Vec<f32> = atlas
-        .logos
-        .iter()
-        .zip(heights)
-        .map(|(p, h)| h * p.size[0] as f32 / p.size[1].max(1) as f32)
-        .collect();
+    let mut widths: Vec<f32> = Vec::new();
+    for (logo, height) in atlas.logos.iter().zip(heights) {
+        let [width_px, height_px] = logo.size;
+        widths.push(height * width_px as f32 / height_px.max(1) as f32);
+    }
     let mut x = W - RIGHT - widths[0] - 2.0 * GAP - widths[1];
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     out.flush();

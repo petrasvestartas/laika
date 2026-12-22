@@ -1,11 +1,55 @@
 //! TeX `\command` dispatch (`\frac`, `\sqrt`, `\left..\right`, `\mathbf`, accents,
 //! braces, `\boxed`, `\cancel`, `\xrightarrow`, `\textcolor`, and unknown-command reporting).
 
+use crate::tex_lexer::hex;
 use crate::tex_parse::Parser;
 use crate::tex_symbols::{big, space, symbol};
-use crate::tex_types::{Node, Style, Tok, Variant};
+use crate::tex_types::{Node, Rgba, Style, Tok, Variant};
 
 impl Parser<'_> {
+    pub(crate) fn color_arg(&mut self) -> Rgba {
+        let name = self.raw_arg();
+        self.palette
+            .get(name.trim())
+            .copied()
+            .or_else(|| hex(&name))
+            .unwrap_or([1.0, 1.0, 1.0, 1.0])
+    }
+
+    fn raw_arg(&mut self) -> String {
+        match self.next() {
+            Some(Tok::Raw(s)) => s,
+            Some(Tok::Open) => {
+                let (mut depth, mut s) = (1_i32, String::new());
+                while let Some(t) = self.next() {
+                    match t {
+                        Tok::Open => {
+                            depth += 1;
+                            s.push('{');
+                        }
+                        Tok::Close if depth == 1 => break,
+                        Tok::Close => {
+                            depth -= 1;
+                            s.push('}');
+                        }
+                        Tok::Ch(c) => s.push(c),
+                        Tok::Cmd(c) => s.push_str(&format!("\\{c}")),
+                        Tok::Sup => s.push('^'),
+                        Tok::Sub => s.push('_'),
+                        Tok::Amp => s.push('&'),
+                        Tok::PartOpen => s.push_str("{{"),
+                        Tok::PartClose => s.push_str("}}"),
+                        Tok::Raw(r) => s.push_str(&format!("{{{r}}}")),
+                    }
+                }
+                s
+            }
+            Some(Tok::Ch(c)) => c.to_string(),
+            Some(Tok::Cmd(c)) => c,
+            _ => String::new(),
+        }
+    }
+
     /// Parse a `\name` control sequence into an AST `Node`, recording unknown commands.
     pub(crate) fn command(&mut self, name: &str, variant: Variant) -> Option<Node> {
         if let Some(c) = symbol(name) {

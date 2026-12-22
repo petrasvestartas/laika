@@ -41,7 +41,7 @@ Append `"apps/laika-viewer-cli"` to `[workspace].members` in root `Cargo.toml`:
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### CLI subcommand dispatch and `--cmd` / `--op` / `inspect` / `convert` operations (`apps/laika-viewer-cli/src/main.rs:43:79`, `apps/laika-viewer-cli/src/cli_ops.rs:114:203`)
+### CLI subcommand dispatch and `--cmd` / `--op` / `inspect` / `convert` operations (`apps/laika-viewer-cli/src/main.rs:43:79`, `apps/laika-viewer-cli/src/cli_ops.rs:124:208`)
 
 | Subcommand | Arguments & behavior |
 | --- | --- |
@@ -62,10 +62,10 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 114–203 of `apps/laika-viewer-cli/src/cli_ops.rs`. Type the full file in [Step 3 · `cli_ops.rs`](#step-3-appslaika-viewer-clisrccli_opsrs).
+    Read-only excerpt: lines 124–208 of `apps/laika-viewer-cli/src/cli_ops.rs`. Type the full file in [Step 3 · `cli_ops.rs`](#step-3-appslaika-viewer-clisrccli_opsrs).
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/cli_ops.rs:114:203"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/cli_ops.rs:124:208"
 ```
 
 `exec_op_json` accepts `{"id"|"cmd"|"op": ...}` objects in both dotted (`solid.box`) and underscore (`solid_box`) form, extracting either nested `"arguments"` / `"args"` maps or flat sibling fields so CLI `--op` calls match MCP `tools/call` payloads verbatim.
@@ -92,7 +92,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 
 `run_render_pb` delegates `.pb`/`.pb.gz` decompression and finiteness checks (`512 MiB` cap) to `laika_viewer_io::decode_session_pb`, fits `bounds` to `width / height` before converting `VIEWER_TARGET=x,y,z` millimetres into SI `doc.camera.target_m`, and writes binary `P6` `.ppm` RGB triplets (`as_chunks::<4>()`) or RGBA8 `.png` bytes.
 
-### Static audit and Stage 04 split-crate materializer (`apps/laika-viewer-cli/src/audit.rs:28:121`, `apps/laika-viewer-cli/src/verify.rs:106:216`)
+### Static audit and Stage 04 split-crate materializer (`apps/laika-viewer-cli/src/audit.rs:28:121`, `apps/laika-viewer-cli/src/verify.rs:105:215`)
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 28–121 of `apps/laika-viewer-cli/src/audit.rs`. Type the full file in [Step 7 · `audit.rs`](#step-7-appslaika-viewer-clisrcauditrs).
@@ -102,10 +102,10 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 106–216 of `apps/laika-viewer-cli/src/verify.rs`. Type the full file in [Step 8 · `verify.rs`](#step-8-appslaika-viewer-clisrcverifyrs).
+    Read-only excerpt: lines 105–215 of `apps/laika-viewer-cli/src/verify.rs`. Type the full file in [Step 8 · `verify.rs`](#step-8-appslaika-viewer-clisrcverifyrs).
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:106:216"
+--8<-- "laika_viewer/apps/laika-viewer-cli/src/verify.rs:105:215"
 ```
 
 `audit_retypeability_and_snippets` scans all `336` `.rs`, `.wgsl`, `.toml`, and `.html` workspace files, checking `line_count <= 280`, ranged `--8<--` bounds, `step_count == full_in_build`, and unique file ownership across Tutorials `1..=13`. In `verify.rs`, `materialize_stage` copies cumulative crates from `ALL_CRATE_DIRS`, emitting the Stage `04` pass/shader subset of `crates/render` before Stage `05` adds GPU picking and running a standalone `trunk build` at Stage `13` (see `/laika_viewer_stages`).

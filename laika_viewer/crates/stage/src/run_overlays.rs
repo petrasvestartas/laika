@@ -5,6 +5,14 @@ use crate::morph::lerp_prim;
 use crate::run_types::{DPrim, Draw, Fx, Stage};
 use crate::tween::{smooth, with_alpha};
 
+/// The primitive with its opacity multiplied by `f`.
+fn faded(prim: &DPrim, f: f32) -> Draw {
+    Draw::Prim(DPrim {
+        color: with_alpha(prim.color, prim.color[3] * f),
+        ..*prim
+    })
+}
+
 impl Stage {
     pub(crate) fn append_morph_overlays(&self, out: &mut Vec<Draw>, now: f64) {
         for a in &self.anims {
@@ -17,11 +25,13 @@ impl Stage {
                         outs,
                         copy: false,
                         ..
-                    } => out.extend(
-                        outs.iter()
-                            .filter_map(|&i| src.get(i).copied())
-                            .map(Draw::Prim),
-                    ),
+                    } => {
+                        for &i in outs {
+                            if let Some(prim) = src.get(i) {
+                                out.push(Draw::Prim(*prim));
+                            }
+                        }
+                    }
                     _ => {}
                 }
                 continue;
@@ -29,7 +39,9 @@ impl Stage {
             match &a.fx {
                 Fx::Vanish { draws } => {
                     let f = 1.0 - smooth(p) as f32;
-                    out.extend(draws.iter().cloned().map(|d| fade(d, f)));
+                    for d in draws {
+                        out.push(fade(d.clone(), f));
+                    }
                 }
                 Fx::Morph {
                     dst,
@@ -45,12 +57,11 @@ impl Stage {
                     let t = smooth(p) as f32;
                     if !copy {
                         let f = (1.0 - p as f32 * 1.7).clamp(0.0, 1.0);
-                        out.extend(outs.iter().filter_map(|&i| src.get(i)).map(|&s_p| {
-                            Draw::Prim(DPrim {
-                                color: with_alpha(s_p.color, s_p.color[3] * f),
-                                ..s_p
-                            })
-                        }));
+                        for &i in outs {
+                            if let Some(prim) = src.get(i) {
+                                out.push(faded(prim, f));
+                            }
+                        }
                     }
                     for &(s, d) in pairs {
                         if let (Some(&s_prim), Some(&target)) = (src.get(s), live.get(d)) {
@@ -65,12 +76,11 @@ impl Stage {
                         }
                     }
                     let f = smooth(f64::from(((p as f32 - 0.35) / 0.65).clamp(0.0, 1.0))) as f32;
-                    out.extend(ins.iter().filter_map(|&d| live.get(d)).map(|&tgt| {
-                        Draw::Prim(DPrim {
-                            color: with_alpha(tgt.color, tgt.color[3] * f),
-                            ..tgt
-                        })
-                    }));
+                    for &d in ins {
+                        if let Some(prim) = live.get(d) {
+                            out.push(faded(prim, f));
+                        }
+                    }
                 }
                 _ => {}
             }

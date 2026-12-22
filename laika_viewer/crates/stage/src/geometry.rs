@@ -89,21 +89,23 @@ impl Stage {
             Content::Point(a) => vec![p(a)],
             Content::Line { a, b, .. } | Content::Cuboid { a, b } => vec![p(a), p(b)],
             Content::Polyline { pts, .. } => pts.iter().map(p).collect(),
-            Content::Label { at, .. } => match &o.attach {
-                Some(id) => self.find(id).map(|i| {
-                    let c = self.ctrl(&self.objs[i], now);
-                    let n = c.len().max(1) as f64;
-                    let mut m = [0.0; 3];
-                    for q in &c {
+            Content::Label { at, .. } => {
+                // An attached label sits at the average of its object's points.
+                if let Some(id) = &o.attach
+                    && let Some(i) = self.find(id)
+                {
+                    let owner_pts = self.ctrl(&self.objs[i], now);
+                    let n = owner_pts.len().max(1) as f64;
+                    let mut mean = [0.0; 3];
+                    for q in &owner_pts {
                         for k in 0..3 {
-                            m[k] += q[k] / n;
+                            mean[k] += q[k] / n;
                         }
                     }
-                    vec![m]
-                }),
-                None => None,
+                    return vec![mean];
+                }
+                vec![p(at)]
             }
-            .unwrap_or_else(|| vec![p(at)]),
             _ => Vec::new(),
         }
     }
@@ -118,16 +120,19 @@ impl Stage {
             ([a], [b]) => vec![lerp3(*a, *b, t)],
             ([a0, a1], [b0, b1]) => vec![lerp3(*a0, *b0, t), lerp3(*a1, *b1, t)],
             (a, b) if a.len() >= 2 && a.len() == b.len() => {
-                a.iter().zip(b).map(|(&p, &q)| lerp3(p, q, t)).collect()
+                let mut pts = Vec::with_capacity(a.len());
+                for (p, q) in a.iter().zip(b) {
+                    pts.push(lerp3(*p, *q, t));
+                }
+                pts
             }
             (a, b) if a.len() >= 2 && b.len() >= 2 => {
-                let pa = Polyline::from_coords(a.iter().copied().flatten().collect());
-                let pb = Polyline::from_coords(b.iter().copied().flatten().collect());
-                Polyline::morph(&pa, &pb, t)
-                    .coords
-                    .as_chunks::<3>()
-                    .0
-                    .to_vec()
+                // `Polyline` stores a flat `x, y, z, x, y, z, ...` list.
+                let pa = Polyline::from_coords(a.as_flattened().to_vec());
+                let pb = Polyline::from_coords(b.as_flattened().to_vec());
+                let morphed = Polyline::morph(&pa, &pb, t);
+                let (pts, _) = morphed.coords.as_chunks::<3>();
+                pts.to_vec()
             }
             _ => live,
         }

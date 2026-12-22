@@ -111,9 +111,13 @@ impl UiState {
 
     /// Priority-ordered Gumball handle to highlight (`dragged` > `typing` > `hovered`).
     pub fn highlighted_gizmo_handle(&self) -> Option<GizmoHandle> {
-        self.active_gizmo_handle
-            .or_else(|| self.gizmo_number_box.as_ref().map(|b| b.handle))
-            .or(self.hovered_gizmo_handle)
+        if self.active_gizmo_handle.is_some() {
+            return self.active_gizmo_handle;
+        }
+        if let Some(number_box) = &self.gizmo_number_box {
+            return Some(number_box.handle);
+        }
+        self.hovered_gizmo_handle
     }
 }
 

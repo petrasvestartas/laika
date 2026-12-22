@@ -220,6 +220,19 @@ impl FrameUniform {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn quiet_instance(backends: wgpu::Backends) -> wgpu::Instance {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    desc.flags = wgpu::InstanceFlags::DISCARD_HAL_LABELS;
+    wgpu::Instance::new(desc)
+}
+
+/// One instance for all headless devices: threads that open their own crash the Vulkan loader.
+#[cfg(not(target_arch = "wasm32"))]
+pub static HEADLESS_INSTANCE: std::sync::LazyLock<wgpu::Instance> =
+    std::sync::LazyLock::new(|| quiet_instance(wgpu::Backends::PRIMARY));
+
 /// Shared `wgpu` handle usable in headless CLI/test passes and live `eframe` viewports.
 #[derive(Clone, Debug)]
 pub struct RenderDevice {
@@ -234,34 +247,27 @@ impl RenderDevice {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_headless() -> Result<Self> {
-        pollster::block_on(Self::open_headless_async())
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn open_headless_async() -> Result<Self> {
-        let adapter = wgpu::Instance::default()
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: None,
-                force_fallback_adapter: false,
-            })
-            .await
-            .map_err(|e| Error::gpu(format!("no compatible wgpu adapter: {e}")))?;
-        let al = adapter.limits();
-        let mut limits = wgpu::Limits::default().using_resolution(al.clone());
-        limits.max_buffer_size = al.max_buffer_size.min(MAX_GPU_BUFFER_BYTES);
-        limits.max_storage_buffer_binding_size =
-            al.max_storage_buffer_binding_size.min(MAX_GPU_BUFFER_BYTES);
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("laika-viewer-headless"),
-                required_features: adapter.features()
-                    & crate::points_cs_pipes::POINT_RASTER_FEATURES,
-                required_limits: limits,
-                memory_hints: wgpu::MemoryHints::Performance,
-                ..Default::default()
-            })
-            .await
+        let options = wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        };
+        let mut found = pollster::block_on(HEADLESS_INSTANCE.request_adapter(&options));
+        if found.is_err() {
+            // Two threads must not share an OpenGL instance, so each device gets its own.
+            found =
+                pollster::block_on(quiet_instance(wgpu::Backends::GL).request_adapter(&options));
+        }
+        let adapter = found.map_err(|e| Error::gpu(format!("no compatible wgpu adapter: {e}")))?;
+        let mut limits = wgpu::Limits::default().using_resolution(adapter.limits());
+        limits.max_buffer_size = adapter.limits().max_buffer_size.min(MAX_GPU_BUFFER_BYTES);
+        let binding = adapter.limits().max_storage_buffer_binding_size;
+        limits.max_storage_buffer_binding_size = binding.min(MAX_GPU_BUFFER_BYTES);
+        let desc = wgpu::DeviceDescriptor {
+            required_features: adapter.features() & crate::points_cs_pipes::POINT_RASTER_FEATURES,
+            required_limits: limits,
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&desc))
             .map_err(|e| Error::gpu(format!("wgpu device creation failed: {e}")))?;
         Ok(Self { device, queue })
     }

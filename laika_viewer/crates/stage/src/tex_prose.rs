@@ -44,10 +44,10 @@ pub fn prose(
         let c = chars[i];
         if c == '$' {
             flush(&mut word, &mut words, &mut space, bold);
-            let end = chars[i + 1..]
-                .iter()
-                .position(|&ch| ch == '$')
-                .map_or(chars.len(), |p| i + 1 + p);
+            let mut end = i + 1;
+            while end < chars.len() && chars[end] != '$' {
+                end += 1;
+            }
             let tex_src: String = chars[i + 1..end].iter().collect();
             let (nodes, tex_parts, tex_unknown) = parse(&tex_src, palette);
             let offset = parts.len() as u16;
@@ -97,19 +97,28 @@ pub fn prose(
         }
         x += lead + w;
     }
-    let widths: Vec<f32> = lines
-        .iter()
-        .map(|l| l.last().map_or(0.0, |(b, at)| at + b.w))
-        .collect();
-    let full = widths.iter().copied().fold(0.0_f32, f32::max);
+    let mut widths: Vec<f32> = Vec::with_capacity(lines.len());
+    let mut full = 0.0_f32;
+    for line in &lines {
+        // A line ends where its last word ends.
+        let width = match line.last() {
+            Some((b, at)) => at + b.w,
+            None => 0.0,
+        };
+        widths.push(width);
+        full = full.max(width);
+    }
     let mut out = MBox {
         w: full,
         ..MBox::default()
     };
     let (mut baseline, mut prev_d) = (0.0_f32, 0.0_f32);
     for (li, line) in lines.into_iter().enumerate() {
-        let h = line.iter().map(|(b, _)| b.h).fold(0.70_f32, f32::max);
-        let d = line.iter().map(|(b, _)| b.d).fold(0.22_f32, f32::max);
+        let (mut h, mut d) = (0.70_f32, 0.22_f32);
+        for (b, _) in &line {
+            h = h.max(b.h);
+            d = d.max(b.d);
+        }
         if li == 0 {
             out.h = h;
         } else {
@@ -147,7 +156,10 @@ pub fn code(f: &Fonts, src: &str, palette: &HashMap<String, Rgba>) -> Expr {
         let comment = line.find('#').unwrap_or(line.len());
         let comment_cols = line[..comment].chars().count();
         for (col, c) in line.chars().enumerate() {
-            let Some((font, gid)) = glyph(c).filter(|_| c != ' ') else {
+            if c == ' ' {
+                continue;
+            }
+            let Some((font, gid)) = glyph(c) else {
                 continue;
             };
             let mut cell = ctx.glyph(font, gid, 1.0);

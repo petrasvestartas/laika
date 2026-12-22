@@ -153,12 +153,10 @@ impl Document {
     fn revert_payload(&mut self, payload: UndoPayload, out_redo: Option<&mut UndoPayload>) -> bool {
         match payload {
             UndoPayload::Open => {
-                let xf = self
-                    .session
-                    .history
-                    .current
-                    .as_ref()
-                    .is_none_or(|t| t.ops.iter().all(|o| o.kind() == "xform"));
+                let xf = match &self.session.history.current {
+                    Some(tx) => tx.ops.iter().all(|op| op.kind() == "xform"),
+                    None => true,
+                };
                 let _ = self.session.abort();
                 xf
             }
@@ -191,24 +189,18 @@ impl Document {
         let graph_edges: Rc<[GraphEdge]> = if self.session.graph.number_of_edges() == 0 {
             Rc::from([])
         } else {
-            let v: Vec<GraphEdge> = self
-                .session
-                .graph
-                .get_edges()
-                .into_iter()
-                .map(|(u, w)| {
-                    let attr = self
-                        .session
-                        .graph
-                        .edges
-                        .get(&u)
-                        .and_then(|m| m.get(&w))
-                        .map(|e| e.attribute.clone())
-                        .unwrap_or_default();
-                    (u, w, attr)
-                })
-                .collect();
-            Rc::from(v)
+            let graph = &self.session.graph;
+            let mut edges: Vec<GraphEdge> = Vec::new();
+            for (u, w) in graph.get_edges() {
+                let mut attribute = String::new();
+                if let Some(neighbours) = graph.edges.get(&u)
+                    && let Some(edge) = neighbours.get(&w)
+                {
+                    attribute = edge.attribute.clone();
+                }
+                edges.push((u, w, attribute));
+            }
+            Rc::from(edges)
         };
         UndoEntry {
             payload,

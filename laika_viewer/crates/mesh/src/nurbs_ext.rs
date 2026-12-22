@@ -45,11 +45,9 @@ pub(crate) fn push_nurbs_surface(
         return Ok(());
     }
     let (su_steps, sv_steps) = (surface_span_steps(srf, 0), surface_span_steps(srf, 1));
-    let total_quads: usize = su_steps
-        .iter()
-        .map(|a| a.steps)
-        .sum::<usize>()
-        .saturating_mul(sv_steps.iter().map(|b| b.steps).sum::<usize>());
+    let quads_u: usize = su_steps.iter().map(|span| span.steps).sum();
+    let quads_v: usize = sv_steps.iter().map(|span| span.steps).sum();
+    let total_quads = quads_u.saturating_mul(quads_v);
     if total_quads.saturating_mul(2) > limits.max_triangles {
         return Err(Error::out_of_bounds("NurbsSurface exceeds max_triangles"));
     }
@@ -73,11 +71,10 @@ pub(crate) fn push_nurbs_surface(
             }
         }
     }
-    let surf_rgba = srf
-        .facecolors
-        .first()
-        .map(|c| resolve_surface_color(c, layer_rgba))
-        .unwrap_or(layer_rgba);
+    let surf_rgba = match srf.facecolors.first() {
+        Some(color) => resolve_surface_color(color, layer_rgba),
+        None => layer_rgba,
+    };
     let (packed_surf, packed_edge) = (pack_rgba8(surf_rgba), pack_rgba8(edge_rgba));
     let border_w = curve_pen_px(srf.width).min(6.0);
     if gpu_ok {

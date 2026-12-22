@@ -2,7 +2,7 @@
 //! `laika_rs::Primitives` (`arc`, `circle`, `create_extrusion`, `wave_surface`, `create_revolve`).
 
 use crate::commands_solids::{opt_vec3, pos_f64, req_vec3, val_to_vec3};
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_array};
 use laika_rs::{Arrowhead, Line, Point, Polyline, Primitives, Vector, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{Error, Result, ensure_finite};
@@ -96,10 +96,7 @@ pub fn cmd_curve_arc(doc: &mut Document, args: &Value) -> Result<CommandOutput> 
 }
 
 pub fn cmd_curve_polyline(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let arr = args
-        .get("points")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::invalid("missing `points` array"))?;
+    let arr = req_array(args, "points", "missing `points` array")?;
     if !(2..=100_000).contains(&arr.len()) {
         return Err(Error::invalid(
             "`points` requires between 2 and 100,000 vertices",

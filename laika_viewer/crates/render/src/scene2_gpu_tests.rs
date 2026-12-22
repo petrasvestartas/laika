@@ -139,9 +139,12 @@ fn picks_on_instanced_rows_return_the_row_and_its_mesh_triangle() {
             let a = pick_id_at(&rd, &g1, 320, 200, x, y).unwrap();
             let b = pick_id_at(&rd, &g2, 320, 200, x, y).unwrap();
             assert_eq!(a.map(|h| h.entity), b.map(|h| h.entity), "({x}, {y})");
-            let Some(hit) = b.filter(|h| !h.is_edge && h.distance_px_sq == 0) else {
+            let Some(hit) = b else {
                 continue;
             };
+            if hit.is_edge || hit.distance_px_sq != 0 {
+                continue;
+            }
             hits += 1;
             let row = v2
                 .instances

@@ -106,15 +106,20 @@ impl SolidBlocks {
 
     /// World box over all rows, `None` when no solid is shown.
     pub fn total(&self) -> Option<Box3> {
-        self.tree.get(1).copied().filter(|(lo, hi)| lo[0] <= hi[0])
+        let (lo, hi) = *self.tree.get(1)?;
+        if lo[0] <= hi[0] { Some((lo, hi)) } else { None }
     }
 }
 
 fn block_box(pkt: &ScenePacket, b: usize) -> Box3 {
     let end = ((b + 1) * BLOCK_ROWS).min(pkt.instances.len());
-    (b * BLOCK_ROWS..end).fold(EMPTY, |acc, r| {
-        pkt.visible_solid_box(r).map_or(acc, |rb| merge(acc, rb))
-    })
+    let mut block = EMPTY;
+    for row in b * BLOCK_ROWS..end {
+        if let Some(row_box) = pkt.visible_solid_box(row) {
+            block = merge(block, row_box);
+        }
+    }
+    block
 }
 
 impl SceneGpu {

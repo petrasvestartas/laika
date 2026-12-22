@@ -225,21 +225,19 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
 ];
 
 fn compact(s: &str) -> String {
-    s.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
+    let letters = s.chars().filter(char::is_ascii_alphanumeric);
+    letters.map(|c| c.to_ascii_lowercase()).collect()
 }
 
 fn spells(phrase: &str, words: &[&str]) -> Option<(usize, usize)> {
     let target = compact(phrase);
     let mut rem = target.as_str();
     for (i, &w) in words.iter().enumerate() {
-        if w.contains([',', '<', '=', '{', '"', '\'']) {
+        let letters = compact(w);
+        if letters.is_empty() || w.contains([',', '<', '=', '{', '"', '\'']) {
             return None;
         }
-        let cw = compact(w);
-        rem = (!cw.is_empty()).then(|| rem.strip_prefix(cw.as_str()))??;
+        rem = rem.strip_prefix(letters.as_str())?;
         if rem.is_empty() {
             return Some((i + 1, target.len()));
         }
@@ -247,7 +245,8 @@ fn spells(phrase: &str, words: &[&str]) -> Option<(usize, usize)> {
     None
 }
 
-pub fn resolve_command_head(trimmed: &str) -> (&str, String) {
+pub fn resolve_command_head(line: &str) -> (&str, String) {
+    let trimmed = line.trim();
     let words: Vec<&str> = trimmed.split_whitespace().collect();
     let Some(&first) = words.first() else {
         return ("", String::new());
@@ -255,26 +254,24 @@ pub fn resolve_command_head(trimmed: &str) -> (&str, String) {
     if first.contains('.') {
         return (first, trimmed[first.len()..].trim().to_owned());
     }
-    let Some((_, nw, id, pfx)) = PHRASE_ALIASES
-        .iter()
-        .filter_map(|&(p, id, pfx)| spells(p, &words).map(|(nw, nc)| (nc, nw, id, pfx)))
-        .max_by_key(|&(nc, nw, _, _)| (nc, nw))
-    else {
+    // Most letters wins, then most words; `>=` lets the later row win a tie.
+    let mut best = (0, 0, "", "");
+    for &(phrase, id, prefix) in PHRASE_ALIASES {
+        if let Some((word_count, letter_count)) = spells(phrase, &words)
+            && (letter_count, word_count) >= (best.0, best.1)
+        {
+            best = (letter_count, word_count, id, prefix);
+        }
+    }
+    let (_, word_count, id, prefix) = best;
+    if word_count == 0 {
         return (first, trimmed[first.len()..].trim().to_owned());
-    };
-    let tail = slice_after_n_words(trimmed, nw);
-    let rest = match (pfx.is_empty(), tail.is_empty()) {
-        (true, _) => tail.to_owned(),
-        (_, true) => pfx.to_owned(),
-        _ => format!("{pfx} {tail}"),
-    };
-    (id, rest)
-}
-
-fn slice_after_n_words(s: &str, n: usize) -> &str {
-    (0..n)
-        .try_fold(s.trim_start(), |r, _| {
-            r.find(char::is_whitespace).map(|i| r[i..].trim_start())
-        })
-        .map_or("", str::trim)
+    }
+    let mut tail = trimmed;
+    for word in &words[..word_count] {
+        tail = &tail.trim_start()[word.len()..];
+    }
+    // The outer trim drops the joining space when `prefix` or `tail` is empty.
+    let rest = format!("{prefix} {}", tail.trim());
+    (id, rest.trim().to_owned())
 }

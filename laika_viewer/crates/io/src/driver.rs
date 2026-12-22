@@ -85,22 +85,29 @@ pub static FORMAT_DRIVERS: &[FormatDriver] = &[
 /// Whether `name` ends with a full-project archive extension (`.laika` or `.session`).
 pub fn is_archive_name(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
-    FORMAT_DRIVERS
-        .iter()
-        .filter(|d| d.is_archive)
-        .flat_map(|d| d.extensions.iter())
-        .any(|ext| lower.ends_with(ext))
+    for driver in FORMAT_DRIVERS {
+        if !driver.is_archive {
+            continue;
+        }
+        for extension in driver.extensions {
+            if lower.ends_with(extension) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Comma-separated file-picker `accept` string for `open` (`true`) or `import` (`false`).
 pub fn accepted_extensions(is_open: bool) -> String {
     let mut out: Vec<&str> = Vec::new();
     for drv in FORMAT_DRIVERS {
-        if if is_open {
+        let listed = if is_open {
             drv.can_open
         } else {
             drv.can_import
-        } {
+        };
+        if listed {
             for &ext in drv.extensions {
                 if !out.contains(&ext) {
                     out.push(ext);

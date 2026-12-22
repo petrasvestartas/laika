@@ -242,9 +242,10 @@ mod tests {
             &rd, &pkt, &cam, &cp, 640, 360, bg, st, 1.0, None, None, false,
         )
         .unwrap();
-        let out = std::env::var_os("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
+        let out = match std::env::var_os("CARGO_TARGET_DIR") {
+            Some(dir) => PathBuf::from(dir),
+            None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        };
         std::fs::create_dir_all(&out).unwrap();
         let png = encode_rgba_png(640, 360, &rgba).unwrap();
         std::fs::write(out.join("tutorial-05-pick.png"), png).unwrap();

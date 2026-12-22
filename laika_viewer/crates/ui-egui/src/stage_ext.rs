@@ -59,12 +59,10 @@ pub fn paint_fallback_cad_text(
         if !rec.visible || !vis_layers.get(&rec.layer).copied().unwrap_or(true) {
             continue;
         }
-        let Some(txt) = rec
-            .text
-            .as_deref()
-            .or_else(|| doc.display.view_names.then_some(rec.name.as_str()))
-        else {
-            continue;
+        let txt = match &rec.text {
+            Some(text) => text.as_str(),
+            None if doc.display.view_names => rec.name.as_str(),
+            None => continue,
         };
         let Some(anchor_mm) = entity_label_anchor_mm(doc, pkt, rec.id) else {
             continue;

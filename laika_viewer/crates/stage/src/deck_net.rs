@@ -2,7 +2,7 @@
 //! visualization (`show: forces`), and `solve:` equilibrium motion expansion.
 
 use crate::deck_types::{Content, Kind, ObjSpec, Pos, Scalar, act, plain};
-use crate::deck_values::{err, get, num, pair, strings, text, triple};
+use crate::deck_values::{err, get, get_num, get_pair, get_strings, num, strings, text, triple};
 use crate::net::Net;
 use crate::net_matrices::tex_name;
 use serde_yaml_ng::{Mapping, Value};
@@ -31,25 +31,25 @@ impl Cx {
 pub(crate) fn net_values(net: &mut Net, m: &Mapping, at: &str) -> Result<(), String> {
     let node = |net: &Net, k: &Value| {
         let name = text(k).unwrap_or_default();
-        net.find(&name)
-            .ok_or_else(|| format!("{at}: the net has no node {name}"))
+        match net.find(&name) {
+            Some(i) => Ok(i),
+            None => err(at, format!("the net has no node {name}")),
+        }
     };
     match get(m, "q") {
         Some(Value::Mapping(q)) => {
             for (k, v) in q {
                 let name = text(k).unwrap_or_default();
-                let i = net
-                    .cables
-                    .iter()
-                    .position(|c| c.0 == name)
-                    .ok_or_else(|| format!("{at}: the net has no cable {name}"))?;
+                let Some(i) = net.cables.iter().position(|cable| cable.0 == name) else {
+                    return err(at, format!("the net has no cable {name}"));
+                };
                 net.q[i] = num(v).unwrap_or(1.0);
             }
         }
         Some(v) => net.q = vec![num(v).unwrap_or(1.0); net.q.len()],
         None => {}
     }
-    if let Some(rim) = get(m, "rim").and_then(num) {
+    if let Some(rim) = get_num(m, "rim") {
         for k in 0..net.cables.len() {
             let (a, b) = (net.cables[k].1, net.cables[k].2);
             if net.degree(a) < 4 && net.degree(b) < 4 {
@@ -88,9 +88,9 @@ pub(crate) fn net(v: &Value, at: &str) -> Result<Net, String> {
         return err(at, "expected a map");
     };
     let mut net = Net::default();
-    if let Some(size) = get(m, "grid").and_then(pair) {
+    if let Some(size) = get_pair(m, "grid") {
         net = Net::grid(size[0] as usize, size[1] as usize);
-        let fixed = get(m, "fixed").map(strings).unwrap_or_default();
+        let fixed = get_strings(m, "fixed");
         for i in 0..net.names.len() {
             net.fixed[i] = match fixed.first().map(String::as_str) {
                 Some("corners") => net.degree(i) == 2,
@@ -114,7 +114,12 @@ pub(crate) fn net(v: &Value, at: &str) -> Result<Net, String> {
         };
         for (k, v) in cables {
             let name = text(k).unwrap_or_default();
-            let ends: Vec<usize> = strings(v).iter().filter_map(|n| net.find(n)).collect();
+            let mut ends = Vec::new();
+            for end in strings(v) {
+                if let Some(i) = net.find(&end) {
+                    ends.push(i);
+                }
+            }
             if ends.len() != 2 {
                 return err(at, format!("cable {name} needs two node names"));
             }
@@ -128,23 +133,20 @@ pub(crate) fn net(v: &Value, at: &str) -> Result<Net, String> {
 
 pub(crate) fn solvable(net: &Net, at: &str) -> Result<(), String> {
     let finite = |p: &[f64; 3]| p.iter().all(|c| c.is_finite());
-    match net.solve().iter().position(|p| !finite(p)) {
-        Some(i) => err(
-            at,
-            format!(
-                "node {} is not held by any cable with q above 0",
-                net.names[i]
-            ),
-        ),
-        None => Ok(()),
+    if let Some(i) = net.solve().iter().position(|p| !finite(p)) {
+        let name = &net.names[i];
+        let message = format!("node {name} is not held by any cable with q above 0");
+        return err(at, message);
     }
+    Ok(())
 }
 
 fn force_lines(net: &Net) -> Vec<ObjSpec> {
     let rest = net.solve();
     let force = |k: usize| {
         let (a, b) = (rest[net.cables[k].1], rest[net.cables[k].2]);
-        let length = (0..3).map(|d| (a[d] - b[d]).powi(2)).sum::<f64>().sqrt();
+        let [dx, dy, dz] = [0, 1, 2].map(|i| a[i] - b[i]);
+        let length = (dx.powi(2) + dy.powi(2) + dz.powi(2)).sqrt();
         net.q[k] * length
     };
     let forces: Vec<f64> = (0..net.cables.len()).map(force).collect();
@@ -221,7 +223,10 @@ pub(crate) fn net_objects(net: &Net, group: &str) -> Option<Vec<ObjSpec>> {
     }
     if all || group == "loads" {
         let size = |p: &[f64; 3]| p.iter().map(|c| c * c).sum::<f64>().sqrt();
-        let longest = net.load.iter().map(size).fold(1e-9, f64::max);
+        let mut longest: f64 = 1e-9;
+        for load in &net.load {
+            longest = longest.max(size(load));
+        }
         let scale = if small { 1.0 } else { 0.5 } / longest;
         let loaded: Vec<usize> = net
             .free()
@@ -252,10 +257,9 @@ pub(crate) fn net_objects(net: &Net, group: &str) -> Option<Vec<ObjSpec>> {
 }
 
 pub(crate) fn solve(v: &Value, at: &str, cx: &Cx) -> Result<Kind, String> {
-    let mut net = cx
-        .net
-        .clone()
-        .ok_or_else(|| format!("{at}: the chapter has no net"))?;
+    let Some(mut net) = cx.net.clone() else {
+        return err(at, "the chapter has no net");
+    };
     if let Value::Mapping(changes) = v {
         net_values(&mut net, changes, at)?;
         solvable(&net, at)?;

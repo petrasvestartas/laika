@@ -75,7 +75,10 @@ fn next_field(buf: &[u8], pos: usize) -> Option<(u64, u8, usize, usize, &[u8])> 
         }
         1 => {
             let p2 = p1.checked_add(8)?;
-            (p2 <= buf.len()).then_some((fnum, wt, pos, p2, &[]))
+            if p2 > buf.len() {
+                return None;
+            }
+            Some((fnum, wt, pos, p2, &[]))
         }
         2 => {
             let (len, p2) = read_varint(buf, p1)?;
@@ -84,7 +87,10 @@ fn next_field(buf: &[u8], pos: usize) -> Option<(u64, u8, usize, usize, &[u8])> 
         }
         5 => {
             let p2 = p1.checked_add(4)?;
-            (p2 <= buf.len()).then_some((fnum, wt, pos, p2, &[]))
+            if p2 > buf.len() {
+                return None;
+            }
+            Some((fnum, wt, pos, p2, &[]))
         }
         _ => None,
     }
@@ -96,7 +102,8 @@ fn map_u64_key(entry: &[u8]) -> Option<u64> {
         let (fnum, wt, start, end, _) = next_field(entry, pos)?;
         if fnum == 1 && wt == 0 {
             let (_, val_pos) = read_varint(entry, start)?;
-            return read_varint(entry, val_pos).map(|(k, _)| k);
+            let (key, _) = read_varint(entry, val_pos)?;
+            return Some(key);
         }
         pos = end;
     }
@@ -131,18 +138,19 @@ fn canon_mesh(buf: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn rewrite_ld(
-    buf: &[u8],
-    mut f: impl FnMut(u64, &[u8]) -> Option<Option<Vec<u8>>>,
-) -> Option<Vec<u8>> {
+/// A function that returns the canonical bytes of one message, or `None` for a malformed one.
+type Canon = fn(&[u8]) -> Option<Vec<u8>>;
+
+/// Copy a message, rewriting each nested message whose field number has a `Canon` function.
+fn rewrite_ld(buf: &[u8], canon_for: impl Fn(u64) -> Option<Canon>) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(buf.len());
     let mut pos = 0;
     while pos < buf.len() {
         let (fnum, wt, start, end, payload) = next_field(buf, pos)?;
         if wt == 2
-            && let Some(rewritten) = f(fnum, payload)?
+            && let Some(canon) = canon_for(fnum)
         {
-            push_ld(&mut out, fnum, &rewritten);
+            push_ld(&mut out, fnum, &canon(payload)?);
         } else {
             out.extend_from_slice(&buf[start..end]);
         }
@@ -152,16 +160,16 @@ fn rewrite_ld(
 }
 
 fn canon_nurbs_surface(buf: &[u8]) -> Option<Vec<u8>> {
-    rewrite_ld(buf, |f, p| match f {
-        21 => canon_mesh(p).map(Some),
-        _ => Some(None),
+    rewrite_ld(buf, |field| match field {
+        21 => Some(canon_mesh),
+        _ => None,
     })
 }
 
 fn canon_brep(buf: &[u8]) -> Option<Vec<u8>> {
-    rewrite_ld(buf, |f, p| match f {
-        5 => canon_nurbs_surface(p).map(Some),
-        _ => Some(None),
+    rewrite_ld(buf, |field| match field {
+        5 => Some(canon_nurbs_surface),
+        _ => None,
     })
 }
 
@@ -176,27 +184,27 @@ fn canon_element(buf: &[u8]) -> Option<Vec<u8>> {
         }
         pos = end;
     }
-    rewrite_ld(buf, |f, p| match (f, gtype) {
-        (4, "Mesh") => canon_mesh(p).map(Some),
-        (4, "BRep") => canon_brep(p).map(Some),
-        (4, "NurbsSurface") => canon_nurbs_surface(p).map(Some),
-        _ => Some(None),
+    rewrite_ld(buf, |field| match (field, gtype) {
+        (4, "Mesh") => Some(canon_mesh),
+        (4, "BRep") => Some(canon_brep),
+        (4, "NurbsSurface") => Some(canon_nurbs_surface),
+        _ => None,
     })
 }
 
 fn canon_objects(buf: &[u8]) -> Option<Vec<u8>> {
-    rewrite_ld(buf, |f, p| match f {
-        9 => canon_mesh(p).map(Some),
-        13 => canon_nurbs_surface(p).map(Some),
-        14 => canon_brep(p).map(Some),
-        15 => canon_element(p).map(Some),
-        _ => Some(None),
+    rewrite_ld(buf, |field| match field {
+        9 => Some(canon_mesh),
+        13 => Some(canon_nurbs_surface),
+        14 => Some(canon_brep),
+        15 => Some(canon_element),
+        _ => None,
     })
 }
 
 fn canon_session(buf: &[u8]) -> Option<Vec<u8>> {
-    rewrite_ld(buf, |f, p| match f {
-        3 | 8 => canon_objects(p).map(Some),
-        _ => Some(None),
+    rewrite_ld(buf, |field| match field {
+        3 | 8 => Some(canon_objects),
+        _ => None,
     })
 }

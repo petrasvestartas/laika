@@ -1,7 +1,7 @@
 //! Light and dark ground palettes and per-chapter `palette:` override resolution.
 
 use crate::deck_types::{Override, Theme};
-use crate::deck_values::{err, get, text};
+use crate::deck_values::{err, get, get_text, text};
 use crate::tex::{Rgba, hex};
 use serde_yaml_ng::{Mapping, Value};
 use std::collections::HashMap;
@@ -111,7 +111,7 @@ pub(crate) fn parse_overrides(m: &Mapping, name: &str) -> Result<Vec<Override>, 
         let Some(k) = text(k) else { continue };
         let (light, dark) = match v {
             Value::Mapping(both) => {
-                let one = |t: &str| get(both, t).and_then(text);
+                let one = |t: &str| get_text(both, t);
                 match (one("light"), one("dark")) {
                     (Some(l), Some(d)) => (l, d),
                     (Some(c), None) | (None, Some(c)) => (c.clone(), c),

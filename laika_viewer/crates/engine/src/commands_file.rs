@@ -172,25 +172,24 @@ pub fn cmd_view_screenshot(doc: &mut Document, args: &Value) -> Result<CommandOu
 }
 
 fn arg_dim(args: &Value, key: &str, default: u64) -> u32 {
-    args.get(key)
-        .and_then(Value::as_u64)
-        .unwrap_or(default)
-        .clamp(64, 4_096) as u32
+    let pixels = args.get(key).and_then(Value::as_u64).unwrap_or(default);
+    pixels.clamp(64, 4_096) as u32
 }
 
 fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    let text = args.get(key).and_then(Value::as_str)?.trim();
+    if text.is_empty() { None } else { Some(text) }
 }
 
 fn filename_or(path: Option<&str>, fallback: &str) -> String {
     let ext = fallback.rfind('.').map(|i| &fallback[i..]).unwrap_or("");
-    let raw = path
-        .and_then(|p| p.rsplit(['/', '\\']).next())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(fallback);
+    let mut raw = fallback;
+    if let Some(path) = path
+        && let Some(last_part) = path.rsplit(['/', '\\']).next()
+        && !last_part.is_empty()
+    {
+        raw = last_part;
+    }
     if raw.to_ascii_lowercase().ends_with(ext) {
         raw.to_owned()
     } else {
@@ -228,11 +227,10 @@ fn encode_rgba_ppm(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn write_with_dirs(path: &str, bytes: &[u8]) -> Result<()> {
-    if let Some(p) = std::path::Path::new(path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
+    if let Some(dir) = std::path::Path::new(path).parent()
+        && !dir.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(p).map_err(|e| Error::io(e.to_string()))?;
+        std::fs::create_dir_all(dir).map_err(|e| Error::io(e.to_string()))?;
     }
     std::fs::write(path, bytes).map_err(|e| Error::io(format!("cannot write `{path}`: {e}")))
 }

@@ -68,11 +68,7 @@ pub fn import_byte_batch(
                 doc.snapshot_for_undo();
                 *snap = true;
             }
-            if is_open || is_archive_name(name) {
-                open_document_bytes(doc, name, bytes).map(|_| doc.records.len())
-            } else {
-                import_into_document_bytes(doc, name, bytes).map(|(_, ids)| ids.len())
-            }
+            load_single_file(doc, name, bytes, is_open)
         };
         match res {
             Ok(n) => {
@@ -83,6 +79,16 @@ pub fn import_byte_batch(
         }
     }
     (count, names, errs)
+}
+
+/// Open or import one file and count the objects it brought in.
+fn load_single_file(doc: &mut Document, name: &str, bytes: &[u8], is_open: bool) -> Result<usize> {
+    if is_open || is_archive_name(name) {
+        open_document_bytes(doc, name, bytes)?;
+        return Ok(doc.records.len());
+    }
+    let (_, ids) = import_into_document_bytes(doc, name, bytes)?;
+    Ok(ids.len())
 }
 
 fn load_potree_pair(
@@ -98,15 +104,14 @@ fn load_potree_pair(
     }
     let find_slice = |sib: &str| -> Result<&[u8]> {
         let want = base_of(sib);
-        pairs
-            .iter()
-            .find(|(n, _)| base_of(n).eq_ignore_ascii_case(want))
-            .map(|(_, b)| *b)
-            .ok_or_else(|| {
-                Error::io(format!(
-                    "missing `{want}` (include hierarchy.bin & octree.bin)"
-                ))
-            })
+        for (file_name, data) in pairs {
+            if base_of(file_name).eq_ignore_ascii_case(want) {
+                return Ok(*data);
+            }
+        }
+        Err(Error::io(format!(
+            "missing `{want}` (include hierarchy.bin & octree.bin)"
+        )))
     };
     validate_bytes_len(mb.len(), name)?;
     let meta_json = core::str::from_utf8(mb).map_err(|e| Error::io(e.to_string()))?;

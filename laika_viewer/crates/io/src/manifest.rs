@@ -85,11 +85,10 @@ where
     if entries.len() > MAX_MANIFEST_ITEMS {
         return Err(Error::out_of_bounds("manifest exceeds 100,000 items"));
     }
-    let name = wire
-        .name
-        .or(wire.title)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "scene".into());
+    let name = match wire.name.or(wire.title) {
+        Some(text) if !text.is_empty() => text,
+        _ => "scene".to_owned(),
+    };
     let (mut session, mut count) = (None::<Session>, 0_usize);
     for item in &entries {
         let file = item.file.trim();
@@ -201,9 +200,14 @@ pub fn load_scene_manifest_path(path: &Path) -> Result<LoadedScene> {
         {
             return Err(Error::invalid(format!("manifest item `{rel}` escapes dir")));
         }
-        let p = base.join(rp);
-        let alt = base.parent().map(|u| u.join(rp)).filter(|a| a.exists());
-        read_fs(&alt.filter(|_| !p.exists()).unwrap_or(p))
+        let inside = base.join(rp);
+        if let Some(parent) = base.parent() {
+            let beside = parent.join(rp);
+            if beside.exists() && !inside.exists() {
+                return read_fs(&beside);
+            }
+        }
+        read_fs(&inside)
     })
 }
 

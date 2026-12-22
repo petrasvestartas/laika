@@ -63,49 +63,49 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 164–200 of `src/viewer.rs`. Type the full file in [Step 4 · `viewer.rs`](#step-4-srcviewerrs).
+    Read-only excerpt: lines 162–199 of `src/viewer.rs`. Type the full file in [Step 4 · `viewer.rs`](#step-4-srcviewerrs).
 
 ```rust
---8<-- "laika_viewer/src/viewer.rs:164:200"
+--8<-- "laika_viewer/src/viewer.rs:162:199"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 219–276 of `src/viewer.rs`. Type the full file in [Step 4 · `viewer.rs`](#step-4-srcviewerrs).
+    Read-only excerpt: lines 218–275 of `src/viewer.rs`. Type the full file in [Step 4 · `viewer.rs`](#step-4-srcviewerrs).
 
 ```rust
---8<-- "laika_viewer/src/viewer.rs:219:276"
+--8<-- "laika_viewer/src/viewer.rs:218:275"
 ```
 
 - **Modular Cargo `[features]` (`Cargo.toml:108:116`):** Downstream Rust crates can depend on `laika_viewer` with `default-features = false, features = ["headless", "arctic"]` to compile `L0`–`L5` and `Viewer` without `egui`, `eframe`, `laika-viewer-stage`, or `laika-viewer-mcp`, or enable `ui`, `stage`, `potree`, and `nurbs-gpu` selectively.
 - **Ergonomic `Viewer` facade (`prelude.rs`, `viewer.rs`, `viewer_ops.rs`):** `use laika_viewer::prelude::*;` exposes `Viewer` builders (`add_box`, `add_sphere`, `add_cylinder`, `add_line`, `add_polyline`, `add_mesh`, `add_brep`, `add_nurbs_curve`, `add_nurbs_surface`, `add_point_cloud`, `add_text`, `add_clip_plane`), `run` / `run_id`, `set_view` (`ViewPreset`), and `fit_view`. `with_packet` reuses the cached `ScenePacket` across `pick_ray` and `pick_screen` (refreshing only `InstanceRow` transforms when `geom_revision` is unchanged), while `with_gpu` lazily opens a headless `RenderDevice` + `FrameComposer` on demand for `pick_gpu`, `render_rgba`, `render_png`, and `save_png`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 29–89 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
+    Read-only excerpt: lines 29–90 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
 
 ```rust
---8<-- "laika_viewer/src/web_api.rs:29:89"
+--8<-- "laika_viewer/src/web_api.rs:29:90"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 91–136 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
+    Read-only excerpt: lines 92–137 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
 
 ```rust
---8<-- "laika_viewer/src/web_api.rs:91:136"
+--8<-- "laika_viewer/src/web_api.rs:92:137"
 ```
 
 - **Browser `#[wasm_bindgen]` embedding API (`src/web_api.rs`, `window.wasmBindings`):** Host web pages and Playwright tests can drive a mounted `<canvas id="canvas">` instance without custom JS wrappers by calling `execute_command_json(line)`, `load_scene_bytes(filename, bytes, append)`, `export_scene_laika()`, `scene_summary_json()`, `pick_viewport_json(x_css_px, y_css_px)`, `ui_state_json()`, and `reload_scene(url)`.
 
-### Concurrent `BootState` startup, DPR mapping, and `RELOAD_GEN` `hot_swap_scene` (`src/web_app.rs:22:230`)
+### Concurrent `BootState` startup, DPR mapping, and `RELOAD_GEN` `hot_swap_scene` (`src/web_app.rs:22:228`)
 
 ![WebAssembly asset layout, parallel scene preload, and immediate WebGPU UI shell timeline](../screenshots/tutorials/explain-12-cold-startup.png)
 
 ![Browser #canvas CSS, WebGPU backing buffer, and egui logical DPR coordinate mapping plus 3D rebased TeX overlays](../screenshots/tutorials/explain-12-web.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 22–230 of `src/web_app.rs`. Type the full file in [Step 6 · `web_app.rs`](#step-6-srcweb_apprs).
+    Read-only excerpt: lines 22–228 of `src/web_app.rs`. Type the full file in [Step 6 · `web_app.rs`](#step-6-srcweb_apprs).
 
 ```rust
---8<-- "laika_viewer/src/web_app.rs:22:230"
+--8<-- "laika_viewer/src/web_app.rs:22:228"
 ```
 
 - **Parallel shell and scene preload:** `apply_url_options(&mut doc, &search, false)` applies display and `?ortho=1` flags up front, and `spawn_local` starts `crate::scene::load` before `runner.start(...).await` opens WebGPU.
@@ -113,7 +113,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 - **DPR lock and pre-fit `?cmd=`:** `LaikaWorkbench::raw_input_hook` locks `dpr = (canvas.width() / rect.width()).clamp(0.5, 8.0)`, and `apply_boot_scene` executes `?cmd=` before `fit_bounds` (`data-laika-ready="1"`).
 - **Monotonic `RELOAD_GEN` hot-swap:** `reload_scene` increments `RELOAD_GEN` to discard stale responses, and `hot_swap_scene` preserves `(camera, display, cplane, active_layer)` across `doc.load_session`.
 
-### Path firewall, `404.html` routing, and conditional `fnv1a_64` live polling (`src/scene.rs:38:95`, `src/live.rs:188:224`)
+### Path firewall, `404.html` routing, and conditional `fnv1a_64` live polling (`src/scene.rs:38:95`, `src/live.rs:192:226`)
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 38–95 of `src/scene.rs`. Type the full file in [Step 12 · `scene.rs`](#step-12-srcsceners).
@@ -123,21 +123,21 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 188–224 of `src/live.rs`. Type the full file in [Step 13 · `live.rs`](#step-13-srclivers).
+    Read-only excerpt: lines 192–226 of `src/live.rs`. Type the full file in [Step 13 · `live.rs`](#step-13-srclivers).
 
 ```rust
---8<-- "laika_viewer/src/live.rs:188:224"
+--8<-- "laika_viewer/src/live.rs:192:226"
 ```
 
 Static hosts serve subpath routes such as `/laika/view_lines` via `404.html` while keeping `location.pathname`. `path_scene` maps that slug to `scenes/view_lines.yaml` and rejects `""`, `"laika"`, `.html`, `.`, `:`, `//`, and `..`, while `safe_scene` rejects empty strings, leading `/`, `//`, `:`, and `..` on `?scene=`. For `?live=1`, `fetch_checked` sends `RequestCache::NoCache` with `If-None-Match` and `If-Modified-Since` (`304 Not Modified` transfers `0 B`), and `Revisions::record_changed` hashes `200 OK` bodies with `fnv1a_64` so `hot_swap_scene` runs only when bytes change.
 
-### `O(1)` `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/text_overlay.rs:36:102`, `src/stage_host.rs:145:241`)
+### `O(1)` `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/text_overlay.rs:36:104`, `src/stage_host.rs:145:241`)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 36–102 of `src/text_overlay.rs`. Type the full file in [Step 15 · `text_overlay.rs`](#step-15-srctext_overlayrs).
+    Read-only excerpt: lines 36–104 of `src/text_overlay.rs`. Type the full file in [Step 15 · `text_overlay.rs`](#step-15-srctext_overlayrs).
 
 ```rust
---8<-- "laika_viewer/src/text_overlay.rs:36:102"
+--8<-- "laika_viewer/src/text_overlay.rs:36:104"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"

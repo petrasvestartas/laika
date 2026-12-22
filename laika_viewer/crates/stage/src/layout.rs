@@ -57,12 +57,13 @@ pub(crate) fn typeset_cached(
 impl Stage {
     pub(crate) fn color(&self, name: Option<&str>, fallback: &str) -> Rgba {
         let name = name.unwrap_or(fallback);
-        self.palette
-            .get(name)
-            .copied()
-            .or_else(|| tex::hex(name))
-            .or_else(|| self.palette.get("ink").copied())
-            .unwrap_or([1.0; 4])
+        if let Some(color) = self.palette.get(name) {
+            return *color;
+        }
+        if let Some(color) = tex::hex(name) {
+            return color;
+        }
+        self.palette.get("ink").copied().unwrap_or([1.0; 4])
     }
 
     pub(crate) fn typeset(&mut self, src: &str, mode: TypesetMode, width: f32) -> Rc<Expr> {
@@ -142,11 +143,10 @@ impl Stage {
                 x += if is_matrix && prev_matrix { 0.42 } else { 0.3 };
             }
             prev_matrix = is_matrix;
-            let color = item
-                .color
-                .as_deref()
-                .map(|c| self.color(Some(c), "ink"))
-                .or(row_color);
+            let color = match &item.color {
+                Some(name) => Some(self.color(Some(name), "ink")),
+                None => row_color,
+            };
             let (e, g) = self.compile(&item.content, size, None);
             let width = item.width.map_or(e.w, |w| w as f32);
             let (offset, base) = (x + (width - e.w) / 2.0, out.prims.len());
@@ -200,15 +200,13 @@ impl Stage {
                     end += 1;
                 }
                 let measure = |s: &Stage| {
-                    let l = (k..end)
-                        .map(|j| s.objs[idx[j]].expr.align.unwrap_or(0.0) * s.objs[idx[j]].scale())
-                        .fold(0.0_f32, f32::max);
-                    let r = (k..end)
-                        .map(|j| {
-                            let o = &s.objs[idx[j]];
-                            (o.expr.w - o.expr.align.unwrap_or(0.0)) * o.scale()
-                        })
-                        .fold(0.0_f32, f32::max);
+                    let (mut l, mut r) = (0.0_f32, 0.0_f32);
+                    for &i in &idx[k..end] {
+                        let o = &s.objs[i];
+                        let align = o.expr.align.unwrap_or(0.0);
+                        l = l.max(align * o.scale());
+                        r = r.max((o.expr.w - align) * o.scale());
+                    }
                     (l, r)
                 };
                 let (mut l, mut r) = measure(self);

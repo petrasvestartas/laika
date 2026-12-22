@@ -85,15 +85,16 @@ pub(crate) fn surface_span_steps(srf: &NurbsSurface, dir: usize) -> Vec<SpanInte
         1
     } else {
         let other = srf.cv_count(1 - dir).max(1);
-        let max_turn = (0..=4)
-            .map(|k| ((other - 1) * k) / 4)
-            .map(|fixed| {
-                cv_chain_turning_deg(n_cv, |idx| {
-                    let (i, j) = if dir == 0 { (idx, fixed) } else { (fixed, idx) };
-                    euclid_srf_cv(srf, i, j)
-                })
-            })
-            .fold(0.0_f64, f64::max);
+        // Five control-point chains along `dir`, spread evenly across the other direction.
+        let mut max_turn = 0.0_f64;
+        for k in 0..=4 {
+            let fixed = ((other - 1) * k) / 4;
+            let turn = cv_chain_turning_deg(n_cv, |idx| {
+                let (i, j) = if dir == 0 { (idx, fixed) } else { (fixed, idx) };
+                euclid_srf_cv(srf, i, j)
+            });
+            max_turn = max_turn.max(turn);
+        }
         let span_cnt = non_zero.len();
         ((max_turn / 4.0).ceil() as usize)
             .max(n_cv * 8)
@@ -117,7 +118,7 @@ pub(crate) fn is_seamless_border(
     [u0, u1, v0, v1]: [f64; 4],
     tol_sq: f32,
 ) -> bool {
-    (0..=8).all(|k| {
+    for k in 0..=8 {
         let f = f64::from(k) / 8.0;
         let ((ua, va), (ub, vb)) = match border {
             0 => ((u0, v0 + (v1 - v0) * f), (u1, v0 + (v1 - v0) * f)),
@@ -127,11 +128,21 @@ pub(crate) fn is_seamless_border(
         };
         let (pa, na_raw) = eval_surface_fast(srf, ua, va);
         let (pb, nb_raw) = eval_surface_fast(srf, ub, vb);
-        dist_sq(pa.map(|x| x as f32), pb.map(|x| x as f32)) <= tol_sq
-            && unit_f32(na_raw.map(|x| x as f32))
-                .zip(unit_f32(nb_raw.map(|x| x as f32)))
-                .is_some_and(|(na, nb)| dot3(na, nb) > crate::mesh_ext::CREASE_COS)
-    })
+        let touches = dist_sq(pa.map(|x| x as f32), pb.map(|x| x as f32)) <= tol_sq;
+        if !touches {
+            return false;
+        }
+        let normal_a = unit_f32(na_raw.map(|x| x as f32));
+        let normal_b = unit_f32(nb_raw.map(|x| x as f32));
+        let (Some(na), Some(nb)) = (normal_a, normal_b) else {
+            return false;
+        };
+        let is_smooth = dot3(na, nb) > crate::mesh_ext::CREASE_COS;
+        if !is_smooth {
+            return false;
+        }
+    }
+    true
 }
 
 pub(crate) fn border_endpoints(
@@ -188,16 +199,17 @@ pub(crate) fn push_cpu_surface_fallback(
                 .extend_from_slice(&[a, b, b + 1, a, b + 1, a + 1]);
         }
     }
-    for (b, idx_fn) in [
-        (0_u32, (0..=nv).collect::<Vec<_>>()),
-        (1, (0..=nv).map(|j| nu * (nv + 1) + j).collect()),
-        (2, (0..=nu).map(|i| i * (nv + 1)).collect()),
-        (3, (0..=nu).map(|i| i * (nv + 1) + nv).collect()),
-    ] {
-        if srf.is_closed((b / 2) as usize) {
+    for border in 0..4_u32 {
+        if srf.is_closed((border / 2) as usize) {
             continue;
         }
-        for pair in idx_fn.windows(2) {
+        let rim: Vec<usize> = match border {
+            0 => (0..=nv).collect(),
+            1 => (0..=nv).map(|j| nu * (nv + 1) + j).collect(),
+            2 => (0..=nu).map(|i| i * (nv + 1)).collect(),
+            _ => (0..=nu).map(|i| i * (nv + 1) + nv).collect(),
+        };
+        for pair in rim.windows(2) {
             if out.strokes.len() >= limits.max_segments {
                 break;
             }
@@ -211,7 +223,7 @@ pub(crate) fn push_cpu_surface_fallback(
                     object_row,
                     color_rgba: packed_edge,
                     head_kind: STROKE_SURFACE_EDGE,
-                    sub_id: b,
+                    sub_id: border,
                     facing_oct: NO_FACING,
                 });
             }

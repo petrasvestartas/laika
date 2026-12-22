@@ -40,6 +40,63 @@ pub(crate) fn get<'a>(m: &'a Mapping, key: &str) -> Option<&'a Value> {
     m.get(Value::String(key.into()))
 }
 
+pub(crate) fn get_text(m: &Mapping, key: &str) -> Option<String> {
+    let value = get(m, key)?;
+    text(value)
+}
+
+pub(crate) fn get_num(m: &Mapping, key: &str) -> Option<f64> {
+    let value = get(m, key)?;
+    num(value)
+}
+
+pub(crate) fn get_bool(m: &Mapping, key: &str) -> Option<bool> {
+    let value = get(m, key)?;
+    value.as_bool()
+}
+
+pub(crate) fn get_pair(m: &Mapping, key: &str) -> Option<[f64; 2]> {
+    let value = get(m, key)?;
+    pair(value)
+}
+
+/// The items under `key`; a missing key is an empty list.
+pub(crate) fn get_list(m: &Mapping, key: &str) -> Vec<Value> {
+    match get(m, key) {
+        Some(value) => list(value),
+        None => Vec::new(),
+    }
+}
+
+/// The texts under `key`; a missing key is an empty list.
+pub(crate) fn get_strings(m: &Mapping, key: &str) -> Vec<String> {
+    match get(m, key) {
+        Some(value) => strings(value),
+        None => Vec::new(),
+    }
+}
+
+/// The text under `key`, or an error that names the missing key.
+pub(crate) fn need_text(m: &Mapping, key: &str, at: &str) -> Result<String, String> {
+    match get_text(m, key) {
+        Some(found) => Ok(found),
+        None => err(at, format!("needs `{key}`")),
+    }
+}
+
+/// The first of `keys` that the map holds, with its value.
+pub(crate) fn first_key<'a>(
+    m: &'a Mapping,
+    keys: &[&'static str],
+) -> Option<(&'static str, &'a Value)> {
+    for &key in keys {
+        if let Some(value) = get(m, key) {
+            return Some((key, value));
+        }
+    }
+    None
+}
+
 pub(crate) fn list(v: &Value) -> Vec<Value> {
     match v {
         Value::Sequence(s) => s.clone(),
@@ -104,10 +161,10 @@ pub(crate) fn camera(v: &Value, at: &str) -> Result<CameraSpec, String> {
         }
         return err(at, "camera is a map or a view name");
     };
-    c.yaw = get(m, "yaw").and_then(num);
-    c.pitch = get(m, "pitch").and_then(num);
-    c.zoom = get(m, "zoom").and_then(num);
-    c.view = get(m, "view").and_then(text);
+    c.yaw = get_num(m, "yaw");
+    c.pitch = get_num(m, "pitch");
+    c.zoom = get_num(m, "zoom");
+    c.view = get_text(m, "view");
     if let Some(p) = get(m, "center") {
         c.center = Some(pos(p, at)?);
     }
@@ -120,13 +177,15 @@ pub(crate) fn camera(v: &Value, at: &str) -> Result<CameraSpec, String> {
 }
 
 pub(crate) fn mapping(v: Option<&Value>) -> Vec<(String, String)> {
-    match v {
-        Some(Value::Mapping(m)) => m
-            .iter()
-            .filter_map(|(k, v)| Some((text(k)?, text(v)?)))
-            .collect(),
-        _ => Vec::new(),
+    let mut pairs = Vec::new();
+    if let Some(Value::Mapping(m)) = v {
+        for (key, value) in m {
+            if let (Some(key), Some(value)) = (text(key), text(value)) {
+                pairs.push((key, value));
+            }
+        }
     }
+    pairs
 }
 
 pub(crate) fn written(p: &Pos) -> String {
@@ -156,7 +215,7 @@ pub fn pictures(src: &str) -> Vec<String> {
             Value::Mapping(m) => {
                 for (k, v) in m {
                     let file = match v {
-                        Value::Mapping(im) => get(im, "src").and_then(text),
+                        Value::Mapping(im) => get_text(im, "src"),
                         other => text(other),
                     };
                     match (k.as_str(), file) {
@@ -165,7 +224,11 @@ pub fn pictures(src: &str) -> Vec<String> {
                     }
                 }
             }
-            Value::Sequence(items) => items.iter().for_each(|item| walk(item, out)),
+            Value::Sequence(items) => {
+                for item in items {
+                    walk(item, out);
+                }
+            }
             _ => {}
         }
     }

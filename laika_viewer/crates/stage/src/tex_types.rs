@@ -103,19 +103,21 @@ impl Shape {
 impl Expr {
     /// Indices of `prims` tagged with the `{{...}}` part named `key`.
     pub fn part(&self, key: &str) -> Vec<usize> {
-        let ids: Vec<u16> = self
-            .parts
-            .iter()
-            .enumerate()
-            .filter(|(_, k)| k.as_str() == key)
-            .map(|(i, _)| i as u16)
-            .collect();
-        self.prims
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.part.is_some_and(|id| ids.contains(&id)))
-            .map(|(i, _)| i)
-            .collect()
+        let mut ids: Vec<u16> = Vec::new();
+        for (id, name) in self.parts.iter().enumerate() {
+            if name == key {
+                ids.push(id as u16);
+            }
+        }
+        let mut tagged = Vec::new();
+        for (i, prim) in self.prims.iter().enumerate() {
+            if let Some(id) = prim.part
+                && ids.contains(&id)
+            {
+                tagged.push(i);
+            }
+        }
+        tagged
     }
 }
 

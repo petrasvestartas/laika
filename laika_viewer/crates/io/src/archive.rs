@@ -5,7 +5,7 @@ use crate::laika_pb::{decode_session_pb, encode_session_pb};
 use crate::limits::validate_bytes_len;
 use laika_viewer_doc::{DisplaySettings, Document, EntityRecord, GizmoSettings, Layer};
 use laika_viewer_geometry::{CPlane, OrbitCamera, SnapConfig};
-use laika_viewer_model::{Error, InstanceArray, LayerId, MAX_COPIES, Result};
+use laika_viewer_model::{Error, InstanceArray, LayerId, MAX_COORD_MM, MAX_COPIES, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -38,15 +38,16 @@ pub struct SavedArray {
 
 /// The document's instance arrays as archive entries.
 pub fn saved_arrays(doc: &Document) -> Vec<SavedArray> {
-    (doc.instance_arrays())
-        .filter_map(|(id, a)| {
-            let guid = doc.record(id)?.guid.clone();
-            Some(SavedArray {
-                guid,
-                array: a.clone(),
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for (id, array) in doc.instance_arrays() {
+        if let Some(rec) = doc.record(id) {
+            out.push(SavedArray {
+                guid: rec.guid.clone(),
+                array: array.clone(),
+            });
+        }
+    }
+    out
 }
 
 /// Serialize `Document` into canonical `.laika` JSON bytes.
@@ -70,6 +71,24 @@ pub fn save_laika_archive(doc: &mut Document) -> Result<Vec<u8>> {
         .map_err(|e| Error::io(format!(".laika serialize failed: {e}")))
 }
 
+/// Whether every value is finite and no larger than `max` in size.
+fn all_within(values: &[f64], max: f64) -> bool {
+    for value in values {
+        if !value.is_finite() || value.abs() > max {
+            return false;
+        }
+    }
+    true
+}
+
+/// Clamp a saved display value; a NaN or infinite one counts as "not set".
+fn clamp_finite(value: Option<f32>, min: f32, max: f32) -> Option<f32> {
+    match value {
+        Some(number) if number.is_finite() => Some(number.clamp(min, max)),
+        _ => None,
+    }
+}
+
 /// Restore a complete `Document` from `.laika` archive bytes in `O(N)` record time.
 pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
     validate_bytes_len(bytes.len(), ".laika archive")?;
@@ -82,22 +101,14 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
         )));
     }
     let cam = &archive.camera;
-    let max_m = laika_viewer_model::MAX_COORD_MM / 1_000.0;
-    if cam
-        .target_m
-        .iter()
-        .any(|v| !v.is_finite() || v.abs() > max_m)
-        || !cam.distance_m.is_finite()
-        || !(1.0e-6..=max_m * 10.0).contains(&cam.distance_m)
-        || !cam.yaw_rad.is_finite()
-        || !cam.pitch_rad.is_finite()
-        || !cam.fov_y_rad.is_finite()
-        || archive
-            .cplane
-            .origin_mm
-            .iter()
-            .any(|v| !v.is_finite() || v.abs() > laika_viewer_model::MAX_COORD_MM)
-    {
+    let max_m = MAX_COORD_MM / 1_000.0;
+    let target_ok = all_within(&cam.target_m, max_m);
+    // A range never contains NaN, so this also refuses a non-finite distance.
+    let distance_ok = (1.0e-6..=max_m * 10.0).contains(&cam.distance_m);
+    let angles_ok =
+        cam.yaw_rad.is_finite() && cam.pitch_rad.is_finite() && cam.fov_y_rad.is_finite();
+    let origin_ok = all_within(&archive.cplane.origin_mm, MAX_COORD_MM);
+    if !target_ok || !distance_ok || !angles_ok || !origin_ok {
         return Err(Error::non_finite(".laika camera or cplane"));
     }
     let pb = decode_hex(&archive.session_pb_hex)?;
@@ -126,15 +137,9 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
             rec.locked = saved.locked;
             rec.face_color = saved.face_color;
             rec.edge_color = saved.edge_color;
-            rec.alpha = saved
-                .alpha
-                .filter(|a| a.is_finite())
-                .map(|a| a.clamp(0.0, 1.0));
+            rec.alpha = clamp_finite(saved.alpha, 0.0, 1.0);
             rec.text.clone_from(&saved.text);
-            rec.text_size_pt = saved
-                .text_size_pt
-                .filter(|s| s.is_finite())
-                .map(|s| s.clamp(6.0, 96.0));
+            rec.text_size_pt = clamp_finite(saved.text_size_pt, 6.0, 96.0);
         }
     }
     doc.rebuild_record_index();
@@ -145,8 +150,11 @@ pub fn load_laika_archive(bytes: &[u8]) -> Result<Document> {
         )));
     }
     for saved in archive.instance_arrays {
-        let id = doc.record_by_guid(&saved.guid).map(|r| r.id);
-        let id = id.ok_or_else(|| Error::io(format!("array `{}` has no object", saved.guid)))?;
+        let Some(rec) = doc.record_by_guid(&saved.guid) else {
+            let message = format!("array `{}` has no object", saved.guid);
+            return Err(Error::io(message));
+        };
+        let id = rec.id;
         doc.set_instance_array(id, saved.array)?;
     }
     doc.bump_revision();

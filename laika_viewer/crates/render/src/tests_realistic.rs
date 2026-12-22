@@ -53,20 +53,12 @@ fn options(style: DisplayStyle) -> RenderOptions {
     }
 }
 
-/// One device shared by these tests, one test at a time, on an instance without debug labels: the
-/// loader's object-naming path can crash while another test's new instance re-enumerates drivers.
+/// One device shared by these tests, one test at a time.
 fn gpu() -> Option<MutexGuard<'static, RenderDevice>> {
     static DEV: OnceLock<Option<Mutex<RenderDevice>>> = OnceLock::new();
     let dev = DEV.get_or_init(|| {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.flags = wgpu::InstanceFlags::empty();
-        let opts = wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        };
-        let adapter = pollster::block_on(wgpu::Instance::new(desc).request_adapter(&opts)).ok()?;
-        let (d, q) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
-        Some(Mutex::new(RenderDevice::from_parts(d, q)))
+        let rd = RenderDevice::open_headless().ok()?;
+        Some(Mutex::new(rd))
     });
     let lock = |m: &'static Mutex<RenderDevice>| m.lock().unwrap_or_else(PoisonError::into_inner);
     dev.as_ref().map(lock)

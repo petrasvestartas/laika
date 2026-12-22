@@ -60,10 +60,10 @@ impl PlyScalar {
 }
 
 fn le<const N: usize>(bytes: &[u8], offset: usize) -> [u8; N] {
-    bytes
-        .get(offset..offset + N)
-        .and_then(|s| s.try_into().ok())
-        .unwrap_or([0; N])
+    match bytes.get(offset..offset + N) {
+        Some(slice) => slice.try_into().unwrap_or([0; N]),
+        None => [0; N],
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -95,11 +95,11 @@ impl PlyVertexLayout {
         let (mut cr, mut cg, mut cb, mut ca) = (None, None, None, None);
 
         loop {
-            let rel = bytes
-                .get(cursor..)
-                .and_then(|s| s.iter().position(|&b| b == b'\n'))
-                .ok_or_else(|| Error::io("PLY missing end_header"))?;
-            let nl = cursor + rel;
+            let rest = bytes.get(cursor..).unwrap_or(&[]);
+            let Some(line_len) = rest.iter().position(|&b| b == b'\n') else {
+                return Err(Error::io("PLY missing end_header"));
+            };
+            let nl = cursor + line_len;
             let line = core::str::from_utf8(&bytes[cursor..nl])
                 .map_err(|e| Error::io(e.to_string()))?
                 .trim();

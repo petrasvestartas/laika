@@ -76,10 +76,9 @@ impl Presentation {
                 .join(raw)
                 .join("index.yaml"),
         ];
-        let index_path = candidates
-            .into_iter()
-            .find(|p| p.is_file())
-            .ok_or_else(|| format!("cannot find stage deck `{deck_or_path}`"))?;
+        let Some(index_path) = candidates.into_iter().find(|p| p.is_file()) else {
+            return Err(format!("cannot find stage deck `{deck_or_path}`"));
+        };
         let base = index_path
             .parent()
             .unwrap_or_else(|| Path::new("."))

@@ -1,13 +1,17 @@
 //! Recursive-descent TeX parser turning `Tok` streams into `Node` ASTs with `{{part}}` keys.
 
-use crate::tex_lexer::{hex, key_of, lex};
+use crate::tex_lexer::{key_of, lex};
 use crate::tex_symbols::symbol;
 use crate::tex_types::{Node, Rgba, Tok, Variant};
 use std::collections::HashMap;
 
+/// Deepest nesting of groups and scripts; more would overflow the call stack.
+const MAX_DEPTH: usize = 64;
+
 pub(crate) struct Parser<'a> {
     pub(crate) toks: Vec<Tok>,
     pub(crate) pos: usize,
+    pub(crate) depth: usize,
     pub(crate) palette: &'a HashMap<String, Rgba>,
     pub(crate) parts: Vec<String>,
     pub(crate) unknown: Vec<String>,
@@ -24,7 +28,29 @@ impl Parser<'_> {
         t
     }
 
+    /// Count one more nesting level; `false` at the limit, which is reported like an unknown command.
+    fn enter(&mut self) -> bool {
+        if self.depth < MAX_DEPTH {
+            self.depth += 1;
+            return true;
+        }
+        let message = "nested too deeply".to_owned();
+        if !self.unknown.contains(&message) {
+            self.unknown.push(message);
+        }
+        false
+    }
+
     pub(crate) fn list(&mut self, variant: Variant) -> Vec<Node> {
+        if !self.enter() {
+            return Vec::new();
+        }
+        let nodes = self.list_inner(variant);
+        self.depth -= 1;
+        nodes
+    }
+
+    fn list_inner(&mut self, variant: Variant) -> Vec<Node> {
         let mut out: Vec<Node> = Vec::new();
         let mut colored = 0_usize;
         while let Some(t) = self.peek().cloned() {
@@ -90,7 +116,16 @@ impl Parser<'_> {
                         self.pos += 1;
                         primes.push(Node::Char('′', Variant::Upright));
                     }
-                    let base = out.pop().unwrap_or(Node::Group(Vec::new()));
+                    // A base that already has a superscript stays; stacking on it would nest
+                    // one level per prime.
+                    let base = match out.pop() {
+                        Some(done @ Node::Scripts { sup: Some(_), .. }) => {
+                            out.push(done);
+                            Node::Group(Vec::new())
+                        }
+                        Some(node) => node,
+                        None => Node::Group(Vec::new()),
+                    };
                     out.push(Node::Scripts {
                         base: Box::new(base),
                         sup: Some(Box::new(Node::Group(primes))),
@@ -113,50 +148,16 @@ impl Parser<'_> {
         out
     }
 
-    pub(crate) fn color_arg(&mut self) -> Rgba {
-        let name = self.raw_arg();
-        self.palette
-            .get(name.trim())
-            .copied()
-            .or_else(|| hex(&name))
-            .unwrap_or([1.0, 1.0, 1.0, 1.0])
-    }
-
-    pub(crate) fn raw_arg(&mut self) -> String {
-        match self.next() {
-            Some(Tok::Raw(s)) => s,
-            Some(Tok::Open) => {
-                let (mut depth, mut s) = (1_i32, String::new());
-                while let Some(t) = self.next() {
-                    match t {
-                        Tok::Open => {
-                            depth += 1;
-                            s.push('{');
-                        }
-                        Tok::Close if depth == 1 => break,
-                        Tok::Close => {
-                            depth -= 1;
-                            s.push('}');
-                        }
-                        Tok::Ch(c) => s.push(c),
-                        Tok::Cmd(c) => s.push_str(&format!("\\{c}")),
-                        Tok::Sup => s.push('^'),
-                        Tok::Sub => s.push('_'),
-                        Tok::Amp => s.push('&'),
-                        Tok::PartOpen => s.push_str("{{"),
-                        Tok::PartClose => s.push_str("}}"),
-                        Tok::Raw(r) => s.push_str(&format!("{{{r}}}")),
-                    }
-                }
-                s
-            }
-            Some(Tok::Ch(c)) => c.to_string(),
-            Some(Tok::Cmd(c)) => c,
-            _ => String::new(),
-        }
-    }
-
     pub(crate) fn arg(&mut self, variant: Variant) -> Node {
+        if !self.enter() {
+            return Node::Group(Vec::new());
+        }
+        let node = self.arg_inner(variant);
+        self.depth -= 1;
+        node
+    }
+
+    fn arg_inner(&mut self, variant: Variant) -> Node {
         match self.peek() {
             Some(Tok::Open) => {
                 self.pos += 1;
@@ -249,6 +250,7 @@ pub(crate) fn parse(
     let mut p = Parser {
         toks: lex(src),
         pos: 0,
+        depth: 0,
         palette,
         parts: Vec::new(),
         unknown: Vec::new(),

@@ -66,7 +66,10 @@ impl ObjectDragState {
         {
             self.drag(pos, vp, doc, pkt);
         }
-        resp.drag_stopped().then(|| self.end(doc)).flatten()
+        if !resp.drag_stopped() {
+            return None;
+        }
+        self.end(doc)
     }
 
     /// Try starting a `Controls` grip drag or a direct selected-object drag at `pos`.
@@ -108,22 +111,22 @@ impl ObjectDragState {
         {
             return false;
         }
-        let initials: Vec<_> = doc
-            .selection
-            .selected
-            .iter()
-            .filter_map(|&id| {
-                let rec = doc.record(id).filter(|r| !doc.is_layer_locked(r.layer))?;
-                Some((id, doc.session.xform(&rec.guid)))
-            })
-            .collect();
+        let mut initials = Vec::new();
+        for &id in &doc.selection.selected {
+            if let Some(rec) = doc.record(id)
+                && !doc.is_layer_locked(rec.layer)
+            {
+                initials.push((id, doc.session.xform(&rec.guid)));
+            }
+        }
+        if initials.is_empty() {
+            return false;
+        }
         let Some(gizmo) = doc.active_gizmo_with_packet(pkt) else {
             return false;
         };
-        let Some(base_mm) = (!initials.is_empty())
-            .then(|| slide_plane(doc, gizmo.origin_mm).intersect_ray(ray.0, ray.1))
-            .flatten()
-        else {
+        let start_plane = slide_plane(doc, gizmo.origin_mm);
+        let Some(base_mm) = start_plane.intersect_ray(ray.0, ray.1) else {
             return false;
         };
         let (plane, snaps) = (
@@ -247,14 +250,10 @@ fn resolve_target(
     let show = hit.kind != SnapKind::Nearest || dyn_near.iter().any(|c| c.point_mm == hit.point_mm);
     let anc = doc.camera.target_mm();
     let mvp = doc.camera.view_proj_anchored(vp[0] / vp[1], anc);
-    let badge = show
-        .then(|| project_anchored_pixels(hit.point_mm, anc, &mvp, vp[0], vp[1]))
-        .flatten()
-        .map(|s| {
-            (
-                egui::pos2(vp_rect.left() + s[0] as f32, vp_rect.top() + s[1] as f32),
-                hit.kind,
-            )
-        });
+    let mut badge = None;
+    if show && let Some(s) = project_anchored_pixels(hit.point_mm, anc, &mvp, vp[0], vp[1]) {
+        let at = egui::pos2(vp_rect.left() + s[0] as f32, vp_rect.top() + s[1] as f32);
+        badge = Some((at, hit.kind));
+    }
     (Some(hit.point_mm), badge)
 }

@@ -46,12 +46,14 @@ fn soup(n: u32) -> (Vec<GpuVertex>, Vec<u32>) {
         s ^= s << 5;
         s
     };
-    let v = (0..n)
-        .map(|_| GpuVertex {
-            position: [0, 1, 2].map(|_| (rnd() % 10_000) as f32 * 0.1),
+    let mut v = Vec::new();
+    for _ in 0..n {
+        let position = [0, 1, 2].map(|_| (rnd() % 10_000) as f32 * 0.1);
+        v.push(GpuVertex {
+            position,
             ..GpuVertex::default_zeroed()
-        })
-        .collect();
+        });
+    }
     let idx = (0..3 * n).map(|_| rnd() % n).collect();
     (v, idx)
 }
@@ -67,10 +69,12 @@ impl Zeroed for GpuVertex {
 }
 
 fn tris(v: &[GpuVertex], idx: &[u32]) -> Vec<[[f32; 3]; 3]> {
-    (idx.as_chunks::<3>().0.iter())
-        .map(|t| t.iter().map(|&i| v[i as usize].position))
-        .map(|mut p| [0; 3].map(|_| p.next().unwrap()))
-        .collect()
+    let (triangles, _) = idx.as_chunks::<3>();
+    let mut out = Vec::new();
+    for corners in triangles {
+        out.push(corners.map(|i| v[i as usize].position));
+    }
+    out
 }
 
 fn check(v: &[GpuVertex], mut idx: Vec<u32>) -> MeshPool {
@@ -105,12 +109,15 @@ fn check(v: &[GpuVertex], mut idx: Vec<u32>) -> MeshPool {
     assert_eq!(pool.mesh_tris(id).collect::<Vec<_>>(), tris(v, &idx));
     assert_eq!(pool.tri_totals[id as usize] as usize, idx.len() / 3);
     for c in pool.mesh_clusters(id) {
-        assert!(c.tri_count() as usize <= CLUSTER_TRIS && c.vtx_count() as usize <= CLUSTER_VERTS);
+        assert!(c.tri_count() as usize <= CLUSTER_TRIS);
+        assert!(c.vtx_count() as usize <= CLUSTER_VERTS);
         let vs = &pool.vertices[c.vtx_base as usize..(c.vtx_base + c.vtx_count()) as usize];
-        assert!(
-            vs.iter()
-                .all(|p| (0..3).all(|k| c.lo[k] <= p.position[k] && p.position[k] <= c.hi[k]))
-        );
+        for vertex in vs {
+            for k in 0..3 {
+                assert!(c.lo[k] <= vertex.position[k]);
+                assert!(vertex.position[k] <= c.hi[k]);
+            }
+        }
     }
     pool
 }

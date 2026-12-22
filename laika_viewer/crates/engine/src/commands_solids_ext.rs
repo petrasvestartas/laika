@@ -178,13 +178,12 @@ fn add_platonic(
     let r = pos_f64(args, "radius")?;
     let as_mesh = args.get("mesh").and_then(Value::as_bool).unwrap_or(false);
     let mut unit = make(1.0);
-    let c_rad = unit
-        .vertex
-        .values()
-        .map(|v| v.position().distance(&Point::new(0.0, 0.0, 0.0), None))
-        .fold(0.0_f64, f64::max)
-        .max(1.0e-12);
-    let scale = r / c_rad;
+    let center = Point::new(0.0, 0.0, 0.0);
+    let mut circumradius = 0.0_f64;
+    for vertex in unit.vertex.values() {
+        circumradius = circumradius.max(vertex.position().distance(&center, None));
+    }
+    let scale = r / circumradius.max(1.0e-12);
     unit.transform(&Xform::scale_xyz(scale, scale, scale));
     let faces = unit.number_of_faces();
     let id = if as_mesh {
@@ -204,28 +203,29 @@ fn add_platonic(
 }
 
 fn weld_meshes(parts: &[Mesh]) -> Mesh {
-    let polygons: Vec<Vec<Point>> = parts
-        .iter()
-        .flat_map(|part| part.face_outlines())
-        .map(|outline| {
-            let mut pts = outline.get_points();
-            pts.pop();
-            pts
-        })
-        .collect();
-    let size = polygons.iter().flatten().fold(0.0_f64, |acc, p| {
-        acc.max(p[0].abs()).max(p[1].abs()).max(p[2].abs())
-    });
+    let mut polygons = Vec::new();
+    let mut size = 0.0_f64;
+    for part in parts {
+        for outline in part.face_outlines() {
+            let mut corners = outline.get_points();
+            // An outline repeats its first point at the end.
+            corners.pop();
+            for p in &corners {
+                size = size.max(p[0].abs()).max(p[1].abs()).max(p[2].abs());
+            }
+            polygons.push(corners);
+        }
+    }
     let step = (size * 1.0e-9).max(1.0e-12);
     let mut cells: HashMap<[i64; 3], Point> = HashMap::new();
-    let welded = polygons
-        .into_iter()
-        .map(|poly| {
-            poly.into_iter()
-                .map(|p| weld_pt(&mut cells, p, step))
-                .collect()
-        })
-        .collect();
+    let mut welded = Vec::with_capacity(polygons.len());
+    for corners in polygons {
+        let mut ring = Vec::with_capacity(corners.len());
+        for corner in corners {
+            ring.push(weld_pt(&mut cells, corner, step));
+        }
+        welded.push(ring);
+    }
     Mesh::from_polylines(welded, None)
 }
 

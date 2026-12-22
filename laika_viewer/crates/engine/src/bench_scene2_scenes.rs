@@ -9,7 +9,7 @@ use laika_viewer_render::RenderDevice;
 use std::rc::Rc;
 
 pub(crate) fn open(name: &str) -> Option<RenderDevice> {
-    let inst = wgpu::Instance::default();
+    let inst = &laika_viewer_render::device::HEADLESS_INSTANCE;
     let adapters = pollster::block_on(inst.enumerate_adapters(wgpu::Backends::all()));
     let adapter = adapters
         .into_iter()

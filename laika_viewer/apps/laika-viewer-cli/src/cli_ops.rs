@@ -111,15 +111,23 @@ pub fn run_exec(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Value of the first of `keys` that `obj` has.
+fn first_value<'a>(obj: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
+    for key in keys {
+        if let Some(value) = obj.get(*key) {
+            return Some(value);
+        }
+    }
+    None
+}
+
 pub fn exec_op_json(doc: &mut Document, raw: &str) -> Result<CommandOutput, String> {
     let parsed: Value = serde_json::from_str(raw).map_err(|e| format!("bad --op JSON: {e}"))?;
     let obj = parsed
         .as_object()
         .ok_or("--op payload must be a JSON object")?;
-    let raw_name = obj
-        .get("id")
-        .or_else(|| obj.get("cmd"))
-        .or_else(|| obj.get("op"))
+    let name_value = first_value(obj, &["id", "cmd", "op"]);
+    let raw_name = name_value
         .and_then(Value::as_str)
         .ok_or("--op object requires `id`, `cmd`, or `op`")?;
     let canonical = if raw_name.contains('.') {
@@ -127,22 +135,19 @@ pub fn exec_op_json(doc: &mut Document, raw: &str) -> Result<CommandOutput, Stri
     } else {
         raw_name.replacen('_', ".", 1)
     };
+    let arguments = first_value(obj, &["arguments", "args"]);
     if canonical == "command.run" {
-        let line = obj
-            .get("line")
-            .or_else(|| {
-                obj.get("arguments")
-                    .or_else(|| obj.get("args"))
-                    .and_then(|a| a.get("line"))
-            })
+        let mut line_value = obj.get("line");
+        if line_value.is_none() {
+            line_value = arguments.and_then(|a| a.get("line"));
+        }
+        let line = line_value
             .and_then(Value::as_str)
             .ok_or("command.run requires `line`")?;
         return run_command_line(doc, line).map_err(|e| e.to_string());
     }
-    let op_args = if let Some(nested) = obj
-        .get("arguments")
-        .or_else(|| obj.get("args"))
-        .filter(|v| v.is_object())
+    let op_args = if let Some(nested) = arguments
+        && nested.is_object()
     {
         nested.clone()
     } else {
@@ -203,15 +208,13 @@ pub fn run_convert(args: &[String]) -> Result<(), String> {
 }
 
 pub fn load_cli_input(doc: &mut Document, path: &str, as_open: bool) -> Result<(), String> {
+    let path = Path::new(path);
     if as_open {
-        open_document_path(doc, Path::new(path))
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        open_document_path(doc, path).map_err(|e| e.to_string())?;
     } else {
-        import_into_document_path(doc, Path::new(path))
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        import_into_document_path(doc, path).map_err(|e| e.to_string())?;
     }
+    Ok(())
 }
 
 fn print_output(out: &CommandOutput) -> Result<(), String> {
@@ -229,13 +232,13 @@ fn render_to_file(
 ) -> Result<(), String> {
     let rd = RenderDevice::open_headless().map_err(|e| e.to_string())?;
     let (pkt, _, _) = doc.build_scene_packet().map_err(|e| e.to_string())?;
-    let gs = show_gizmo
-        .then(|| doc.active_gizmo())
-        .flatten()
-        .map(|gizmo| GizmoDrawState {
+    let mut gizmo_state = None;
+    if show_gizmo && let Some(gizmo) = doc.active_gizmo() {
+        gizmo_state = Some(GizmoDrawState {
             gizmo,
             active_handle: gizmo_handle,
         });
+    }
     let opts = doc.display.to_render_options();
     let rgba = render_scene_with_options(
         &rd,
@@ -246,7 +249,7 @@ fn render_to_file(
         height,
         doc.theme.viewport_bg,
         &opts,
-        gs.as_ref(),
+        gizmo_state.as_ref(),
     )
     .map_err(|e| e.to_string())?;
     let bytes = if path.to_ascii_lowercase().ends_with(".ppm") {

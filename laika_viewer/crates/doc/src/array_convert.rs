@@ -200,8 +200,11 @@ impl Document {
                 None => rows.extend(self.row_of(id)),
             }
         }
-        let copies = self.selection.copies.iter();
-        rows.extend(copies.filter_map(|&c| pkt.array_rows.row_of(c).map(|r| r as usize)));
+        for &copy in &self.selection.copies {
+            if let Some(row) = pkt.array_rows.row_of(copy) {
+                rows.push(row as usize);
+            }
+        }
         rows
     }
 
@@ -211,11 +214,12 @@ impl Document {
         let mut copies: Vec<CopyRef> = Vec::new();
         for (&id, a) in &self.arrays.map {
             if all || self.selection.selected.contains(&id) {
-                let shown = (0..a.len()).filter(|&k| !a.is_hidden(k));
-                copies.extend(shown.map(|k| CopyRef {
-                    entity: id,
-                    index: k as u32,
-                }));
+                for k in 0..a.len() {
+                    if !a.is_hidden(k) {
+                        let index = k as u32;
+                        copies.push(CopyRef { entity: id, index });
+                    }
+                }
             }
         }
         if !all {
@@ -225,12 +229,13 @@ impl Document {
         let mut placed: Option<(EntityId, Xform, AABB)> = None;
         for c in copies {
             if placed.as_ref().is_none_or(|p| p.0 != c.entity) {
-                let rec = self.record(c.entity);
-                let geo = rec.and_then(|r| self.session.get_object(&r.guid));
-                let local = geo.and_then(fast_geometry_bounds);
-                placed = rec
-                    .zip(local)
-                    .map(|(r, b)| (c.entity, self.world_xform(&r.guid), b));
+                placed = None;
+                if let Some(rec) = self.record(c.entity)
+                    && let Some(geo) = self.session.get_object(&rec.guid)
+                    && let Some(local) = fast_geometry_bounds(geo)
+                {
+                    placed = Some((c.entity, self.world_xform(&rec.guid), local));
+                }
             }
             let (Some((_, w, local)), Some(arr)) = (&placed, self.instance_array(c.entity)) else {
                 continue;
@@ -257,14 +262,18 @@ impl Document {
         let Some(arr) = self.instance_array(id) else {
             return vec![(rec.name.clone(), world)];
         };
-        (0..arr.len())
-            .filter(|&k| !arr.is_hidden(k))
-            .filter_map(|k| {
-                let name = arr
-                    .name(k)
-                    .map_or_else(|| format!("{} {k}", rec.name), str::to_owned);
-                Some((name, Xform::from_matrix(mat_mul(&world.m, arr.xform(k)?))))
-            })
-            .collect()
+        let mut shown = Vec::new();
+        for k in 0..arr.len() {
+            if !arr.is_hidden(k)
+                && let Some(xform) = arr.xform(k)
+            {
+                let name = match arr.name(k) {
+                    Some(name) => name.to_owned(),
+                    None => format!("{} {k}", rec.name),
+                };
+                shown.push((name, Xform::from_matrix(mat_mul(&world.m, xform))));
+            }
+        }
+        shown
     }
 }

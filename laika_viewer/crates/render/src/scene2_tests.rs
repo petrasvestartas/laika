@@ -6,7 +6,7 @@ use crate::occlusion_tests::{Frames, boxes, front, opts, wall_and_crowd};
 use crate::packet::{RowSpan, ScenePacket};
 use crate::packet_pool::{pooled, unpool};
 use crate::pick::map_buffer_sync;
-use crate::points_test_util::shared_device;
+use crate::points_test_util::{diff_pixels, shared_device};
 use laika_viewer_geometry::OrbitCamera;
 use laika_viewer_geometry::laika_rs::{BRep, Geometry};
 use laika_viewer_mesh::{ExtractLimits, GpuVertex, InstanceRow, NO_MESH, extract_geometry};
@@ -72,11 +72,13 @@ pub(crate) fn append(pkt: &mut ScenePacket, more: &ScenePacket) {
     });
     pkt.vertices.extend(vs);
     pkt.indices.extend(more.indices.iter().map(|i| i + v0));
-    pkt.row_spans.extend(more.row_spans.iter().map(|s| RowSpan {
-        vtx: s.vtx.map(|x| x + v0),
-        idx: s.idx.map(|x| x + i0),
-        ..*s
-    }));
+    for span in &more.row_spans {
+        pkt.row_spans.push(RowSpan {
+            vtx: span.vtx.map(|v| v + v0),
+            idx: span.idx.map(|i| i + i0),
+            ..*span
+        });
+    }
     let rows = more.instances.iter().map(|i| InstanceRow {
         entity_slot: i.entity_slot + r0,
         ..*i
@@ -123,11 +125,7 @@ fn same_frames(
             let (pa, _) = a.draw(rd, v1, cam, &o);
             let (pb, _) = b.draw(rd, &v2, cam, &o);
             assert!(b.comp.gpu.scene2_live());
-            let diff = pa
-                .chunks(4)
-                .zip(pb.chunks(4))
-                .filter(|(x, y)| x != y)
-                .count();
+            let diff = diff_pixels(&pa, &pb);
             assert_eq!(
                 diff, 0,
                 "view {i} {st:?} {sec:?} occlusion {occl}: pixels differ"

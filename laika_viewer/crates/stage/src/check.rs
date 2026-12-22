@@ -46,10 +46,20 @@ impl Stage {
             any = true;
         };
         match subset {
-            Some(s) => s.iter().filter_map(|&i| prims.get(i)).for_each(&mut take),
-            None => prims.iter().for_each(&mut take),
+            Some(indices) => {
+                for &i in indices {
+                    if let Some(prim) = prims.get(i) {
+                        take(prim);
+                    }
+                }
+            }
+            None => {
+                for prim in prims {
+                    take(prim);
+                }
+            }
         }
-        any.then_some(b)
+        if any { Some(b) } else { None }
     }
 
     /// Pairs of overlapping 2D blocks or 3D labels (`> 1 px` intersection on both axes).
@@ -72,15 +82,16 @@ impl Stage {
     /// Ink boxes of all visible 2D column blocks and 3D spatial labels.
     pub fn item_boxes(&self) -> Vec<(String, [f32; 4])> {
         let now = self.now;
-        (0..self.objs.len())
-            .filter_map(|i| {
-                let o = &self.objs[i];
-                if !(o.block() || o.label()) {
-                    return None;
-                }
-                let prims = self.prims_of(i, now);
-                self.bbox(&prims, None).map(|b| (o.id.clone(), b))
-            })
-            .collect()
+        let mut boxes = Vec::new();
+        for (i, o) in self.objs.iter().enumerate() {
+            if !(o.block() || o.label()) {
+                continue;
+            }
+            let prims = self.prims_of(i, now);
+            if let Some(b) = self.bbox(&prims, None) {
+                boxes.push((o.id.clone(), b));
+            }
+        }
+        boxes
     }
 }

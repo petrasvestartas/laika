@@ -2,8 +2,8 @@
 //! `select.unlock`), `Element` toggles (`element.attributes`, `element.interactions`),
 //! `OSnap`/`GridSnap` (`snap.mode`, `snap.grid`), and silhouette `view.outline`.
 
-use crate::commands_edit::target_ids;
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::commands_edit::{is_selectable, target_ids};
+use crate::spec::{CommandOutput, ParamSpec, req_f64};
 use laika_viewer_doc::{
     Document, SNAP_CENTER, SNAP_END, SNAP_MID, SNAP_NEAR, SNAP_PERP, SNAP_VERTEX,
 };
@@ -32,34 +32,37 @@ fn state_out(id: &str, msg: impl Into<String>, data: Value) -> Result<CommandOut
     Ok(CommandOutput::ok(id, msg, data))
 }
 
+/// `text` without the pair of quotes around it, if it has one.
+fn unquote(text: &str) -> &str {
+    for quote in ['"', '\''] {
+        if let Some(rest) = text.strip_prefix(quote)
+            && let Some(inner) = rest.strip_suffix(quote)
+        {
+            return inner;
+        }
+    }
+    text
+}
+
 pub fn cmd_select_by_name(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
     let raw = args
         .get("query")
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
-    let stripped = ['"', '\'']
-        .iter()
-        .find_map(|&q| raw.strip_prefix(q)?.strip_suffix(q))
-        .unwrap_or(raw)
-        .trim();
+    let stripped = unquote(raw).trim();
     if stripped.is_empty() {
         return Err(Error::invalid(
             "type a name after Select By Name; try `Select By Name column`",
         ));
     }
     let needle = stripped.to_lowercase();
-    let found: Vec<EntityId> = doc
-        .records
-        .iter()
-        .filter(|r| {
-            r.visible
-                && doc.is_layer_visible(r.layer)
-                && !doc.is_entity_locked(r.id)
-                && r.name.to_lowercase().contains(&needle)
-        })
-        .map(|r| r.id)
-        .collect();
+    let mut found = Vec::new();
+    for rec in &doc.records {
+        if is_selectable(doc, rec) && rec.name.to_lowercase().contains(&needle) {
+            found.push(rec.id);
+        }
+    }
     if found.is_empty() {
         return Err(Error::not_found(format!(
             "no visible unlocked object matches `{stripped}`"
@@ -77,24 +80,21 @@ pub fn cmd_select_by_name(doc: &mut Document, args: &Value) -> Result<CommandOut
 }
 
 pub fn cmd_select_small(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let max_d = args
-        .get("max_diag_mm")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `max_diag_mm`"))?;
+    let max_d = req_f64(args, "max_diag_mm", "missing `max_diag_mm`")?;
     ensure_finite(max_d, "max_diag_mm")?;
     if max_d <= 0.0 || max_d > 1.0e9 {
         return Err(Error::out_of_bounds("`max_diag_mm` must be in (0, 1e9] mm"));
     }
-    let found: Vec<EntityId> = doc
-        .records
-        .iter()
-        .filter(|r| r.visible && doc.is_layer_visible(r.layer) && !doc.is_entity_locked(r.id))
-        .filter(|r| {
-            doc.entity_world_bounds(r.id)
-                .is_some_and(|b| b.is_valid() && b.diagonal() < max_d)
-        })
-        .map(|r| r.id)
-        .collect();
+    let mut found = Vec::new();
+    for rec in &doc.records {
+        if is_selectable(doc, rec)
+            && let Some(bounds) = doc.entity_world_bounds(rec.id)
+            && bounds.is_valid()
+            && bounds.diagonal() < max_d
+        {
+            found.push(rec.id);
+        }
+    }
     if found.is_empty() {
         return Err(Error::not_found(format!(
             "no visible object has diagonal < {max_d} mm"

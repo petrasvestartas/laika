@@ -81,23 +81,27 @@ pub fn completion_choices(input: &str) -> Vec<CompletionItem> {
 pub(crate) fn completion_choices_with(input: &str, extra: &[ExtraVerb]) -> Vec<CompletionItem> {
     let ts = input.trim_start();
     if let Some((head, tail)) = ts.split_once(char::is_whitespace) {
-        let options = find_verb(head)
-            .map(|c| c.options)
-            .or_else(|| find_extra(head, extra).map(|e| e.1))
-            .unwrap_or(&[]);
+        let options = if let Some(verb) = find_verb(head) {
+            verb.options
+        } else if let Some((_, chips)) = find_extra(head, extra) {
+            *chips
+        } else {
+            &[]
+        };
         if !options.is_empty() {
             let pat = tail.trim();
-            let opts: Vec<CompletionItem> = options
-                .iter()
-                .filter(|(lbl, _)| compact_starts_with(lbl, pat))
-                .map(|(_, line)| CompletionItem {
-                    display: (*line).to_owned(),
-                    insert: (*line).to_owned(),
-                    run_immediately: true,
-                })
-                .collect();
-            if !opts.is_empty() {
-                return opts;
+            let mut matches = Vec::new();
+            for &(label, line) in options {
+                if compact_starts_with(label, pat) {
+                    matches.push(CompletionItem {
+                        display: line.to_owned(),
+                        insert: line.to_owned(),
+                        run_immediately: true,
+                    });
+                }
+            }
+            if !matches.is_empty() {
+                return matches;
             }
         }
     }
@@ -176,10 +180,12 @@ pub(crate) fn resolve_submitted_line_with(raw: &str, extra: &[ExtraVerb]) -> Str
     {
         return t.to_owned();
     }
-    completion_choices_with(t, extra)
-        .into_iter()
-        .find(|c| c.run_immediately)
-        .map_or_else(|| t.to_owned(), |c| c.display)
+    for choice in completion_choices_with(t, extra) {
+        if choice.run_immediately {
+            return choice.display;
+        }
+    }
+    t.to_owned()
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Command metadata (`CommandSpec`, `ParamSpec`) and structured `CommandOutput`.
 
 use laika_viewer_doc::Document;
-use laika_viewer_model::{EntityId, Result};
+use laika_viewer_model::{EntityId, Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -31,6 +31,30 @@ impl ParamSpec {
             required: false,
             description,
         }
+    }
+}
+
+/// Required number argument `key`; `missing` is the error text when it is absent.
+pub(crate) fn req_f64(args: &Value, key: &str, missing: &str) -> Result<f64> {
+    match args.get(key).and_then(Value::as_f64) {
+        Some(number) => Ok(number),
+        None => Err(Error::invalid(missing)),
+    }
+}
+
+/// Required text argument `key`; `missing` is the error text when it is absent.
+pub(crate) fn req_str<'a>(args: &'a Value, key: &str, missing: &str) -> Result<&'a str> {
+    match args.get(key).and_then(Value::as_str) {
+        Some(text) => Ok(text),
+        None => Err(Error::invalid(missing)),
+    }
+}
+
+/// Required list argument `key`; `missing` is the error text when it is absent.
+pub(crate) fn req_array<'a>(args: &'a Value, key: &str, missing: &str) -> Result<&'a Vec<Value>> {
+    match args.get(key).and_then(Value::as_array) {
+        Some(items) => Ok(items),
+        None => Err(Error::invalid(missing)),
     }
 }
 

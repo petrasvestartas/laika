@@ -4,7 +4,7 @@
 #[cfg(feature = "stage")]
 use crate::stage_host::StageHost;
 use crate::url_params::{
-    apply_boot_scene, apply_url_options, install_message_listener, set_canvas_attrs,
+    apply_boot_scene, apply_url_options, canvas_element, install_message_listener, set_canvas_attrs,
 };
 use laika_viewer_doc::Document;
 use laika_viewer_ui_egui::LaikaWorkbench;
@@ -30,9 +30,7 @@ pub fn run_web() -> Result<(), JsValue> {
     let _ = eframe::WebLogger::init(log::LevelFilter::Info);
     wasm_bindgen_futures::spawn_local(async {
         if let Err(err) = start_on_canvas().await
-            && let Some(el) = web_sys::window()
-                .and_then(|w| w.document())
-                .and_then(|d| d.get_element_by_id("canvas"))
+            && let Some(el) = canvas_element()
         {
             let _ = el.set_attribute("data-laika-error", &format!("{err:?}"));
         }

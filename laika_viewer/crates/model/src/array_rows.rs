@@ -28,8 +28,11 @@ pub struct PickTarget {
 
 impl PickTarget {
     pub fn copy(self) -> Option<CopyRef> {
-        let entity = self.entity;
-        self.index.map(|index| CopyRef { entity, index })
+        let index = self.index?;
+        Some(CopyRef {
+            entity: self.entity,
+            index,
+        })
     }
 }
 
@@ -50,18 +53,19 @@ pub struct ArrayRows {
 impl ArrayRows {
     /// Append the next array's rows; spans out of row order or overlapping are refused.
     pub fn push(&mut self, entity: EntityId, first_row: u32, count: u32) -> bool {
-        let after = self
-            .spans
-            .last()
-            .is_none_or(|s| s.first_row + s.count <= first_row);
-        if after && count > 0 {
+        if let Some(last) = self.spans.last()
+            && last.first_row + last.count > first_row
+        {
+            return false;
+        }
+        if count > 0 {
             self.spans.push(ArraySpan {
                 entity,
                 first_row,
                 count,
             });
         }
-        after
+        true
     }
 
     pub fn spans(&self) -> &[ArraySpan] {
@@ -72,25 +76,39 @@ impl ArrayRows {
         self.spans.is_empty()
     }
 
+    /// The copy drawn by `row`, or `None` when no array owns that row.
     pub fn copy_at(&self, row: u32) -> Option<CopyRef> {
-        let i = self
-            .spans
-            .partition_point(|s| s.first_row <= row)
-            .checked_sub(1)?;
-        let s = self.spans[i];
-        (row - s.first_row < s.count).then_some(CopyRef {
-            entity: s.entity,
-            index: row - s.first_row,
+        // Binary search: count the spans starting at or before `row`; the last of them may own it.
+        let started = self.spans.partition_point(|span| span.first_row <= row);
+        if started == 0 {
+            return None;
+        }
+        let span = self.spans[started - 1];
+        let index = row - span.first_row;
+        if index >= span.count {
+            return None;
+        }
+        Some(CopyRef {
+            entity: span.entity,
+            index,
         })
     }
 
     pub fn span_of(&self, entity: EntityId) -> Option<ArraySpan> {
-        self.spans.iter().copied().find(|s| s.entity == entity)
+        for span in &self.spans {
+            if span.entity == entity {
+                return Some(*span);
+            }
+        }
+        None
     }
 
     pub fn row_of(&self, copy: CopyRef) -> Option<u32> {
-        let s = self.span_of(copy.entity)?;
-        (copy.index < s.count).then_some(s.first_row + copy.index)
+        let span = self.span_of(copy.entity)?;
+        if copy.index >= span.count {
+            return None;
+        }
+        Some(span.first_row + copy.index)
     }
 
     /// Resolve a GPU or CPU pick slot: an `EntityId`, or a tagged copy row.
@@ -102,10 +120,11 @@ impl ArrayRows {
                 index: None,
             });
         }
-        let c = self.copy_at(slot & !COPY_SLOT_TAG)?;
+        let row = slot & !COPY_SLOT_TAG;
+        let copy = self.copy_at(row)?;
         Some(PickTarget {
-            entity: c.entity,
-            index: Some(c.index),
+            entity: copy.entity,
+            index: Some(copy.index),
         })
     }
 }
@@ -117,27 +136,20 @@ mod tests {
     #[test]
     fn rows_resolve_tagged_slots_to_array_copies() {
         let mut rows = ArrayRows::default();
-        assert!(rows.push(EntityId(4), 10, 3) && !rows.push(EntityId(5), 11, 2));
+        assert!(rows.push(EntityId(4), 10, 3));
+        assert!(!rows.push(EntityId(5), 11, 2));
         assert!(rows.push(EntityId(6), 20, 2));
-        let t = rows.target(copy_slot(21)).unwrap();
-        assert_eq!(
-            t.copy(),
-            Some(CopyRef {
-                entity: EntityId(6),
-                index: 1
-            })
-        );
+
+        let picked = rows.target(copy_slot(21)).unwrap();
+        assert_eq!(picked.entity, EntityId(6));
+        assert_eq!(picked.index, Some(1));
+        assert_eq!(rows.row_of(picked.copy().unwrap()), Some(21));
+
+        assert_eq!(rows.target(copy_slot(9)), None);
         assert_eq!(rows.target(copy_slot(13)), None);
-        assert_eq!(
-            rows.target(4).map(|t| (t.entity, t.index)),
-            Some((EntityId(4), None))
-        );
-        assert_eq!(
-            rows.row_of(CopyRef {
-                entity: EntityId(4),
-                index: 2
-            }),
-            Some(12)
-        );
+
+        let object = rows.target(4).unwrap();
+        assert_eq!(object.entity, EntityId(4));
+        assert_eq!(object.index, None);
     }
 }

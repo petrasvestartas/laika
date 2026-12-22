@@ -121,6 +121,11 @@ fn expressions_and_macros_build_cleanly() {
     let pos = deck::pos(&value, "t").unwrap();
     assert_eq!(eval::position(&pos, &Named).unwrap(), [1.5, 2.0, 1.0]);
     assert_eq!(eval::fill("l = {=len(A,B):.2}", &Named), "l = 5.00");
+    // More digits than `format!` allows, and nesting deeper than the call stack.
+    assert!(eval::fill("{=1:.99999999}", &Named).starts_with("1.000"));
+    for deep in ["(", "-", "[", "abs("] {
+        assert!(eval::eval(&deep.repeat(100_000), &Named).is_err());
+    }
 
     let src = "
 title: given
@@ -169,13 +174,12 @@ fn palettes_matrix_highlights_and_sign_fills_match_specification() {
     let mut stage = run::Stage::new(Rc::new(fonts()), idx, vec![ch]);
     stage.rebuild(0, Some(0));
     let matrix = stage.objs.iter().find(|o| o.id == "M").unwrap();
-    let fills: Vec<_> = matrix
-        .expr
-        .prims
-        .iter()
-        .filter(|p| matches!(p.shape, tex::Shape::Rect { .. }))
-        .map(|p| p.color)
-        .collect();
+    let mut fills = Vec::new();
+    for prim in &matrix.expr.prims {
+        if matches!(prim.shape, tex::Shape::Rect { .. }) {
+            fills.push(prim.color);
+        }
+    }
     assert_eq!(
         fills,
         vec![
@@ -228,4 +232,29 @@ fn presentation_paints_landscape_and_portrait_and_dilates_halos() {
         assert!(!output.shapes.is_empty());
         assert!(p.stage.errors.is_empty(), "{:?}", p.stage.errors);
     }
+}
+
+#[test]
+fn deeply_nested_tex_is_reported_instead_of_overflowing_the_stack() {
+    let f = fonts();
+    let nested = [
+        "{",
+        "{{",
+        "x^{",
+        r"\sqrt",
+        r"\sqrt{",
+        r"\left(",
+        r"\frac{a}{",
+        "x'_a",
+    ];
+    for piece in nested {
+        let e = tex::typeset(&f, &piece.repeat(20_000), &HashMap::new(), false);
+        assert!(piece == "x'_a" || e.unknown.contains(&"nested too deeply".to_owned()));
+    }
+    tex::typeset(
+        &f,
+        &format!("x{}", "'_a".repeat(20_000)),
+        &HashMap::new(),
+        false,
+    );
 }

@@ -4,18 +4,27 @@
 use laika_rs::{NurbsCurve, NurbsSurface, Point, Primitives, Vector, Xform};
 use laika_viewer_model::{Error, Result};
 
+fn has_finite_cvs(srf: &NurbsSurface) -> bool {
+    for i in 0..srf.cv_count(0) {
+        for j in 0..srf.cv_count(1) {
+            let Some(cv) = srf.get_cv(i, j) else {
+                return false;
+            };
+            if !cv[0].is_finite() || !cv[1].is_finite() || !cv[2].is_finite() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 pub fn check_valid_surface(srf: NurbsSurface, what: &str) -> Result<NurbsSurface> {
-    let ok = srf.is_valid()
-        && srf.cv_count(0) > 0
-        && srf.cv_count(1) > 0
-        && (0..srf.cv_count(0)).all(|i| {
-            (0..srf.cv_count(1)).all(|j| {
-                srf.get_cv(i, j)
-                    .is_some_and(|p| p[0].is_finite() && p[1].is_finite() && p[2].is_finite())
-            })
-        });
-    ok.then_some(srf)
-        .ok_or_else(|| Error::invalid(format!("could not build valid `{what}` NURBS surface")))
+    let has_cvs = srf.is_valid() && srf.cv_count(0) > 0 && srf.cv_count(1) > 0;
+    if !has_cvs || !has_finite_cvs(&srf) {
+        let message = format!("could not build valid `{what}` NURBS surface");
+        return Err(Error::invalid(message));
+    }
+    Ok(srf)
 }
 
 pub fn align_and_loft(
@@ -67,39 +76,39 @@ pub fn sweep1(rail: &NurbsCurve, profiles: &[NurbsCurve]) -> Result<NurbsSurface
     if profiles.is_empty() {
         return Err(Error::invalid("sweep1 requires 1 rail and >= 1 profile"));
     }
-    let mut placed: Vec<(f64, NurbsCurve)> = profiles
-        .iter()
-        .map(|prof| {
-            let mut pts = prof.divide_by_count(32, true).0;
-            if prof.is_closed() {
-                pts.pop();
-            }
-            let n = pts.len().max(1) as f64;
-            let (mut sx, mut sy, mut sz) = (0.0, 0.0, 0.0);
-            for p in &pts {
-                (sx, sy, sz) = (sx + p[0], sy + p[1], sz + p[2]);
-            }
-            let t = rail.closest_parameter(&Point::new(sx / n, sy / n, sz / n));
-            let fr = rail.perpendicular_plane_at(t, false);
-            let loc = Xform::world_to_frame(&fr.origin(), &fr.x_axis(), &fr.y_axis(), &fr.z_axis());
-            (t, prof.transformed(&loc))
-        })
-        .collect();
+    let mut placed = Vec::with_capacity(profiles.len());
+    for prof in profiles {
+        let mut pts = prof.divide_by_count(32, true).0;
+        if prof.is_closed() {
+            pts.pop();
+        }
+        let n = pts.len().max(1) as f64;
+        let (mut sx, mut sy, mut sz) = (0.0, 0.0, 0.0);
+        for p in &pts {
+            (sx, sy, sz) = (sx + p[0], sy + p[1], sz + p[2]);
+        }
+        let t = rail.closest_parameter(&Point::new(sx / n, sy / n, sz / n));
+        let fr = rail.perpendicular_plane_at(t, false);
+        let loc = Xform::world_to_frame(&fr.origin(), &fr.x_axis(), &fr.y_axis(), &fr.z_axis());
+        placed.push((t, prof.transformed(&loc)));
+    }
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
     let (stations, locals): (Vec<f64>, Vec<NurbsCurve>) = placed.into_iter().unzip();
     let shared = if locals.len() == 1 {
         locals
     } else {
-        let b = Primitives::create_loft(&locals, 1);
-        let rows: Vec<_> = b
-            .get_nurbsknots(1)
-            .iter()
-            .take(locals.len())
-            .filter_map(|v| b.iso_curve(0, *v))
-            .collect();
-        (rows.len() == locals.len())
-            .then_some(rows)
-            .ok_or_else(|| Error::invalid("sweep1 profiles incompatible"))?
+        // Reading the rows back from a loft gives every profile the same degree and knots.
+        let loft = Primitives::create_loft(&locals, 1);
+        let mut rows = Vec::with_capacity(locals.len());
+        for v in loft.get_nurbsknots(1).iter().take(locals.len()) {
+            if let Some(row) = loft.iso_curve(0, *v) {
+                rows.push(row);
+            }
+        }
+        if rows.len() != locals.len() {
+            return Err(Error::invalid("sweep1 profiles incompatible"));
+        }
+        rows
     };
     let cnt = (rail.span_count() * 2 + 1).clamp(5, 160);
     let mut params = rail.divide_by_count(cnt + 1, true).1;
@@ -109,23 +118,20 @@ pub fn sweep1(rail: &NurbsCurve, profiles: &[NurbsCurve]) -> Result<NurbsSurface
     params.extend_from_slice(&stations);
     params.sort_by(f64::total_cmp);
     params.dedup_by(|a, b| (*a - *b).abs() <= near);
-    let sections: Vec<NurbsCurve> = params
-        .into_iter()
-        .map(|t| {
-            let up = stations.partition_point(|s| *s < t);
-            let mut sec = match up {
-                0 => shared[0].clone(),
-                n if n >= stations.len() => shared[stations.len() - 1].clone(),
-                n => blend_curves(
-                    &shared[n - 1],
-                    &shared[n],
-                    (t - stations[n - 1]) / (stations[n] - stations[n - 1]).max(1.0e-12),
-                ),
-            };
-            sec.transform(&Xform::to_frame(&rail.perpendicular_plane_at(t, false)));
-            sec
-        })
-        .collect();
+    let mut sections = Vec::with_capacity(params.len());
+    for t in params {
+        let up = stations.partition_point(|s| *s < t);
+        let mut sec = match up {
+            0 => shared[0].clone(),
+            n if n >= stations.len() => shared[stations.len() - 1].clone(),
+            n => {
+                let gap = (stations[n] - stations[n - 1]).max(1.0e-12);
+                blend_curves(&shared[n - 1], &shared[n], (t - stations[n - 1]) / gap)
+            }
+        };
+        sec.transform(&Xform::to_frame(&rail.perpendicular_plane_at(t, false)));
+        sections.push(sec);
+    }
     check_valid_surface(
         Primitives::create_loft(&sections, 3.min(sections.len() - 1)),
         "sweep1",
@@ -149,16 +155,13 @@ pub fn sweep2(
     let dist_to = |pt: &Point, rail: &NurbsCurve| {
         pt.distance(&rail.point_at(rail.closest_parameter(pt)), None)
     };
-    let oriented: Vec<NurbsCurve> = shapes
-        .iter()
-        .map(|sh| {
-            let mut c = sh.clone();
-            if dist_to(&c.point_at_start(), &r2) < dist_to(&c.point_at_start(), rail1) {
-                let _ = c.reverse();
-            }
-            c
-        })
-        .collect();
+    let mut oriented = shapes.to_vec();
+    for shape in &mut oriented {
+        let start = shape.point_at_start();
+        if dist_to(&start, &r2) < dist_to(&start, rail1) {
+            let _ = shape.reverse();
+        }
+    }
     check_valid_surface(Primitives::create_sweep2(rail1, &r2, &oriented), "sweep2")
 }
 
@@ -172,10 +175,10 @@ pub fn network_surface(input: &[NurbsCurve]) -> Result<NurbsSurface> {
             return check_valid_surface(coons, "network");
         }
     }
-    let all_pts: Vec<Point> = input
-        .iter()
-        .flat_map(|c| (0..c.cv_count()).filter_map(|i| c.get_cv(i)))
-        .collect();
+    let mut all_pts = Vec::new();
+    for curve in input {
+        all_pts.extend((0..curve.cv_count()).filter_map(|i| curve.get_cv(i)));
+    }
     let (tol, n) = (1.0e-3 * pts_diag(&all_pts), input.len());
     let mut cross = vec![vec![None; n]; n];
     for i in 0..n {
@@ -209,12 +212,13 @@ pub fn network_surface(input: &[NurbsCurve]) -> Result<NurbsSurface> {
     }
     let mut us: Vec<usize> = (0..n).filter(|&i| side[i] == Some(false)).collect();
     let vs: Vec<usize> = (0..n).filter(|&i| side[i] == Some(true)).collect();
-    if us.len() < 2
-        || vs.len() < 2
-        || us
-            .iter()
-            .any(|&i| vs.iter().any(|&j| cross[i][j].is_none()))
-    {
+    let mut all_cross = us.len() >= 2 && vs.len() >= 2;
+    for &i in &us {
+        for &j in &vs {
+            all_cross &= cross[i][j].is_some();
+        }
+    }
+    if !all_cross {
         return Err(Error::invalid("every U curve must intersect every V curve"));
     }
     let v0 = vs[0];
@@ -250,7 +254,11 @@ fn loop_normal(pts: &[Point]) -> Option<Vector> {
         (sum[0] * sum[0] + sum[1] * sum[1] + sum[2] * sum[2]).sqrt(),
         pts_diag(pts),
     );
-    (len > 1.0e-12 * d * d).then(|| Vector::new(sum[0] / len, sum[1] / len, sum[2] / len))
+    let encloses_area = len > 1.0e-12 * d * d;
+    if !encloses_area {
+        return None;
+    }
+    Some(Vector::new(sum[0] / len, sum[1] / len, sum[2] / len))
 }
 
 fn pts_diag(pts: &[Point]) -> f64 {

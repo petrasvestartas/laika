@@ -104,19 +104,22 @@ type CopyState = (String, String, LayerId, bool, Option<[u8; 4]>, [f64; 16]);
 
 /// Name, kind, layer, visibility, colours and world placement of the records named `copy*`.
 fn copies_state(doc: &Document) -> Vec<CopyState> {
-    (doc.records.iter().filter(|r| r.name.starts_with("copy")))
-        .map(|r| {
-            let m = doc.session.world_xform(&r.guid).m.map(|v| v + 0.0);
-            (
-                r.name.clone(),
-                r.kind.clone(),
-                r.layer,
-                r.visible,
-                r.face_color,
-                m,
-            )
-        })
-        .collect()
+    let mut states = Vec::new();
+    for rec in &doc.records {
+        if !rec.name.starts_with("copy") {
+            continue;
+        }
+        let world = doc.session.world_xform(&rec.guid);
+        states.push((
+            rec.name.clone(),
+            rec.kind.clone(),
+            rec.layer,
+            rec.visible,
+            rec.face_color,
+            world.m.map(|v| v + 0.0), // turns -0.0 into 0.0
+        ));
+    }
+    states
 }
 
 #[test]

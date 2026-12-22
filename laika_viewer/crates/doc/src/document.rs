@@ -232,8 +232,8 @@ impl Document {
         kind: &str,
         err: &'static str,
     ) -> Result<EntityId> {
-        guid.map(|g| self.register_object(g, name, kind))
-            .ok_or_else(|| Error::invalid(err))
+        let guid = guid.ok_or_else(|| Error::invalid(err))?;
+        Ok(self.register_object(guid, name, kind))
     }
 
     pub fn add_plane(&mut self, mut plane: Plane, name: &str) -> EntityId {

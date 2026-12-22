@@ -6,7 +6,7 @@ use crate::deck_fill::{fill, filled, reveal};
 use crate::deck_macros::{eliminate, multiply, node, project, walk};
 use crate::deck_net::{Cx, net_objects, solve};
 use crate::deck_types::{Action, Content, Kind, act};
-use crate::deck_values::{err, get, list, looks, num, strings, text};
+use crate::deck_values::{err, get_bool, get_num, list, looks, strings, text};
 use serde_yaml_ng::{Mapping, Value};
 
 fn is_short(k: &str) -> bool {
@@ -34,6 +34,18 @@ fn is_short(k: &str) -> bool {
     )
 }
 
+/// True when an item of `do` uses the step shorthand instead of a primitive action.
+fn has_short_key(m: &Mapping) -> bool {
+    for key in m.keys() {
+        if let Some(name) = text(key)
+            && is_short(&name)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub(crate) fn step(m: &Mapping, at: &str, cx: &mut Cx) -> Result<Vec<Action>, String> {
     let mut out = Vec::new();
     for (k, v) in m {
@@ -54,9 +66,7 @@ pub(crate) fn step(m: &Mapping, at: &str, cx: &mut Cx) -> Result<Vec<Action>, St
                 for (i, a) in list(v).iter().enumerate() {
                     let at = &format!("{at} {}", i + 1);
                     match a {
-                        Value::Mapping(am) if am.keys().filter_map(text).any(|k| is_short(&k)) => {
-                            out.extend(step(am, at, cx)?)
-                        }
+                        Value::Mapping(am) if has_short_key(am) => out.extend(step(am, at, cx)?),
                         _ => out.push(action(a, at, cx)?),
                     }
                 }
@@ -68,10 +78,10 @@ pub(crate) fn step(m: &Mapping, at: &str, cx: &mut Cx) -> Result<Vec<Action>, St
             }
             "then" => {
                 let obj = equation(&one, at, cx)?;
-                let from = cx
-                    .eq
-                    .replace(obj.id.clone())
-                    .ok_or_else(|| format!("{at}: no equation before it"))?;
+                // `replace` stores the new equation's id and returns the previous one.
+                let Some(from) = cx.eq.replace(obj.id.clone()) else {
+                    return err(at, "no equation before it");
+                };
                 out.push(act(Kind::Derive {
                     from,
                     obj: Box::new(obj),
@@ -79,10 +89,9 @@ pub(crate) fn step(m: &Mapping, at: &str, cx: &mut Cx) -> Result<Vec<Action>, St
                 }));
             }
             "becomes" => {
-                let target = cx
-                    .eq
-                    .clone()
-                    .ok_or_else(|| format!("{at}: no equation before it"))?;
+                let Some(target) = cx.eq.clone() else {
+                    return err(at, "no equation before it");
+                };
                 let to = Content::Tex(text(v).unwrap_or_default());
                 out.push(act(Kind::Morph {
                     target,
@@ -140,12 +149,14 @@ pub(crate) fn step(m: &Mapping, at: &str, cx: &mut Cx) -> Result<Vec<Action>, St
         }
     }
     if let Some(first) = out.first_mut() {
-        first.with = get(m, "with")
-            .and_then(Value::as_bool)
-            .unwrap_or(first.with);
-        first.delay = get(m, "delay").and_then(num).unwrap_or(first.delay);
+        if let Some(with) = get_bool(m, "with") {
+            first.with = with;
+        }
+        if let Some(delay) = get_num(m, "delay") {
+            first.delay = delay;
+        }
     }
-    if let Some(dur) = get(m, "dur").and_then(num) {
+    if let Some(dur) = get_num(m, "dur") {
         for a in &mut out {
             a.dur = Some(dur);
         }

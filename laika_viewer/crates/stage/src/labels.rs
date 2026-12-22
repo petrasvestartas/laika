@@ -44,22 +44,19 @@ impl Stage {
             let anchor3 = self.ctrl(o, now).first().copied().unwrap_or([0.0; 3]);
             let a = view.project(anchor3);
             let (w, h) = (o.expr.w * o.size, (o.expr.h + o.expr.d) * o.size);
-            let line_seg = o
-                .attach
-                .as_deref()
-                .and_then(|id| self.find(id))
-                .and_then(|li| {
-                    let lo = &self.objs[li];
-                    if matches!(lo.content, Content::Line { .. }) {
-                        let pts = self.geo_points(lo, now);
-                        match pts.as_slice() {
-                            [p0, p1, ..] => Some((view.project(*p0), view.project(*p1))),
-                            _ => None,
-                        }
-                    } else {
-                        None
+            // A label attached to a line has to stay clear of that line.
+            let mut line_seg = None;
+            if let Some(id) = &o.attach
+                && let Some(li) = self.find(id)
+            {
+                let line = &self.objs[li];
+                if matches!(line.content, Content::Line { .. }) {
+                    let pts = self.geo_points(line, now);
+                    if let [p0, p1, ..] = pts.as_slice() {
+                        line_seg = Some((view.project(*p0), view.project(*p1)));
                     }
-                });
+                }
+            }
             let place = |ang: f32, gap: f32| -> [f32; 4] {
                 let (dx, dy) = (ang.cos(), -ang.sin());
                 let reach = (w / 2.0 / dx.abs().max(1e-3)).min(h / 2.0 / dy.abs().max(1e-3));

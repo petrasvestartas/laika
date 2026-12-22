@@ -20,12 +20,11 @@ pub const P_TEXT_ADD: &[ParamSpec] = &[
 ];
 
 pub fn cmd_text_add(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let raw = args
-        .get("text")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| Error::invalid("Text requires non-empty text or $math$"))?;
+    let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+    let raw = text.trim();
+    if raw.is_empty() {
+        return Err(Error::invalid("Text requires non-empty text or $math$"));
+    }
     if raw.len() > 2_048 {
         return Err(Error::out_of_bounds("Text exceeds 2048 bytes"));
     }

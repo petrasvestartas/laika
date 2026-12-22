@@ -2,47 +2,22 @@
 //! whose `FrameComposer` can switch rasterizers, and statistics readback.
 
 use crate::composer::FrameComposer;
-use crate::device::{MAX_GPU_BUFFER_BYTES, RenderDevice, RenderOptions};
+use crate::device::{RenderDevice, RenderOptions};
 use crate::packet::ScenePacket;
 use crate::pick::map_buffer_sync;
-use crate::points_cs_pipes::POINT_RASTER_FEATURES;
 use crate::snapshot::{create_depth_texture, create_tex_2d};
 use laika_viewer_geometry::{CPlane, OrbitCamera};
 use laika_viewer_mesh::{InstanceRow, MarkerDot, morton_shuffle};
 use laika_viewer_model::Rgba8;
 use std::sync::OnceLock;
 
-/// One label-free device for every compute point test. Parallel tests naming many buffers raced
-/// inside the Vulkan loader's `vkSetDebugUtilsObjectNameEXT` (intermittent `SIGSEGV`), so this
-/// instance skips debug labels and validation, and the tests share it. `None` without an adapter
-/// (GPU-less CI): the tests then return early, like the other GPU tests.
+/// One device for every compute point test. `None` without an adapter (GPU-less CI): the tests
+/// then return early, like the other GPU tests.
 pub fn shared_device() -> Option<RenderDevice> {
     static DEVICE: OnceLock<Option<RenderDevice>> = OnceLock::new();
-    DEVICE.get_or_init(open_quiet).clone()
-}
-
-fn open_quiet() -> Option<RenderDevice> {
-    let inst = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        flags: wgpu::InstanceFlags::empty(),
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..Default::default()
-    }))
-    .ok()?;
-    let al = adapter.limits();
-    let mut limits = wgpu::Limits::default().using_resolution(al.clone());
-    limits.max_buffer_size = al.max_buffer_size.min(MAX_GPU_BUFFER_BYTES);
-    limits.max_storage_buffer_binding_size =
-        al.max_storage_buffer_binding_size.min(MAX_GPU_BUFFER_BYTES);
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_features: adapter.features() & POINT_RASTER_FEATURES,
-        required_limits: limits,
-        ..Default::default()
-    }))
-    .ok()?;
-    Some(RenderDevice::from_parts(device, queue))
+    DEVICE
+        .get_or_init(|| RenderDevice::open_headless().ok())
+        .clone()
 }
 
 /// `side²` points on a `side × spacing` wavy sheet centred on the origin, as one cloud row.
@@ -244,5 +219,11 @@ impl TestFrame {
 
 /// Number of differing pixels between two `RGBA8` images.
 pub fn diff_pixels(a: &[u8], b: &[u8]) -> usize {
-    a.chunks(4).zip(b.chunks(4)).filter(|(p, q)| p != q).count()
+    let mut differing = 0;
+    for (pixel_a, pixel_b) in a.chunks(4).zip(b.chunks(4)) {
+        if pixel_a != pixel_b {
+            differing += 1;
+        }
+    }
+    differing
 }

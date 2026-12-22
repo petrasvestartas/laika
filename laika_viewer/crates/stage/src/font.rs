@@ -46,6 +46,13 @@ impl Font {
     fn from_owned(bytes: Vec<u8>) -> Result<Self, String> {
         Self::from_static(Box::leak(bytes.into_boxed_slice()))
     }
+
+    /// Italic correction in `em`; each `?` stops when the font lacks that table or entry.
+    fn italic(&self, id: GlyphId) -> Option<f32> {
+        let info = self.face.tables().math?.glyph_info?;
+        let correction = info.italic_corrections?.get(id)?;
+        Some(f32::from(correction.value) / self.upem)
+    }
 }
 
 impl Fonts {
@@ -86,20 +93,19 @@ impl Fonts {
 
     /// Parse faces from static byte slices in `FILES` order (`MATH` first).
     pub fn from_slices(slices: &[&'static [u8]]) -> Result<Self, String> {
-        let faces = slices
-            .iter()
-            .copied()
-            .map(Font::from_static)
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut faces = Vec::new();
+        for data in slices {
+            faces.push(Font::from_static(data)?);
+        }
         Self::from_faces(faces)
     }
 
     /// Parse faces from owned byte buffers in `FILES` order (`MATH` first).
     pub fn new(files: Vec<Vec<u8>>) -> Result<Self, String> {
-        let faces = files
-            .into_iter()
-            .map(Font::from_owned)
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut faces = Vec::new();
+        for bytes in files {
+            faces.push(Font::from_owned(bytes)?);
+        }
         Self::from_faces(faces)
     }
 
@@ -174,10 +180,9 @@ impl Fonts {
         {
             return Some((font, id.0));
         }
-        self.faces
-            .get(usize::from(MATH))
-            .and_then(|f| f.face.glyph_index(c))
-            .map(|id| (MATH, id.0))
+        let math = self.faces.get(usize::from(MATH))?;
+        let id = math.face.glyph_index(c)?;
+        Some((MATH, id.0))
     }
 
     /// Cached advance, ink bounding box, and italic correction of a glyph in `em`.
@@ -193,13 +198,7 @@ impl Fonts {
         let advance = f32::from(f.face.glyph_hor_advance(id).unwrap_or(0)) / u;
         let ink = f.face.glyph_bounding_box(id);
         let italic = if font == MATH {
-            f.face
-                .tables()
-                .math
-                .and_then(|t| t.glyph_info)
-                .and_then(|g| g.italic_corrections)
-                .and_then(|i| i.get(id))
-                .map_or(0.0, |v| f32::from(v.value) / u)
+            f.italic(id).unwrap_or(0.0)
         } else {
             0.0
         };
@@ -225,13 +224,9 @@ impl Fonts {
     /// Top accent attachment point of a `MATH` glyph in `em`.
     pub fn accent_attach(&self, gid: u16) -> Option<f32> {
         let f = self.faces.get(usize::from(MATH))?;
-        f.face
-            .tables()
-            .math
-            .and_then(|t| t.glyph_info)
-            .and_then(|g| g.top_accent_attachments)
-            .and_then(|a| a.get(GlyphId(gid)))
-            .map(|v| f32::from(v.value) / f.upem)
+        let info = f.face.tables().math?.glyph_info?;
+        let attachment = info.top_accent_attachments?.get(GlyphId(gid))?;
+        Some(f32::from(attachment.value) / f.upem)
     }
 
     /// Size variants and connector assembly of a `MATH` glyph (`horizontal` or vertical).
@@ -251,27 +246,26 @@ impl Fonts {
         let Some(c) = set.get(GlyphId(gid)) else {
             return Construction::default();
         };
+        let mut sizes = Vec::new();
+        for v in c.variants {
+            let advance = f32::from(v.advance_measurement) / u;
+            sizes.push((v.variant_glyph.0, advance));
+        }
+        let mut parts = Vec::new();
+        if let Some(assembly) = c.assembly {
+            for p in assembly.parts {
+                parts.push(Part {
+                    gid: p.glyph_id.0,
+                    start: f32::from(p.start_connector_length) / u,
+                    end: f32::from(p.end_connector_length) / u,
+                    advance: f32::from(p.full_advance) / u,
+                    extender: p.part_flags.extender(),
+                });
+            }
+        }
         Construction {
-            variants: c
-                .variants
-                .into_iter()
-                .map(|v| (v.variant_glyph.0, f32::from(v.advance_measurement) / u))
-                .collect(),
-            parts: c
-                .assembly
-                .map(|a| {
-                    a.parts
-                        .into_iter()
-                        .map(|p| Part {
-                            gid: p.glyph_id.0,
-                            start: f32::from(p.start_connector_length) / u,
-                            end: f32::from(p.end_connector_length) / u,
-                            advance: f32::from(p.full_advance) / u,
-                            extender: p.part_flags.extender(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            variants: sizes,
+            parts,
         }
     }
 }

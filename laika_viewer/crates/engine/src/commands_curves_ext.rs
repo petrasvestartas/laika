@@ -3,7 +3,7 @@
 
 use crate::commands_edit::target_ids;
 use crate::commands_solids::{opt_vec3, pos_f64, req_vec3, val_to_vec3};
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_array, req_f64};
 use laika_rs::{Arrowhead, Geometry, Line, NurbsCurve, Point, Polyline, Primitives};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{EntityId, Error, Result, ensure_finite};
@@ -44,10 +44,7 @@ fn created_out(doc: &mut Document, cmd: &str, id: EntityId, label: &str) -> Resu
 }
 
 pub fn cmd_curve_nurbs(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let arr = args
-        .get("points")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::invalid("missing `points` array"))?;
+    let arr = req_array(args, "points", "missing `points` array")?;
     if !(2..=4_096).contains(&arr.len()) {
         return Err(Error::invalid("`points` requires between 2 and 4,096 CVs"));
     }
@@ -59,10 +56,8 @@ pub fn cmd_curve_nurbs(doc: &mut Document, args: &Value) -> Result<CommandOutput
     if pts.iter().all(|p| pts[0].distance(p, None) <= 1.0e-9) {
         return Err(Error::invalid("curve control points cannot all coincide"));
     }
-    let req_deg = args
-        .get("degree")
-        .and_then(Value::as_u64)
-        .map(|d| d as usize);
+    let degree_arg = args.get("degree").and_then(Value::as_u64);
+    let req_deg = degree_arg.map(|d| d as usize);
     let ends_meet = pts.len() >= 2 && pts[0].distance(&pts[pts.len() - 1], None) <= 1.0e-9;
     let closed = args
         .get("closed")
@@ -101,11 +96,10 @@ pub fn cmd_curve_close(doc: &mut Document, args: &Value) -> Result<CommandOutput
         if doc.is_entity_locked(id) {
             return Err(Error::invalid("selected curve is locked"));
         }
-        let Some(geo) = doc
-            .record(id)
-            .and_then(|r| doc.session.get_object(&r.guid))
-            .cloned()
-        else {
+        let Some(rec) = doc.record(id) else {
+            continue;
+        };
+        let Some(geo) = doc.session.get_object(&rec.guid).cloned() else {
             continue;
         };
         match geo {
@@ -169,10 +163,7 @@ pub fn cmd_curve_parabola(doc: &mut Document, args: &Value) -> Result<CommandOut
         )
     } else {
         let span = pos_f64(args, "span")?;
-        let h = args
-            .get("height")
-            .and_then(Value::as_f64)
-            .ok_or_else(|| Error::invalid("missing `height`"))?;
+        let h = req_f64(args, "height", "missing `height`")?;
         ensure_finite(h, "height")?;
         if h.abs() <= 1.0e-9 || h.abs() > 1.0e8 {
             return Err(Error::invalid("parabola `height` must be non-zero"));
@@ -218,11 +209,10 @@ pub fn cmd_edit_arrowhead(doc: &mut Document, args: &Value) -> Result<CommandOut
         if doc.is_entity_locked(id) {
             return Err(Error::invalid("selected curve is locked"));
         }
-        let Some(geo) = doc
-            .record(id)
-            .and_then(|r| doc.session.get_object(&r.guid))
-            .cloned()
-        else {
+        let Some(rec) = doc.record(id) else {
+            continue;
+        };
+        let Some(geo) = doc.session.get_object(&rec.guid).cloned() else {
             continue;
         };
         if let Some((next, diff)) = with_head(&geo, head) {

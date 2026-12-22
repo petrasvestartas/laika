@@ -34,11 +34,13 @@ fn euclid_4d((wx, wy, wz, w): (f64, f64, f64, f64)) -> [f64; 3] {
 impl ControlNet {
     fn push(&mut self, id: ControlId, local: [f64; 3], xf: &Xform) -> Option<usize> {
         let xyz = xform_pt(xf, local);
-        (xyz.into_iter().all(f64::is_finite) && self.points.len() < MAX_CONTROL_POINTS).then(|| {
-            let idx = self.points.len();
-            self.points.push((id, xyz));
-            idx
-        })
+        let is_finite = xyz.into_iter().all(f64::is_finite);
+        let index = self.points.len();
+        if !is_finite || index >= MAX_CONTROL_POINTS {
+            return None;
+        }
+        self.points.push((id, xyz));
+        Some(index)
     }
 
     fn push_curve(&mut self, curve_geo: &laika_rs::NurbsCurve, curve: u32, xf: &Xform) {

@@ -54,11 +54,10 @@ pub fn import_obj_str(text: &str) -> Result<Mesh> {
                     } else {
                         (n_verts as i64) + idx
                     };
-                    let vi = usize::try_from(resolved)
-                        .ok()
-                        .filter(|&i| i < n_verts)
-                        .ok_or_else(|| Error::out_of_bounds("OBJ face index out of range"))?;
-                    face.push(vi);
+                    if !(0..n_verts as i64).contains(&resolved) {
+                        return Err(Error::out_of_bounds("OBJ face index out of range"));
+                    }
+                    face.push(resolved as usize);
                 }
                 if face.len() >= 3 && mesh.add_face(face, None).is_some() {
                     n_faces += 1;

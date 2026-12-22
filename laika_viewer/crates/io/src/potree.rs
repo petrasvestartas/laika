@@ -29,19 +29,19 @@ struct HierarchyChunk {
 }
 
 fn read_le<const N: usize>(bytes: &[u8], offset: usize) -> [u8; N] {
-    bytes
-        .get(offset..offset + N)
-        .and_then(|s| s.try_into().ok())
-        .unwrap_or([0; N])
+    match bytes.get(offset..offset + N) {
+        Some(slice) => slice.try_into().unwrap_or([0; N]),
+        None => [0; N],
+    }
 }
 
 fn checked_slice(bytes: &[u8], offset: u64, len: u64, align: usize) -> Result<&[u8]> {
-    let start = usize::try_from(offset).ok();
-    let count = usize::try_from(len).ok();
-    let slice = start
-        .zip(count)
-        .and_then(|(s, n)| bytes.get(s..s.checked_add(n)?))
-        .ok_or_else(|| Error::out_of_bounds("Potree byte slice out of bounds"))?;
+    // A number too large for `usize` becomes `usize::MAX`, which `get` below always refuses.
+    let start = usize::try_from(offset).unwrap_or(usize::MAX);
+    let count = usize::try_from(len).unwrap_or(usize::MAX);
+    let Some(slice) = bytes.get(start..start.saturating_add(count)) else {
+        return Err(Error::out_of_bounds("Potree byte slice out of bounds"));
+    };
     if align != 0 && (slice.is_empty() || !slice.len().is_multiple_of(align)) {
         return Err(Error::io("Potree misaligned hierarchy chunk"));
     }

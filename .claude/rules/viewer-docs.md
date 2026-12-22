@@ -36,6 +36,7 @@ Use this order; omit an empty section instead of filling it with boilerplate:
 - Describe the program as it should be now. Do not narrate previous drafts, attempted fixes, commits or agent work inside a lesson.
 - Explain historical context only when it establishes a present constraint, such as passing WGSL vectors field-by-field to avoid mobile driver struct-packing bugs.
 - Keep build instructions to one plain sentence, normally under 25 words. Explain Rust and rendering concepts once at their first use, preferably in a concise source comment.
+- Write listings for a reader new to Rust: one step per statement, a named `let` for each intermediate value, and `if`/`match`/`for` instead of chained `Option`/`Result`/iterator closures. One short closure in a call (`.map(|p| p.x)`, `.map_err(|e| e.to_string())`) is fine; two or more chained or nested ones, `.map(|_| ())`, and `.then_some(..).ok_or_else(..)` are not. Keep a dense form only where a hot loop measurably needs it, and say so in a comment.
 - Do not repeat an identifier in a comment. Explain the mechanism or reason the learner cannot infer from the name.
 - Avoid a shared generic "what you see" sentence across checkpoints. A source-only preparation belongs inside its visible subject lesson.
 - Runnable Rust, WGSL, TOML, HTML and deck listings come from `--8<--` source includes, never separately typed copies in Markdown.

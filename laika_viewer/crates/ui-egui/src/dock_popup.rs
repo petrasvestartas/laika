@@ -83,10 +83,11 @@ impl LaikaWorkbench {
             move_cursor_to_end(ctx, id, &self.ui_state.command_input);
         }
         if keys.enter {
-            let chosen = self
-                .browsed_popup
-                .then(|| choices.get(self.ui_state.completion_index))
-                .flatten();
+            let chosen = if self.browsed_popup {
+                choices.get(self.ui_state.completion_index)
+            } else {
+                None
+            };
             submit_line(
                 &mut self.ui_state.command_input,
                 pending,

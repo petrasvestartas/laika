@@ -110,21 +110,22 @@ fn split_by_cutters(
         .cloned()
         .ok_or_else(|| Error::not_found("missing geo"))?;
     let pieces: Vec<Geometry> = match &src {
-        Geometry::Line(l) => split::split_line_by_curves(l, &tools, 1.0e-6)
-            .map_err(Error::invalid)?
-            .into_iter()
-            .map(|p| Geometry::Line(Rc::new(p)))
-            .collect(),
-        Geometry::Polyline(p) => split::split_polyline_by_curves(p, &tools, 1.0e-6)
-            .map_err(Error::invalid)?
-            .into_iter()
-            .map(|x| Geometry::Polyline(Rc::new(x)))
-            .collect(),
-        Geometry::NurbsCurve(c) => split::split_curve_by_curves(c, &tools, 1.0e-6)
-            .map_err(Error::invalid)?
-            .into_iter()
-            .map(|x| Geometry::NurbsCurve(Rc::new(x)))
-            .collect(),
+        Geometry::Line(l) => {
+            let parts = split::split_line_by_curves(l, &tools, 1.0e-6).map_err(Error::invalid)?;
+            let wrap = |part| Geometry::Line(Rc::new(part));
+            parts.into_iter().map(wrap).collect()
+        }
+        Geometry::Polyline(p) => {
+            let parts =
+                split::split_polyline_by_curves(p, &tools, 1.0e-6).map_err(Error::invalid)?;
+            let wrap = |part| Geometry::Polyline(Rc::new(part));
+            parts.into_iter().map(wrap).collect()
+        }
+        Geometry::NurbsCurve(c) => {
+            let parts = split::split_curve_by_curves(c, &tools, 1.0e-6).map_err(Error::invalid)?;
+            let wrap = |part| Geometry::NurbsCurve(Rc::new(part));
+            parts.into_iter().map(wrap).collect()
+        }
         Geometry::NurbsSurface(s) => {
             let b = split::split_surface_by_curves(s, &tools, 1.0e-6).map_err(Error::invalid)?;
             vec![Geometry::BRep(Rc::new(b))]

@@ -13,7 +13,10 @@ pub(crate) fn compute_selection_gizmo(
     pkt: &ScenePacket,
     enabled: bool,
 ) -> Option<Gizmo> {
-    enabled.then(|| doc.active_gizmo_with_packet(pkt)).flatten()
+    if !enabled {
+        return None;
+    }
+    doc.active_gizmo_with_packet(pkt)
 }
 
 pub(crate) fn is_selectable(doc: &Document, id: EntityId) -> bool {
@@ -45,7 +48,9 @@ pub fn apply_click_pick(
 ) -> Option<String> {
     let hit = hit.filter(|h| is_selectable(doc, h.entity));
     if doc.selection.mode == SelectionMode::Controls && !ctrl {
-        if let Some((eid, cid, _)) = click_pos.and_then(|p| pick_control_point(doc, vp, p, 10.0)) {
+        if let Some(pos) = click_pos
+            && let Some((eid, cid, _)) = pick_control_point(doc, vp, pos, 10.0)
+        {
             doc.selection.select_sub(eid, SubTarget::Control(cid));
             return Some(format!("Selected control {cid:?} on #{}", eid.0));
         }
@@ -56,33 +61,34 @@ pub fn apply_click_pick(
         doc.selection.sub_target = None;
         return None;
     }
-    if let Some(c) = hit.and_then(|h| {
-        h.index.map(|index| CopyRef {
-            entity: h.entity,
-            index,
-        })
-    }) {
+    if let Some(h) = hit
+        && let Some(index) = h.index
+    {
+        let entity = h.entity;
+        let copy = CopyRef { entity, index };
         if shift {
-            doc.selection.toggle_copy(c);
+            doc.selection.toggle_copy(copy);
         } else {
-            doc.selection.select_copy(c);
+            doc.selection.select_copy(copy);
         }
         return Some(format!(
-            "Selected copy {} of instance array #{}",
-            c.index, c.entity.0
+            "Selected copy {index} of instance array #{}",
+            entity.0
         ));
     }
     match filter {
-        PickFilter::Edges => hit.map(|h| {
+        PickFilter::Edges => {
+            let h = hit?;
             doc.selection
                 .select_sub(h.entity, SubTarget::Edge(h.sub_id));
-            format!("Selected Edge #{} on #{}", h.sub_id, h.entity.0)
-        }),
-        PickFilter::Faces => hit.map(|h| {
+            Some(format!("Selected Edge #{} on #{}", h.sub_id, h.entity.0))
+        }
+        PickFilter::Faces => {
+            let h = hit?;
             doc.selection
                 .select_sub(h.entity, SubTarget::Face(h.sub_id));
-            format!("Selected Face #{} on #{}", h.sub_id, h.entity.0)
-        }),
+            Some(format!("Selected Face #{} on #{}", h.sub_id, h.entity.0))
+        }
         PickFilter::Any => {
             match (hit, shift) {
                 (Some(h), true) => doc.selection.toggle(h.entity),
@@ -132,14 +138,12 @@ pub fn paint_control_net(painter: &egui::Painter, doc: &Document, vp: egui::Rect
     let vh = f64::from(vp.height().max(1.0));
     let anc = doc.camera.target_mm();
     let mvp = doc.camera.view_proj_anchored(vw / vh, anc);
-    let pts: Vec<_> = net
-        .points
-        .iter()
-        .map(|(_, p)| {
-            project_anchored_pixels(*p, anc, &mvp, vw, vh)
-                .map(|s| egui::pos2(vp.left() + s[0] as f32, vp.top() + s[1] as f32))
-        })
-        .collect();
+    // One entry per grip, `None` when it does not project, so `net.links` indices stay valid.
+    let mut pts = Vec::with_capacity(net.points.len());
+    for (_, point_mm) in &net.points {
+        let pixel = project_anchored_pixels(*point_mm, anc, &mvp, vw, vh);
+        pts.push(pixel.map(|s| egui::pos2(vp.left() + s[0] as f32, vp.top() + s[1] as f32)));
+    }
     let link_pen = egui::Stroke::new(1.1_f32, egui::Color32::from_rgb(70, 82, 96));
     for &[a, b] in &net.links {
         if let (Some(Some(pa)), Some(Some(pb))) = (pts.get(a), pts.get(b)) {
@@ -170,24 +174,33 @@ pub fn apply_selection_set(
     shift: bool,
     ctrl: bool,
 ) -> usize {
-    let ids: Vec<EntityId> = found
-        .iter()
-        .filter(|t| t.index.is_none())
-        .map(|t| t.entity)
-        .collect();
-    let copies: Vec<CopyRef> = found.iter().filter_map(|t| t.copy()).collect();
+    let mut ids: Vec<EntityId> = Vec::new();
+    let mut copies: Vec<CopyRef> = Vec::new();
+    for target in found {
+        match target.copy() {
+            Some(copy) => copies.push(copy),
+            None => ids.push(target.entity),
+        }
+    }
     if ctrl {
         let drop_ids: HashSet<EntityId> = ids.into_iter().collect();
         let drop_copies: HashSet<CopyRef> = copies.into_iter().collect();
         sel.selected.retain(|id| !drop_ids.contains(id));
         sel.copies.retain(|c| !drop_copies.contains(c));
     } else if shift {
-        let mut seen: HashSet<EntityId> = sel.selected.iter().copied().collect();
-        sel.selected
-            .extend(ids.into_iter().filter(|&id| seen.insert(id)));
-        let mut seen: HashSet<CopyRef> = sel.copies.iter().copied().collect();
-        sel.copies
-            .extend(copies.into_iter().filter(|&c| seen.insert(c)));
+        // `insert` returns `false` for a value the set already holds.
+        let mut seen_ids: HashSet<EntityId> = sel.selected.iter().copied().collect();
+        for id in ids {
+            if seen_ids.insert(id) {
+                sel.selected.push(id);
+            }
+        }
+        let mut seen_copies: HashSet<CopyRef> = sel.copies.iter().copied().collect();
+        for copy in copies {
+            if seen_copies.insert(copy) {
+                sel.copies.push(copy);
+            }
+        }
     } else {
         (sel.selected, sel.copies) = (ids, copies);
     }

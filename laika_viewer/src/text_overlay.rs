@@ -69,13 +69,15 @@ impl CadTextPainter {
                 }
                 continue;
             }
-            let raw = rec
-                .text
-                .as_deref()
-                .or_else(|| doc.display.view_names.then_some(rec.name.as_str()));
-            let Some(src) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
-                continue;
+            let label = match &rec.text {
+                Some(text) => text.as_str(),
+                None if doc.display.view_names => rec.name.as_str(),
+                None => continue,
             };
+            let src = label.trim();
+            if src.is_empty() {
+                continue;
+            }
             let Some(anchor_mm) = entity_label_anchor_mm(doc, pkt, rec.id) else {
                 continue;
             };

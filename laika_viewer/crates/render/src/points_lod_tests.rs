@@ -118,12 +118,12 @@ fn opts() -> RenderOptions {
 fn lod_selection_shrinks_with_distance_and_respects_the_budget() {
     let pkt = octree_cloud(400);
     let total = pkt.markers.len() as u32;
-    let roots: u32 = pkt
-        .cloud_nodes
-        .iter()
-        .filter(|n| n.parent == NO_PARENT)
-        .map(|n| n.count)
-        .sum();
+    let mut roots = 0_u32;
+    for node in &pkt.cloud_nodes {
+        if node.parent == NO_PARENT {
+            roots += node.count;
+        }
+    }
     let lod = PointLod {
         enabled: true,
         budget: u32::MAX,

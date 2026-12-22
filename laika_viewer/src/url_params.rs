@@ -2,6 +2,13 @@
 //! `?shadows=`, `?lit=`, `?outlines=`, `?outline=`, `?edl=`, `?point_size=`, `?ortho=`,
 //! `?opacity=`, `?chrome=0`, `?cmd=...`), and `postMessage` reload listener.
 
+/// The page's `#canvas`; each `?` returns `None` when a lookup step fails.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn canvas_element() -> Option<web_sys::Element> {
+    let dom = web_sys::window()?.document()?;
+    dom.get_element_by_id("canvas")
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use laika_viewer_doc::Document;
@@ -30,6 +37,12 @@ mod wasm {
         (w / h.max(1.0)).max(0.1)
     }
 
+    /// Read `data[key]` from a JavaScript object, `None` unless it holds a string.
+    fn string_field(data: &JsValue, key: &str) -> Option<String> {
+        let value = js_sys::Reflect::get(data, &JsValue::from_str(key)).ok()?;
+        value.as_string()
+    }
+
     /// Install same-origin / `window.parent` `message` listener for live scene reload requests.
     pub fn install_message_listener<F>(window: &web_sys::Window, on_reload: F)
     where
@@ -39,12 +52,10 @@ mod wasm {
             Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |ev: web_sys::MessageEvent| {
                 let Some(win) = web_sys::window() else { return };
                 let same_origin = win.location().origin().ok().as_deref() == Some(&ev.origin());
-                let from_parent = win
-                    .parent()
-                    .ok()
-                    .flatten()
-                    .zip(ev.source())
-                    .is_some_and(|(p, s)| JsValue::from(p) == JsValue::from(s));
+                let mut from_parent = false;
+                if let (Ok(Some(parent)), Some(source)) = (win.parent(), ev.source()) {
+                    from_parent = JsValue::from(parent) == JsValue::from(source);
+                }
                 if !same_origin && !from_parent {
                     return;
                 }
@@ -52,18 +63,13 @@ mod wasm {
                 if !data.is_object() {
                     return;
                 }
-                let kind = js_sys::Reflect::get(&data, &JsValue::from_str("type"))
-                    .ok()
-                    .and_then(|v| v.as_string());
+                let kind = string_field(&data, "type");
                 if matches!(
                     kind.as_deref(),
                     Some("laika-viewer:reload-scene" | "session-viewer:reload-scene")
                 ) {
-                    let scene = js_sys::Reflect::get(&data, &JsValue::from_str("scene"))
-                        .ok()
-                        .and_then(|v| v.as_string())
-                        .filter(|s| !s.trim().is_empty());
-                    on_reload(scene);
+                    let scene = string_field(&data, "scene");
+                    on_reload(scene.filter(|s| !s.trim().is_empty()));
                 }
             });
         let _ = window.add_event_listener_with_callback("message", cb.as_ref().unchecked_ref());
@@ -117,13 +123,12 @@ mod wasm {
                 let _ = run_by_id(doc, "view.edl", &json!({ "strength": s }));
             }
         }
-        if let Some(v) = params
-            .get("point_size")
-            .or_else(|| params.get("cloud"))
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| v.is_finite())
+        let point_size = params.get("point_size").or_else(|| params.get("cloud"));
+        if let Some(text) = point_size
+            && let Ok(size) = text.parse::<f64>()
+            && size.is_finite()
         {
-            let _ = run_by_id(doc, "view.point_size", &json!({ "size": v }));
+            let _ = run_by_id(doc, "view.point_size", &json!({ "size": size }));
         }
         if params.get("nogrid").is_some() {
             doc.display.show_grid = false;
@@ -135,7 +140,11 @@ mod wasm {
             doc.display.ground_shadow = false;
         }
         for val in params.get_all("cmd").iter().filter_map(|v| v.as_string()) {
-            for line in val.split(';').map(str::trim).filter(|l| !l.is_empty()) {
+            for part in val.split(';') {
+                let line = part.trim();
+                if line.is_empty() {
+                    continue;
+                }
                 if line.eq_ignore_ascii_case("layers off") {
                     chrome = false;
                 } else if run_cmds {
@@ -207,10 +216,7 @@ mod wasm {
     }
 
     pub fn set_canvas_attrs(objects: usize, ready: bool) {
-        if let Some(el) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id("canvas"))
-        {
+        if let Some(el) = super::canvas_element() {
             let _ = el.set_attribute("data-laika-objects", &objects.to_string());
             if ready {
                 let _ = el.set_attribute("data-laika-ready", "1");

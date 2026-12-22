@@ -137,13 +137,15 @@ impl Document {
         let mut rows = d.rows.clone();
         let mut ids = sym_diff(&d.selected, selected);
         if d.hovered != self.selection.hovered {
-            ids.extend(d.hovered.into_iter().chain(self.selection.hovered));
+            // An `Option` extends a list by one item or none.
+            ids.extend(d.hovered);
+            ids.extend(self.selection.hovered);
         }
-        rows.extend(
-            ids.iter()
-                .filter_map(|&id| self.row_of(id))
-                .map(|r| r as u32),
-        );
+        for id in ids {
+            if let Some(row) = self.row_of(id) {
+                rows.push(row as u32);
+            }
+        }
         let flipped: Vec<LayerId> = sym_diff(&d.layers, layers)
             .into_iter()
             .map(|(l, _)| l)

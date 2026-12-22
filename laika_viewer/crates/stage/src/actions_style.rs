@@ -165,10 +165,13 @@ impl Stage {
             self.errors.push(format!("color: no {target}"));
             return;
         };
-        let symbol = target
-            .split_once('{')
-            .and_then(|(_, s)| s.strip_suffix('}'))
-            .map(tex::normalize_key);
+        // `eq{x_k}` names the symbol between the braces.
+        let mut symbol = None;
+        if let Some((_, rest)) = target.split_once('{')
+            && let Some(name) = rest.strip_suffix('}')
+        {
+            symbol = Some(tex::normalize_key(name));
+        }
         let is_part = symbol.is_some();
         let mut targets = vec![(i, subset)];
         if let Some(symbol) = symbol {
@@ -228,9 +231,15 @@ impl Stage {
             if o.label() && set.len() == o.expr.prims.len() && !reset {
                 o.color = c;
             }
-            let cells = set
-                .iter()
-                .any(|&j| o.expr.prims.get(j).is_some_and(is_cell));
+            let mut cells = false;
+            for &j in &set {
+                if let Some(prim) = o.expr.prims.get(j)
+                    && is_cell(prim)
+                {
+                    cells = true;
+                    break;
+                }
+            }
             for j in set {
                 let Some(prim) = o.expr.prims.get(j) else {
                     continue;

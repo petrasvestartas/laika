@@ -8,6 +8,7 @@ use laika_viewer_doc::Document;
 use laika_viewer_model::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 const MAX_PARTS: usize = 4_096;
@@ -67,61 +68,75 @@ pub fn cmd_edit_explode(doc: &mut Document, args: &Value) -> Result<CommandOutpu
 }
 
 fn explode_pieces(geo: &Geometry) -> Result<Vec<Geometry>> {
-    let parts: Vec<Geometry> = match geo {
-        Geometry::Polyline(pl) => pl
-            .get_points()
-            .windows(2)
-            .filter(|w| w[0].distance(&w[1], None) > 1.0e-12)
-            .map(|w| {
-                let mut l = Line::from_points(&w[0], &w[1]);
-                (l.width, l.dash, l.linecolor) = (pl.width, pl.dash.clone(), pl.linecolor.clone());
-                Geometry::Line(Rc::new(l))
-            })
-            .collect(),
-        Geometry::BRep(b) if b.face_count() > 1 && b.face_count() <= MAX_PARTS => (0..b
-            .face_count())
-            .filter_map(|fi| face_brep(b, fi).map(|p| Geometry::BRep(Rc::new(p))))
-            .collect(),
-        Geometry::Mesh(m) if m.number_of_faces() > 1 && m.number_of_faces() <= MAX_PARTS => m
-            .faces()
-            .into_iter()
-            .filter_map(|f| face_mesh(m, f).map(|p| Geometry::Mesh(Rc::new(p))))
-            .collect(),
-        Geometry::PointCloud(pc) if pc.point_count() > 1 && pc.point_count() <= MAX_PARTS => (0
-            ..pc.point_count())
-            .map(|i| {
+    let mut parts = Vec::new();
+    match geo {
+        Geometry::Polyline(pl) => {
+            for ends in pl.get_points().windows(2) {
+                if ends[0].distance(&ends[1], None) > 1.0e-12 {
+                    let mut line = Line::from_points(&ends[0], &ends[1]);
+                    line.width = pl.width;
+                    line.dash = pl.dash.clone();
+                    line.linecolor = pl.linecolor.clone();
+                    parts.push(Geometry::Line(Rc::new(line)));
+                }
+            }
+        }
+        Geometry::BRep(b) if b.face_count() > 1 && b.face_count() <= MAX_PARTS => {
+            for face in 0..b.face_count() {
+                if let Some(part) = face_brep(b, face) {
+                    parts.push(Geometry::BRep(Rc::new(part)));
+                }
+            }
+        }
+        Geometry::Mesh(m) if m.number_of_faces() > 1 && m.number_of_faces() <= MAX_PARTS => {
+            for face in m.faces() {
+                if let Some(part) = face_mesh(m, face) {
+                    parts.push(Geometry::Mesh(Rc::new(part)));
+                }
+            }
+        }
+        Geometry::PointCloud(pc) if pc.point_count() > 1 && pc.point_count() <= MAX_PARTS => {
+            for i in 0..pc.point_count() {
                 let mut pt = pc.get_point(i);
                 pt.width = pc.point_size;
                 if i < pc.color_count() {
                     pt.pointcolor = pc.get_color(i);
                 }
-                Geometry::Point(Rc::new(pt))
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    (parts.len() >= 2)
-        .then_some(parts)
-        .ok_or_else(|| Error::invalid("object cannot be exploded"))
+                parts.push(Geometry::Point(Rc::new(pt)));
+            }
+        }
+        _ => {}
+    }
+    if parts.len() < 2 {
+        return Err(Error::invalid("object cannot be exploded"));
+    }
+    Ok(parts)
 }
 
 fn face_mesh(mesh: &Mesh, face: usize) -> Option<Mesh> {
     let outer = mesh.face_vertices(face)?;
     let holes = mesh.face_holes.get(&face);
     let (mut map, mut pts) = (HashMap::new(), Vec::new());
-    for &k in outer.iter().chain(holes.into_iter().flatten().flatten()) {
-        if let std::collections::hash_map::Entry::Vacant(e) = map.entry(k) {
-            e.insert(pts.len());
-            pts.push(mesh.vertex_point(k)?);
+    let mut corners = outer.clone();
+    if let Some(hole_rings) = holes {
+        for hole in hole_rings {
+            corners.extend(hole);
+        }
+    }
+    // Number each mesh vertex once, in the order the rings first use it.
+    for corner in corners {
+        if let Entry::Vacant(slot) = map.entry(corner) {
+            slot.insert(pts.len());
+            pts.push(mesh.vertex_point(corner)?);
         }
     }
     let ring = outer.iter().map(|k| map[k]).collect();
     let mut part = Mesh::from_vertices_and_faces(pts, vec![ring]);
-    if let Some(hs) = holes {
-        let rings = hs
-            .iter()
-            .map(|h| h.iter().map(|k| map[k]).collect())
-            .collect();
+    if let Some(hole_rings) = holes {
+        let mut rings = Vec::new();
+        for hole in hole_rings {
+            rings.push(hole.iter().map(|k| map[k]).collect());
+        }
         part.set_face_holes(*part.faces().first()?, rings);
     }
     part.set_objectcolor(mesh.get_objectcolor().clone());
@@ -133,11 +148,14 @@ fn face_brep(brep: &BRep, idx: usize) -> Option<BRep> {
     let srf_i = face.surface_index;
     let mut part = BRep::new();
     (part.width, part.surfacecolor) = (brep.width, brep.surfacecolor.clone());
-    part.add_surface(brep.m_surfaces.get(usize::try_from(srf_i).ok()?)?);
+    let surface_slot = usize::try_from(srf_i).ok()?;
+    part.add_surface(brep.m_surfaces.get(surface_slot)?);
     let (mut vmap, mut emap, mut wires) = (HashMap::new(), HashMap::new(), Vec::new());
     for w in &face.wires {
         let mut refs = Vec::new();
-        for u in &brep.m_wires.get(usize::try_from(w.index).ok()?)?.edges {
+        let wire_slot = usize::try_from(w.index).ok()?;
+        let wire = brep.m_wires.get(wire_slot)?;
+        for u in &wire.edges {
             let ei = match emap.get(&u.index) {
                 Some(&e) => e,
                 None => {
@@ -183,14 +201,15 @@ fn copy_brep_edge(
     let ne = out.add_edge(c3, ends[0], ends[1]);
     (out.m_edges[ne].tolerance, out.m_edges[ne].degenerated) = (e.tolerance, e.degenerated);
     for pc in e.pcurves.iter().filter(|pc| pc.surface_index == srf) {
-        let c1 = out.add_curve_2d(
-            b.m_curves_2d
-                .get(usize::try_from(pc.curve_2d_index).ok()?)?,
-        ) as i32;
-        let c2 = usize::try_from(pc.curve_2d_index_2)
-            .ok()
-            .and_then(|s| b.m_curves_2d.get(s))
-            .map_or(-1, |c| out.add_curve_2d(c) as i32);
+        let first = usize::try_from(pc.curve_2d_index).ok()?;
+        let c1 = out.add_curve_2d(b.m_curves_2d.get(first)?) as i32;
+        // Only a seam edge has a second curve; -1 means "none".
+        let mut c2 = -1;
+        if let Ok(second) = usize::try_from(pc.curve_2d_index_2)
+            && let Some(curve) = b.m_curves_2d.get(second)
+        {
+            c2 = out.add_curve_2d(curve) as i32;
+        }
         out.add_pcurve(ne, 0, c1, c2);
     }
     Some(ne as i32)

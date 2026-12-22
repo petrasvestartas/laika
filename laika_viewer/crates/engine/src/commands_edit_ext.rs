@@ -3,7 +3,7 @@
 
 use crate::commands_edit::target_ids;
 use crate::commands_solids::req_vec3;
-use crate::spec::{CommandOutput, ParamSpec};
+use crate::spec::{CommandOutput, ParamSpec, req_f64};
 use laika_rs::{Geometry, Line, NurbsCurve, Point, Polyline, Vector, Xform};
 use laika_viewer_doc::Document;
 use laika_viewer_model::{Error, Result, ensure_finite};
@@ -108,14 +108,8 @@ pub fn cmd_transform_orient3(doc: &mut Document, args: &Value) -> Result<Command
 }
 
 pub fn cmd_edit_trim(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let t0 = args
-        .get("t0")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `t0`"))?;
-    let t1 = args
-        .get("t1")
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("missing `t1`"))?;
+    let t0 = req_f64(args, "t0", "missing `t0`")?;
+    let t1 = req_f64(args, "t1", "missing `t1`")?;
     ensure_finite(t0, "t0")?;
     ensure_finite(t1, "t1")?;
     if t0 < 0.0 || t1 > 1.0 || t1 - t0 <= 1.0e-9 {
@@ -131,10 +125,9 @@ pub fn cmd_edit_trim(doc: &mut Document, args: &Value) -> Result<CommandOutput> 
 }
 
 pub fn cmd_edit_extend(doc: &mut Document, args: &Value) -> Result<CommandOutput> {
-    let cnt = if let (Some(t0), Some(t1)) = (
-        args.get("t0").and_then(Value::as_f64),
-        args.get("t1").and_then(Value::as_f64),
-    ) {
+    let t0_arg = args.get("t0").and_then(Value::as_f64);
+    let t1_arg = args.get("t1").and_then(Value::as_f64);
+    let cnt = if let (Some(t0), Some(t1)) = (t0_arg, t1_arg) {
         ensure_finite(t0, "t0")?;
         ensure_finite(t1, "t1")?;
         if t0 > 0.0 || t1 < 1.0 || (t0 == 0.0 && t1 == 1.0) || t0.abs() > 1.0e6 || t1.abs() > 1.0e6
@@ -145,10 +138,7 @@ pub fn cmd_edit_extend(doc: &mut Document, args: &Value) -> Result<CommandOutput
         }
         apply_curve_interval(doc, args, t0, t1, false)?
     } else {
-        let dist = args
-            .get("distance")
-            .and_then(Value::as_f64)
-            .ok_or_else(|| Error::invalid("missing `distance` or `t0`/`t1`"))?;
+        let dist = req_f64(args, "distance", "missing `distance` or `t0`/`t1`")?;
         ensure_finite(dist, "distance")?;
         if dist <= 0.0 || dist > 1.0e8 {
             return Err(Error::out_of_bounds(
@@ -187,11 +177,10 @@ fn apply_curve_interval(
         if doc.is_entity_locked(id) {
             return Err(Error::invalid("selected curve is locked"));
         }
-        let Some(geo) = doc
-            .record(id)
-            .and_then(|r| doc.session.get_object(&r.guid))
-            .cloned()
-        else {
+        let Some(rec) = doc.record(id) else {
+            continue;
+        };
+        let Some(geo) = doc.session.get_object(&rec.guid).cloned() else {
             continue;
         };
         let next = match geo {
@@ -210,7 +199,8 @@ fn apply_curve_interval(
                 let mut c = (*nc).clone();
                 let (lo, hi) = c.domain();
                 let (a, b) = (lo + t0 * (hi - lo), lo + t1 * (hi - lo));
-                if !(if trim { c.trim(a, b) } else { c.extend(a, b) }) {
+                let accepted = if trim { c.trim(a, b) } else { c.extend(a, b) };
+                if !accepted {
                     return Err(Error::invalid("kernel rejected curve interval"));
                 }
                 Geometry::NurbsCurve(Rc::new(c))
@@ -229,9 +219,10 @@ fn apply_curve_interval(
         doc.replace_geometry(id, next)?;
         cnt += 1;
     }
-    (cnt > 0)
-        .then_some(cnt)
-        .ok_or_else(|| Error::invalid("select a line or curve first"))
+    if cnt == 0 {
+        return Err(Error::invalid("select a line or curve first"));
+    }
+    Ok(cnt)
 }
 
 fn extend_by_distance(doc: &mut Document, args: &Value, dist: f64) -> Result<usize> {
@@ -257,7 +248,8 @@ fn extend_by_distance(doc: &mut Document, args: &Value, dist: f64) -> Result<usi
             cnt += apply_curve_interval(doc, &json!({ "ids": [id.0] }), -dt, 1.0 + dt, false)?;
         }
     }
-    (cnt > 0)
-        .then_some(cnt)
-        .ok_or_else(|| Error::invalid("select a line or NURBS curve to extend"))
+    if cnt == 0 {
+        return Err(Error::invalid("select a line or NURBS curve to extend"));
+    }
+    Ok(cnt)
 }

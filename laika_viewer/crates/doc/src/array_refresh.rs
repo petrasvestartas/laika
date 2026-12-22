@@ -130,16 +130,14 @@ impl Document {
         if layout.is_empty() {
             return true;
         }
-        let n_rec = self.records.len();
-        let arrays: Vec<EntityId> = (rows.iter())
-            .filter_map(|&r| {
-                self.records
-                    .get(r as usize)
-                    .filter(|_| (r as usize) < n_rec)
-            })
-            .filter(|rec| self.is_instance_array(rec.id))
-            .map(|rec| rec.id)
-            .collect();
+        let mut arrays: Vec<EntityId> = Vec::new();
+        for &row in rows.iter() {
+            if let Some(rec) = self.records.get(row as usize)
+                && self.is_instance_array(rec.id)
+            {
+                arrays.push(rec.id);
+            }
+        }
         for id in arrays {
             if let Some(s) = layout.span_of(id) {
                 rows.extend(s.first_row..s.first_row + s.count);
@@ -150,15 +148,29 @@ impl Document {
         }
         let (_, copies) = self.sorted_selection();
         let shown = self.arrays.shown.borrow();
-        let mut changed: Vec<CopyRef> =
-            (shown.0.iter().filter(|c| copies.binary_search(c).is_err()))
-                .chain(copies.iter().filter(|c| shown.0.binary_search(c).is_err()))
-                .copied()
-                .collect();
-        if shown.1 != self.selection.hovered_copy {
-            changed.extend(shown.1.into_iter().chain(self.selection.hovered_copy));
+        let (shown_copies, shown_hover) = &*shown;
+        // Copies in only one of the two sorted lists were selected or deselected.
+        let mut changed: Vec<CopyRef> = Vec::new();
+        for copy in shown_copies {
+            if copies.binary_search(copy).is_err() {
+                changed.push(*copy);
+            }
         }
-        rows.extend(changed.iter().filter_map(|&c| layout.row_of(c)));
+        for copy in &copies {
+            if shown_copies.binary_search(copy).is_err() {
+                changed.push(*copy);
+            }
+        }
+        if *shown_hover != self.selection.hovered_copy {
+            // An `Option` extends a list by one item or none.
+            changed.extend(*shown_hover);
+            changed.extend(self.selection.hovered_copy);
+        }
+        for copy in changed {
+            if let Some(row) = layout.row_of(copy) {
+                rows.push(row);
+            }
+        }
         rows.len() <= cap
     }
 

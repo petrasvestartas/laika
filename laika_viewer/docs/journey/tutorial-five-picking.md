@@ -146,7 +146,7 @@ An instance array draws each copy as its own row, and the pick shader writes eac
 - **Where to resolve:** `ViewportTarget::harvest_pick` resolves every `AsyncPicker` harvest against the packet it drew, `Viewer::pick_gpu` resolves synchronous picks, and box and lasso selection read `ScenePacket::pick_target(slot)` row by row ([Tutorial 9](tutorial-nine-ui.md)). An untagged slot resolves to `index: None`, so plain objects keep their hits.
 - **Cost:** no shader, texture format or readback change: `Rg32Uint` keeps `(entity_slot, sub_id)`, and `EntityId` slots stay below `2³¹`.
 
-### Offscreen `FrameComposer` snapshots, `256 B` scanline unpack & `tri_sdf` arrows (`crates/render/src/snapshot.rs:63:170`, `209:263`, `crates/render/src/canvas.rs:70:115`, `151:168`)
+### Offscreen `FrameComposer` snapshots, `256 B` scanline unpack & `tri_sdf` arrows (`crates/render/src/snapshot.rs:63:170`, `209:264`, `crates/render/src/canvas.rs:70:115`, `151:168`)
 
 Headless CLI renders and automated regression tests reuse `FrameComposer::encode_cad_frame` against an offscreen `Rgba8Unorm` texture, while architectural diagram cards rasterize crisp lines, arrowheads, and `ab_glyph` typography directly on the CPU.
 
@@ -160,10 +160,10 @@ Headless CLI renders and automated regression tests reuse `FrameComposer::encode
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 209–263 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
+    Read-only excerpt: lines 209–264 of `crates/render/src/snapshot.rs`. Type the full file in [Step 6 · `snapshot.rs`](#step-6-cratesrendersrcsnapshotrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/snapshot.rs:209:263"
+--8<-- "laika_viewer/crates/render/src/snapshot.rs:209:264"
 ```
 
 - **Kept composers (`snapshot_composer`, `render_scene_on`):** `render_scene_with_options` builds a fresh `FrameComposer` per image; tests that compare settings, such as overlay culling on and off, keep one composer per setting and render through `render_scene_on`, like the live viewer keeps one per viewport.
@@ -285,7 +285,7 @@ Checks that boxes revealed by a pan draw on the first frame, that camera cuts an
 
 ### Step 13 · `crates/render/src/tests_realistic.rs`
 
-Checks the `Realistic` style headlessly: the reverse-Z light frustum convention, a box shadow that darkens only the catcher behind it, a sky-lit sphere, zero shadow redraws across an orbit, and byte-identical other styles after a `Realistic` frame, sharing one device without debug labels, which keeps them out of a Vulkan loader race between debug labelling and another test's driver enumeration.
+Checks the `Realistic` style headlessly: the reverse-Z light frustum convention, a box shadow that darkens only the catcher behind it, a sky-lit sphere, zero shadow redraws across an orbit, and byte-identical other styles after a `Realistic` frame, sharing one headless device.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/tests_realistic.rs"
@@ -293,7 +293,7 @@ Checks the `Realistic` style headlessly: the reverse-Z light frustum convention,
 
 ### Step 14 · `crates/render/src/points_test_util.rs`
 
-Shares the compute point fixtures: Morton-shuffled synthetic clouds, one label-free test device, an offscreen `FrameComposer` frame whose rasterizer can be switched, and statistics readback.
+Shares the compute point fixtures: Morton-shuffled synthetic clouds, one shared test device, an offscreen `FrameComposer` frame whose rasterizer can be switched, and statistics readback.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/points_test_util.rs"

@@ -154,7 +154,7 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 
 `paint_prims::prim` quantizes glyph heights (`1 px`, `2 px`, `4 px` steps) and caches unhinted `swash` masks as premultiplied RGBA, while `dilate_alpha` builds `LABEL_HALO = 4.5 px` Euclidean contour ramps `cov = clamp(R + 0.5 - d, 0, 1)` so 3D math labels remain legible over crossing cables.
 
-### 3-pass `LCS` formula morphing and `paint_prepared` single-pass compositing (`crates/stage/src/morph.rs:59:122`, `crates/stage/src/presentation.rs:160:184`)
+### 3-pass `LCS` formula morphing and `paint_prepared` single-pass compositing (`crates/stage/src/morph.rs:59:122`, `crates/stage/src/presentation.rs:159:183`)
 
 ![3-pass LCS token alignment and smooth(p) glyph interpolation](../screenshots/tutorials/explain-13-lcs-morph.png)
 
@@ -166,10 +166,10 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 160–184 of `crates/stage/src/presentation.rs`. Type the full file in [Step 61 · `presentation.rs`](#step-61-cratesstagesrcpresentationrs).
+    Read-only excerpt: lines 159–183 of `crates/stage/src/presentation.rs`. Type the full file in [Step 61 · `presentation.rs`](#step-61-cratesstagesrcpresentationrs).
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/presentation.rs:160:184"
+--8<-- "laika_viewer/crates/stage/src/presentation.rs:159:183"
 ```
 
 - **Pass 1 (`map:`):** Pairs explicit selector groups (`M[r,c]`, `{part}`) first via `lcs` over `Shape::ident()`.
@@ -177,29 +177,29 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 - **Pass 3 (global `LCS`):** Runs dynamic-programming `lcs` across remaining unmatched `u64` `Shape::ident()` keys and interpolates `(x, y, size, color)` via `lerp_prim` along `smooth(p) = 6p⁵ - 15p⁴ + 10p³`.
 - **Single-frame `paint_prepared` (`paint_draws` in `paint_slide.rs`):** Evaluates `Stage::frame(now_ms)` once per frame (shared with `Scene3::sync_objects`), then `paint_prepared` calls `paint_draws` to layer WebGPU shafts pulled back by `0.88 * head`, `halo_prim` halos, `24.0 × 14.4 px` arrowheads and `r = 5.4 px` open-ring nodes, sharp glyph ink, and the right-hand derivation column.
 
-### Schek (1974) Force Density and Block (2007) Thrust Network Analysis (`crates/stage/src/net.rs:118:161`)
+### Schek (1974) Force Density and Block (2007) Thrust Network Analysis (`crates/stage/src/net.rs:115:158`)
 
 ![Schek 1974 3D Force Density cable net equilibrium and Block 2007 TNA parallel reciprocal diagrams](../screenshots/tutorials/explain-13-fd-tna.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 118–161 of `crates/stage/src/net.rs`. Type the full file in [Step 19 · `net.rs`](#step-19-cratesstagesrcnetrs).
+    Read-only excerpt: lines 115–158 of `crates/stage/src/net.rs`. Type the full file in [Step 19 · `net.rs`](#step-19-cratesstagesrcnetrs).
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/net.rs:118:161"
+--8<-- "laika_viewer/crates/stage/src/net.rs:115:158"
 ```
 
 - **Force Density (`net.rs`, `net_matrices.rs`):** Partitioning branch-node incidence `C` into free `C_N` and fixed `C_F` columns and prescribing `q_k = f_k / l_k` (`Q = diag(q)`) linearizes 3D equilibrium into `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F`. `Net::solve` solves `D_N x_N = b` across `[x, y, z]` via `eliminate`, and `net.matrix(name)` materializes all `15` matrices (`pattern = true` above `14 × 14`).
 - **Thrust Network Analysis (`deck_macros.rs`):** Closing the parallel reciprocal force diagram `Γ*` (`e*_k ∥ e_k`) enforces horizontal balance `∑_j F_H,ji = 0` with `F_H,ji = l*_H,ji / r`, linearizing vault heights `z_i` via `∑_j d_ji (z_i - z_j) = P_i · r` where `d_ji = l*_H,ji / l_H,ji`.
 
-### Compass label placement and `split = 0.46` `Scene3` `Lens` (`crates/stage/src/labels.rs:63:135`, `crates/stage/src/spatial.rs:42:111`)
+### Compass label placement and `split = 0.46` `Scene3` `Lens` (`crates/stage/src/labels.rs:60:132`, `crates/stage/src/spatial.rs:42:111`)
 
 ![16-direction × 2-ring compass label collision geometry and split=0.46 Lens affine lockstep](../screenshots/tutorials/explain-13-labels-lens.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 63–135 of `crates/stage/src/labels.rs`. Type the full file in [Step 37 · `labels.rs`](#step-37-cratesstagesrclabelsrs).
+    Read-only excerpt: lines 60–132 of `crates/stage/src/labels.rs`. Type the full file in [Step 37 · `labels.rs`](#step-37-cratesstagesrclabelsrs).
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/labels.rs:63:135"
+--8<-- "laika_viewer/crates/stage/src/labels.rs:60:132"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -271,7 +271,7 @@ Tokenizes TeX input into `Vec<Tok>`, preserving verbatim `RAW` command arguments
 
 ### Step 8 · `crates/stage/src/tex_commands.rs`
 
-Dispatches fractions, radicals, `\left`..`\right` fences, font switches, big operators (`\sum`, `\prod`, `\int`), accents, braces, `\cancel`, `\boxed`, and `\textcolor` in `Parser::command`.
+Reads raw and colour arguments, and dispatches fractions, radicals, `\left`..`\right` fences, font switches, big operators (`\sum`, `\prod`, `\int`), accents, braces, `\cancel`, `\boxed`, and `\textcolor` in `Parser::command`.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/tex_commands.rs"
@@ -279,7 +279,7 @@ Dispatches fractions, radicals, `\left`..`\right` fences, font switches, big ope
 
 ### Step 9 · `crates/stage/src/tex_parse.rs`
 
-Builds `Vec<Node>` ASTs by recursive descent, merging `^`/`_` into `Node::Scripts`, converting primes, and indexing `{{...}}` `PartPush`/`PartPop` spans.
+Builds `Vec<Node>` ASTs by recursive descent, merging `^`/`_` into `Node::Scripts`, converting primes, and indexing `{{...}}` `PartPush`/`PartPop` spans. Nesting stops at `64` levels, so a broken formula cannot overflow the stack.
 
 ```rust
 --8<-- "laika_viewer/crates/stage/src/tex_parse.rs"
@@ -731,7 +731,7 @@ cargo check -p laika-viewer-stage --target wasm32-unknown-unknown
 
 ## Predict and try
 
-Solve the 5-node cable net in `five_nodes_rest_at_the_weighted_average` (`crates/stage/src/net.rs:169:192`) from `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F`:
+Solve the 5-node cable net in `five_nodes_rest_at_the_weighted_average` (`crates/stage/src/net.rs:166:189`) from `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F`:
 
 - **Setup:** Free node `P_0` connects via four `q = 1 kN/m` cables to anchors `x_1 = [0, 0, 0]`, `x_2 = [5, 0, 3]`, `x_3 = [0, 7, 3]`, `x_4 = [7, 5, 0] m` under load `p_0 = [0, 0, -5] kN`.
 - **Equilibrium and tension:** `D_N = [4]` and `b = [0, 0, -5] + [12, 12, 6] = [12, 12, 1]`, giving `x_0 = [3.0, 3.0, 0.25] m` and cable tension `f_a = sqrt(3² + 3² + 0.25²) = 17/4 = 4.25 kN`.

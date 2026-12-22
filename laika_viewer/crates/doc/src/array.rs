@@ -45,7 +45,8 @@ impl ArrayStore {
 
 impl Document {
     pub fn instance_array(&self, id: EntityId) -> Option<&InstanceArray> {
-        self.arrays.map.get(&id).map(|a| &**a)
+        let array = self.arrays.map.get(&id)?;
+        Some(array)
     }
 
     pub fn is_instance_array(&self, id: EntityId) -> bool {
@@ -53,7 +54,8 @@ impl Document {
     }
 
     pub fn instance_arrays(&self) -> impl Iterator<Item = (EntityId, &InstanceArray)> {
-        self.arrays.map.iter().map(|(&id, a)| (id, &**a))
+        // `&**array` goes through the `Rc` to the array itself.
+        self.arrays.map.iter().map(|(&id, array)| (id, &**array))
     }
 
     pub(crate) fn arrays_snapshot(&self) -> BTreeMap<EntityId, Rc<InstanceArray>> {

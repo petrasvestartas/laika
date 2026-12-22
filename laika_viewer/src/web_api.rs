@@ -46,9 +46,10 @@ pub fn execute_command_json(line: &str) -> String {
 
 #[wasm_bindgen]
 pub fn ui_state_json() -> String {
-    with_app(|app| serde_json::to_string(&app.ui_state).ok())
-        .flatten()
-        .unwrap_or_else(|| "{}".to_owned())
+    match with_app(|app| serde_json::to_string(&app.ui_state)) {
+        Some(Ok(text)) => text,
+        _ => "{}".to_owned(),
+    }
 }
 
 #[wasm_bindgen]
@@ -82,10 +83,10 @@ pub fn load_scene_bytes(filename: &str, bytes: &[u8], append: bool) -> String {
 
 #[wasm_bindgen]
 pub fn export_scene_laika() -> Result<Vec<u8>, JsValue> {
-    with_app(|app| {
-        save_canonical_laika(&mut app.doc).map_err(|e| JsValue::from_str(&e.to_string()))
-    })
-    .ok_or_else(|| JsValue::from_str("viewer not ready"))?
+    let Some(saved) = with_app(|app| save_canonical_laika(&mut app.doc)) else {
+        return Err(JsValue::from_str("viewer not ready"));
+    };
+    saved.map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 #[wasm_bindgen]
@@ -118,18 +119,18 @@ pub fn scene_summary_json() -> String {
 #[wasm_bindgen]
 pub fn pick_viewport_json(x_css_px: f64, y_css_px: f64) -> String {
     with_app(|app| {
-        let hit = app
-            .pick_viewport(x_css_px, y_css_px)
-            .and_then(|id| app.doc.record(id))
-            .map(|r| {
-                json!({
-                    "id": r.id.0,
-                    "guid": r.guid,
-                    "name": r.name,
-                    "kind": r.kind,
-                    "layer": r.layer.0,
-                })
-            });
+        let mut hit = None;
+        if let Some(id) = app.pick_viewport(x_css_px, y_css_px)
+            && let Some(rec) = app.doc.record(id)
+        {
+            hit = Some(json!({
+                "id": rec.id.0,
+                "guid": rec.guid,
+                "name": rec.name,
+                "kind": rec.kind,
+                "layer": rec.layer.0,
+            }));
+        }
         json!({ "ok": true, "hit": hit }).to_string()
     })
     .unwrap_or_else(|| json!({ "ok": false, "error": "viewer not ready" }).to_string())

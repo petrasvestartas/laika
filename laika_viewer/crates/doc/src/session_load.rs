@@ -3,7 +3,7 @@
 
 use crate::document::{Document, EntityRecord};
 use crate::world::{row_guids, row_label};
-use laika_rs::{Geometry, Session};
+use laika_rs::{Color, Geometry, Session};
 use laika_viewer_model::{EntityId, LayerId, Rgba8};
 use std::collections::HashMap;
 
@@ -26,19 +26,16 @@ impl Document {
             if let Some(node) = self.session.get_node(&guid) {
                 for group in node.borrow().ancestors().iter().rev().skip(1) {
                     let g = group.borrow();
-                    let seg = self
-                        .session
-                        .get_object(&g.name)
-                        .map(Geometry::name)
-                        .filter(|s| !s.is_empty() && !s.starts_with("my_"))
-                        .map_or_else(|| g.name.clone(), str::to_owned);
-                    let gc = g.color.as_ref().map(|c| {
-                        Rgba8::rgb(
-                            (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
-                            (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
-                            (c.b.clamp(0.0, 1.0) * 255.0).round() as u8,
-                        )
-                    });
+                    let object_name = self.session.get_object(&g.name).map(Geometry::name);
+                    let seg = match object_name {
+                        Some(name) if !name.is_empty() && !name.starts_with("my_") => {
+                            name.to_owned()
+                        }
+                        _ => g.name.clone(),
+                    };
+                    let byte = |channel: f32| (channel.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    let to_rgb = |c: &Color| Rgba8::rgb(byte(c.r), byte(c.g), byte(c.b));
+                    let gc = g.color.as_ref().map(to_rgb);
                     if let Some(last) = path.last_mut()
                         && last.0 == seg
                     {
@@ -50,11 +47,8 @@ impl Document {
             }
             let mut object_layer = layer;
             for depth in 1..=path.len() {
-                let key = path[..depth]
-                    .iter()
-                    .map(|(n, _)| n.as_str())
-                    .collect::<Vec<_>>()
-                    .join("/");
+                let names: Vec<&str> = path[..depth].iter().map(|(n, _)| n.as_str()).collect();
+                let key = names.join("/");
                 let (seg_name, seg_col) = (&path[depth - 1].0, path[depth - 1].1.unwrap_or(colour));
                 let parent = object_layer;
                 object_layer = match group_layers.get(&key).copied() {
@@ -63,11 +57,11 @@ impl Document {
                         let existing = self
                             .layers
                             .iter()
-                            .find(|l| l.name == *seg_name && l.parent == Some(parent))
-                            .map(|l| l.id);
-                        let id = existing.unwrap_or_else(|| {
-                            self.create_layer(seg_name.clone(), seg_col, Some(parent))
-                        });
+                            .find(|l| l.name == *seg_name && l.parent == Some(parent));
+                        let id = match existing {
+                            Some(found) => found.id,
+                            None => self.create_layer(seg_name.clone(), seg_col, Some(parent)),
+                        };
                         group_layers.insert(key, id);
                         id
                     }
@@ -160,9 +154,10 @@ mod tests {
             true,
         )
         .unwrap();
-        let out_dir = std::env::var_os("CARGO_TARGET_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
+        let out_dir = match std::env::var_os("CARGO_TARGET_DIR") {
+            Some(dir) => PathBuf::from(dir),
+            None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        };
         std::fs::create_dir_all(&out_dir).unwrap();
         std::fs::write(
             out_dir.join("tutorial-06-section.png"),

@@ -49,6 +49,8 @@ pub mod spec;
 pub mod surfacing_ext;
 #[cfg(test)]
 mod tests_edit_query;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests_hostile;
 #[cfg(test)]
 mod tests_modeling;
 #[cfg(all(test, not(target_arch = "wasm32")))]

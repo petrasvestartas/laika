@@ -56,30 +56,30 @@ fn chunks_never_cross_a_row_and_cover_every_overlay_once() {
     let pkt = assembly(882);
     let l = build_overlay_layout(&pkt, u64::MAX).unwrap();
     check_layout(&pkt, &l);
-    let items = |k| {
-        l.slots
-            .iter()
-            .filter(|s| s.kind == k)
-            .map(|s| s.items)
-            .sum::<u32>()
+    let items = |kind: u32| {
+        let mut total = 0_u32;
+        for slot in &l.slots {
+            if slot.kind == kind {
+                total += slot.items;
+            }
+        }
+        total
     };
     assert_eq!(items(KIND_STROKE) as usize, pkt.strokes.len());
     assert_eq!(items(KIND_MARKER) as usize, pkt.markers.len());
     assert_eq!(items(KIND_CURVE), pkt.nurbs.total_curve_segs);
     // Rows changing every third stroke split every third stroke.
     let mut tiny = assembly(0);
-    tiny.strokes
-        .iter_mut()
-        .enumerate()
-        .for_each(|(i, s)| s.object_row = (i / 3) as u32 % 7);
+    for (i, stroke) in tiny.strokes.iter_mut().enumerate() {
+        stroke.object_row = (i / 3) as u32 % 7;
+    }
     let l = build_overlay_layout(&tiny, u64::MAX).unwrap();
     check_layout(&tiny, &l);
-    assert!(
-        l.chunks
-            .iter()
-            .filter(|c| c.pad[2] & 3 == KIND_STROKE)
-            .all(|c| c.count <= 3)
-    );
+    for chunk in &l.chunks {
+        if chunk.pad[2] & 3 == KIND_STROKE {
+            assert!(chunk.count <= 3);
+        }
+    }
 }
 
 fn views() -> Vec<OrbitCamera> {

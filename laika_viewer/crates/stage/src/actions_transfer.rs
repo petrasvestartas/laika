@@ -33,11 +33,15 @@ impl Stage {
         self.insert(o);
         self.relayout(now, animate);
         let Some(di) = self.find(&id) else { return };
-        let sset: Vec<usize> = subset.unwrap_or_else(|| {
-            (0..src_expr.prims.len())
-                .filter(|j| !self.objs[si].hidden.contains(j))
-                .collect()
-        });
+        // Without a selector, every visible glyph of the source takes part.
+        let sset: Vec<usize> = match subset {
+            Some(chosen) => chosen,
+            None => {
+                let hidden = &self.objs[si].hidden;
+                let all = 0..src_expr.prims.len();
+                all.filter(|j| !hidden.contains(j)).collect()
+            }
+        };
         let dst = &self.objs[di];
         let dset: Vec<usize> = (0..dst.expr.prims.len()).collect();
         let sg = &self.objs[si].groups;

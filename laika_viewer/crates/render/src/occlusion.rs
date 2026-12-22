@@ -141,11 +141,12 @@ impl SceneGpu {
     /// the base pass's opaque mesh and NURBS depth: both lie behind the final depth, so tests stay
     /// conservative.
     pub fn hzb(&self) -> Option<(&wgpu::TextureView, [u32; 2])> {
+        if !self.occl.live || !self.occl.fresh {
+            return None;
+        }
         let hzb = &self.occl.hzb;
-        hzb.all
-            .as_ref()
-            .filter(|_| self.occl.live && self.occl.fresh)
-            .map(|v| (v, hzb.size))
+        let all_mips = hzb.all.as_ref()?;
+        Some((all_mips, hzb.size))
     }
 
     /// Record frustum culling, plus phase 1, the pyramid and phase 2 when opaque solids write depth

@@ -92,7 +92,10 @@ pub(crate) fn append_matrix_labels_and_name(
         }
         out.w = out.w.max(x + nb.w * ns);
     }
-    let min_x = out.prims.iter().map(|p| p.x).fold(0.0_f32, f32::min);
+    let mut min_x = 0.0_f32;
+    for p in &out.prims {
+        min_x = min_x.min(p.x);
+    }
     if min_x < 0.0 {
         for p in &mut out.prims {
             p.x -= min_x;

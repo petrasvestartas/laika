@@ -72,18 +72,27 @@ impl Stage {
     }
 
     pub fn animating(&self) -> bool {
-        !self.pending.is_empty()
-            || !self.ghosts.is_empty()
-            || self.anims.iter().any(|a| a.t0 + a.dur > self.now)
-            || self.cam.busy(self.now)
-            || self.points.values().any(|p| p.busy(self.now))
-            || self.objs.iter().any(|o| {
-                o.pos.busy(self.now)
-                    || o.dim.busy(self.now)
-                    || o.colors.values().any(|c| c.busy(self.now))
-            })
-            || self.now < self.title.2 + 650.0
-            || self.now < self.say.2 + 650.0
+        let now = self.now;
+        if !self.pending.is_empty() || !self.ghosts.is_empty() || self.cam.busy(now) {
+            return true;
+        }
+        for anim in &self.anims {
+            if anim.t0 + anim.dur > now {
+                return true;
+            }
+        }
+        for point in self.points.values() {
+            if point.busy(now) {
+                return true;
+            }
+        }
+        for o in &self.objs {
+            let recoloring = o.colors.values().any(|color| color.busy(now));
+            if recoloring || o.pos.busy(now) || o.dim.busy(now) {
+                return true;
+            }
+        }
+        now < self.title.2 + 650.0 || now < self.say.2 + 650.0
     }
 
     pub(crate) fn reset(&mut self, chapter: usize) {

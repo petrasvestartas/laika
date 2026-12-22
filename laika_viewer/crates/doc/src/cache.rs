@@ -115,14 +115,13 @@ impl BatchCache {
         interactions: bool,
         limits: ExtractLimits,
     ) -> Result<Rc<DisplayBatch>> {
-        let key = cacheable(geo)
-            .and_then(|(k, _)| self.shape(k, geo, None))
-            .map(|shape| BatchKey {
-                shape,
-                layer_rgba: pack_rgba8(layer_rgba),
-                edge_rgba: pack_rgba8(edge_rgba),
-                interactions,
-            });
+        let shape = cacheable(geo).and_then(|(geo_key, _)| self.shape(geo_key, geo, None));
+        let key = shape.map(|shape| BatchKey {
+            shape,
+            layer_rgba: pack_rgba8(layer_rgba),
+            edge_rgba: pack_rgba8(edge_rgba),
+            interactions,
+        });
         if let Some(hit) = key.and_then(|k| self.batches.get_mut(&k)) {
             hit.pass = self.pass;
             return Ok(Rc::clone(&hit.batch));
@@ -193,11 +192,14 @@ impl Document {
     }
 
     pub fn row_of(&self, id: EntityId) -> Option<usize> {
-        self.id_index
-            .get(&id)
-            .copied()
-            .filter(|&i| self.records.get(i).is_some_and(|r| r.id == id))
-            .or_else(|| self.records.iter().position(|r| r.id == id))
+        if let Some(&row) = self.id_index.get(&id)
+            && let Some(rec) = self.records.get(row)
+            && rec.id == id
+        {
+            return Some(row);
+        }
+        // The index can be stale: fall back to a search.
+        self.records.iter().position(|r| r.id == id)
     }
 
     pub fn record(&self, id: EntityId) -> Option<&EntityRecord> {
@@ -210,12 +212,13 @@ impl Document {
     }
 
     pub fn record_by_guid(&self, guid: &str) -> Option<&EntityRecord> {
-        self.guid_index
-            .get(guid)
-            .copied()
-            .and_then(|i| self.records.get(i))
-            .filter(|r| r.guid == guid)
-            .or_else(|| self.records.iter().find(|r| r.guid == guid))
+        if let Some(&row) = self.guid_index.get(guid)
+            && let Some(rec) = self.records.get(row)
+            && rec.guid == guid
+        {
+            return Some(rec);
+        }
+        self.records.iter().find(|r| r.guid == guid)
     }
 
     pub fn delete_entities(&mut self, ids: &[EntityId]) -> usize {

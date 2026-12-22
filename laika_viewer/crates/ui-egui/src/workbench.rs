@@ -74,10 +74,8 @@ impl LaikaWorkbench {
 
     pub fn execute_line(&mut self, line: &str) -> Result<String, String> {
         let trimmed = line.trim();
-        if let Some(msg) = self
-            .stage_ext
-            .as_mut()
-            .and_then(|ext| ext.try_command(trimmed, &mut self.ui_state))
+        if let Some(ext) = &mut self.stage_ext
+            && let Some(msg) = ext.try_command(trimmed, &mut self.ui_state)
         {
             self.ui_state.last_command = trimmed.to_owned();
             self.ui_state.record_command(trimmed, &msg);
@@ -175,6 +173,15 @@ impl LaikaWorkbench {
     }
 }
 
+/// The page's `#canvas`; each `?` returns `None` when a lookup step fails.
+#[cfg(target_arch = "wasm32")]
+fn canvas_element() -> Option<web_sys::HtmlCanvasElement> {
+    use wasm_bindgen::JsCast;
+    let dom = web_sys::window()?.document()?;
+    let element = dom.get_element_by_id("canvas")?;
+    element.dyn_into().ok()
+}
+
 impl eframe::App for LaikaWorkbench {
     #[cfg(target_arch = "wasm32")]
     fn as_any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
@@ -183,12 +190,7 @@ impl eframe::App for LaikaWorkbench {
 
     #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        use wasm_bindgen::JsCast;
-        if let Some(c) = web_sys::window()
-            .and_then(|w| w.document())
-            .and_then(|d| d.get_element_by_id("canvas"))
-            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
-        {
+        if let Some(c) = canvas_element() {
             let (bw, bh, r) = (
                 c.width() as f32,
                 c.height() as f32,

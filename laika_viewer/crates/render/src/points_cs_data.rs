@@ -60,12 +60,13 @@ fn is_cloud(m: &MarkerDot) -> bool {
 
 /// A node is usable when its range holds cloud markers of one row and one splat radius.
 fn uniform_range(dots: &[MarkerDot]) -> bool {
-    dots.first().is_some_and(|f| {
-        dots.iter().all(|m| {
-            is_cloud(m)
-                && m.object_row == f.object_row
-                && m.radius_px.to_bits() == f.radius_px.to_bits()
-        })
+    let Some(first) = dots.first() else {
+        return false;
+    };
+    dots.iter().all(|dot| {
+        is_cloud(dot)
+            && dot.object_row == first.object_row
+            && dot.radius_px.to_bits() == first.radius_px.to_bits()
     })
 }
 
@@ -84,11 +85,17 @@ fn explicit_spans(pkt: &ScenePacket) -> Vec<Span> {
     }
     let mut index = vec![NO_PARENT; src.len()];
     let mut kept = 0;
-    for (slot, _) in index.iter_mut().zip(&keep).filter(|(_, k)| **k) {
-        (*slot, kept) = (kept, kept + 1);
+    for (slot, &is_kept) in index.iter_mut().zip(&keep) {
+        if is_kept {
+            *slot = kept;
+            kept += 1;
+        }
     }
     let mut spans = Vec::new();
-    for (node, _) in src.iter().zip(&keep).filter(|(_, k)| **k) {
+    for (node, &is_kept) in src.iter().zip(&keep) {
+        if !is_kept {
+            continue;
+        }
         let up = node.parent as usize;
         let parent_ok = keep.get(up).copied().unwrap_or(false) && src[up].level < node.level;
         spans.push(Span {
