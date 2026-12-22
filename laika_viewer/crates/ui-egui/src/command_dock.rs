@@ -1,8 +1,9 @@
 //! Session Viewer Command Dock: pure white `30 px` strip at the bottom (or top), a divider
 //! line that opens the history when dragged, `Command:` prompt, inline clickable option words, ghost completion suffix, expandable
-//! history, and the single `+` / `–` collapse toggle on the far right.
+//! history, the name of the selected object, and the single `+` / `–` collapse toggle on the far right.
 
 use crate::completion::{CompletionItem, active_option_chips_with, completion_choices_with};
+use crate::dock_popup::{selection_label, short_text};
 use crate::keys::key_to_command_char;
 use crate::layer_widgets::draw_panel_toggle;
 use crate::panel_layout::{COMMAND_ROW_PX, whole_pixels};
@@ -214,7 +215,10 @@ impl LaikaWorkbench {
                     } else {
                         "Type a command"
                     };
-                    let fw = (ui.available_width() - ROW_PX - 6.0).max(40.0);
+                    let chosen = selection_label(&self.doc);
+                    let chosen = short_text(ui, &chosen, muted, ui.available_width() * 0.4);
+                    let chosen_w = chosen.size().x + 6.0;
+                    let fw = (ui.available_width() - ROW_PX - 6.0 - chosen_w).max(40.0);
                     let resp = ui.add_sized(
                         [fw, INPUT_ROW_PX],
                         TextEdit::singleline(&mut self.ui_state.command_input)
@@ -239,6 +243,7 @@ impl LaikaWorkbench {
                     if keys.esc {
                         resp.surrender_focus();
                     }
+                    ui.add(egui::Label::new(chosen).selectable(false));
                     let size = egui::Vec2::splat(ROW_PX);
                     let (cell, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                     if draw_panel_toggle(ui, cell, expanded, &t).clicked() {

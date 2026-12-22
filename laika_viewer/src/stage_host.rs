@@ -6,7 +6,7 @@
 use crate::stage_fetch::{AsyncSlot, spawn_deck_fetch, spawn_font_warmup};
 use crate::stage_fetch::{resolve_deck_slug, set_dom_stage_flag};
 use crate::stage_input::{STAGE_EXTRA_VERBS, handle_stage_input, try_stage_command};
-use crate::text_overlay::{CadTextPainter, paint_selection_pill};
+use crate::text_overlay::CadTextPainter;
 use egui::{Align2, Color32, FontId, Key};
 use laika_viewer_doc::Document;
 use laika_viewer_render::ScenePacket;
@@ -214,7 +214,6 @@ impl StageIntegration for StageHost {
             ct.paint(painter, rect, doc, pkt);
             return;
         }
-        paint_selection_pill(painter, rect, doc, pkt);
         let needs_tex = doc.display.view_names || doc.records.iter().any(|r| r.text.is_some());
         if !needs_tex {
             return;

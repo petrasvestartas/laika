@@ -13,7 +13,7 @@ Root `laika_viewer` compiles as both an `rlib` for Rust applications and a `cdyl
 - **End-user Rust `Viewer` API and modular `[features]` (`Cargo.toml`, `src/lib.rs`, `src/prelude.rs`, `src/viewer.rs`, `src/viewer_ops.rs`):** `Viewer` wraps `Document`, revision-keyed `ScenePacket` caching, and lazy headless `RenderDevice` + `FrameComposer` snapshots and `Rg32Uint` picking behind `headless`, `ui`, `stage`, `mcp`, `potree`, `arctic`, and `nurbs-gpu` feature flags.
 - **Concurrent shell startup and WebAssembly embedding API (`index.html`, `src/web_app.rs`, `src/web_api.rs`):** `<head>` preloads `view_floor.yaml` and `view_floor.pb`, `start_on_canvas` starts `scene::load` alongside `WebRunner::start` via `BootState`, and `src/web_api.rs` exports `execute_command_json`, `load_scene_bytes`, `export_scene_laika`, `scene_summary_json`, `pick_viewport_json`, `ui_state_json`, and `reload_scene` on `window.wasmBindings`.
 - **Firewall routing, `#session=` bridge, and conditional live polling (`src/scene.rs`, `src/url_params.rs`, `src/live.rs`):** `decode_hash` loads inline `#session=<base64>` protobufs, `safe_scene` and `path_scene` block path traversal on `?scene=` and `/laika/<slug>`, `apply_url_options` runs `?cmd=` before `fit_bounds`, and `live.rs` combines conditional `If-None-Match` / `If-Modified-Since` `GET` headers with `fnv1a_64` byte hashing.
-- **On-demand `NewCM` math overlays and `StageHost` lockstep (`src/text_overlay.rs`, `src/stage_fetch.rs`, `src/stage_input.rs`, `src/stage_host.rs`):** `paint_selection_pill` draws square `Noto Sans` single-selection nameplates via `O(1)` `ScenePacket` label anchors, `spawn_font_warmup` streams `fonts/NewCM*.otf` on demand for `CadTextPainter`, and `StageHost` unites `try_stage_command`, `STAGE_EXTRA_VERBS`, `Scene3`, and `Presentation::paint_prepared`.
+- **On-demand `NewCM` math overlays and `StageHost` lockstep (`src/text_overlay.rs`, `src/stage_fetch.rs`, `src/stage_input.rs`, `src/stage_host.rs`):** `CadTextPainter` places texts via `O(1)` `ScenePacket` label anchors, `spawn_font_warmup` streams `fonts/NewCM*.otf` on demand, and `StageHost` unites `try_stage_command`, `STAGE_EXTRA_VERBS`, `Scene3`, and `Presentation::paint_prepared`.
 
 ## Prerequisites and owned files
 
@@ -135,23 +135,23 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 
 Static hosts serve subpath routes such as `/laika/view_lines` via `404.html` while keeping `location.pathname`. `path_scene` maps that slug to `scenes/view_lines.yaml` and rejects `""`, `"laika"`, `.html`, `.`, `:`, `//`, and `..`, while `safe_scene` rejects empty strings, leading `/`, `//`, `:`, and `..` on `?scene=`. For `?live=1`, `fetch_checked` sends `RequestCache::NoCache` with `If-None-Match` and `If-Modified-Since` (`304 Not Modified` transfers `0 B`), and `Revisions::record_changed` hashes `200 OK` bodies with `fnv1a_64` so `hot_swap_scene` runs only when bytes change.
 
-### `O(1)` `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/text_overlay.rs:36:104`, `src/stage_host.rs:145:241`)
+### `O(1)` `CadTextPainter` overlays and 6-step `StageHost` lockstep (`src/text_overlay.rs:36:93`, `src/stage_host.rs:145:240`)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 36–104 of `src/text_overlay.rs`. Type the full file in [Step 15 · `text_overlay.rs`](#step-15-srctext_overlayrs).
+    Read-only excerpt: lines 36–93 of `src/text_overlay.rs`. Type the full file in [Step 15 · `text_overlay.rs`](#step-15-srctext_overlayrs).
 
 ```rust
---8<-- "laika_viewer/src/text_overlay.rs:36:104"
+--8<-- "laika_viewer/src/text_overlay.rs:36:93"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 145–241 of `src/stage_host.rs`. Type the full file in [Step 18 · `stage_host.rs`](#step-18-srcstage_hostrs).
+    Read-only excerpt: lines 145–240 of `src/stage_host.rs`. Type the full file in [Step 18 · `stage_host.rs`](#step-18-srcstage_hostrs).
 
 ```rust
---8<-- "laika_viewer/src/stage_host.rs:145:241"
+--8<-- "laika_viewer/src/stage_host.rs:145:240"
 ```
 
-- **On-demand `NewCM` font warmup and `O(1)` anchors:** `paint_cad_text` forwards `pkt: Option<&ScenePacket>` so `entity_label_anchor_mm` reads cached `row_world_bounds` in `O(1)`, draws the square `Noto Sans` single-selection nameplate via `paint_selection_pill` without loading `NewCM`, and triggers `spawn_font_warmup` (`fonts/NewCM*.otf`) only when `view_names` or an entity `text` annotation is visible.
+- **On-demand `NewCM` font warmup and `O(1)` anchors:** `paint_cad_text` forwards `pkt: Option<&ScenePacket>` so `entity_label_anchor_mm` reads cached `row_world_bounds` in `O(1)` and triggers `spawn_font_warmup` (`fonts/NewCM*.otf`) only when `view_names` or an entity `text` annotation is visible.
 - **6-step `StageHost::show_stage` lockstep:** Each frame runs `handle_stage_input`, computes `lens = scene3.sync_camera(...)`, binds `pres.stage.lens = Some(lens)`, evaluates `draws = pres.stage.frame(now_ms)` once, updates `scene3.sync_objects`, renders WebGPU `vp.draw_passive_rect` inside `rect_3d`, and composites `pres.paint_prepared(..., true, &draws)` on top while registering `try_stage_command` and `STAGE_EXTRA_VERBS` on `StageIntegration`.
 
 ## Build
@@ -270,7 +270,7 @@ Applies two-phase URL query options (`apply_url_options`, `apply_boot_scene`, `f
 
 ### Step 15 · `src/text_overlay.rs`
 
-Implements `CadTextPainter` (`512`-entry `NewCM` `Expr` cache with `O(1)` `ScenePacket` label anchors and camera-rebased 3D TeX halos) and square `Noto Sans` single-selection nameplates.
+Implements `CadTextPainter` (`512`-entry `NewCM` `Expr` cache with `O(1)` `ScenePacket` label anchors and camera-rebased 3D TeX halos).
 
 ```rust
 --8<-- "laika_viewer/src/text_overlay.rs"

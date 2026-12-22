@@ -1,5 +1,6 @@
 //! Unit tests for the panel dividers (resize, hide, open) and the panel titles (move).
 
+use crate::dock_popup::selection_label;
 use crate::panel_layout::{COMMAND_ROW_PX, HIDDEN_LAYERS_PX, PanelLayout};
 use crate::theme::IconGrid;
 use crate::tree_view::Branch;
@@ -183,4 +184,26 @@ fn panel_lines_fill_exactly_one_pixel_wherever_the_panels_end() {
             assert!(found, "{scaling}: no line at row {command_row}");
         }
     }
+}
+
+#[test]
+fn the_command_line_names_the_selected_object() {
+    let (mut app, ctx) = workbench();
+    assert_eq!(selection_label(&app.doc), "");
+    for _ in 0..2 {
+        let cube = laika_viewer_geometry::laika_rs::BRep::create_box(50.0, 50.0, 50.0);
+        app.doc.add_brep(cube, "beam").unwrap();
+    }
+    let ids: Vec<_> = app.doc.records.iter().map(|r| r.id).collect();
+    app.doc.selection.select_single(ids[0], None);
+    let long_name = "beam ".repeat(200);
+    app.doc.records[0].name.clone_from(&long_name);
+    assert_eq!(selection_label(&app.doc), long_name);
+    // A name wider than the window still leaves room to type: the button stays inside.
+    frame(&mut app, &ctx, Vec::new());
+    let button = pos2(1200.0 - 18.0, 785.0);
+    drag(&mut app, &ctx, button, button);
+    assert!(app.ui_state.command_expanded);
+    app.doc.selection.selected = ids;
+    assert_eq!(selection_label(&app.doc), "2 objects");
 }

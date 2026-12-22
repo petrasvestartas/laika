@@ -9,6 +9,8 @@ use crate::workbench::LaikaWorkbench;
 use eframe::egui::{
     self, Align2, Area, Color32, FontId, Frame, Id, Margin, Order, ScrollArea, Stroke,
 };
+use laika_viewer_doc::Document;
+use std::sync::Arc;
 
 impl LaikaWorkbench {
     pub(crate) fn paint_inline_ghost(
@@ -183,4 +185,38 @@ pub(crate) fn submit_line(
     if !line.is_empty() {
         *pending = Some(line);
     }
+}
+
+/// What the right end of the command line says about the selection: the name of one object, or
+/// how many are selected.
+pub(crate) fn selection_label(doc: &Document) -> String {
+    let selection = &doc.selection;
+    let count = selection.selected.len() + selection.copies.len();
+    if count > 1 {
+        return format!("{count} objects");
+    }
+    if let Some(id) = selection.selected.first() {
+        return doc.record(*id).map_or(String::new(), |r| r.name.clone());
+    }
+    if let Some(copy) = selection.copies.first() {
+        let name = doc.record(copy.entity).map_or("", |r| r.name.as_str());
+        return format!("{name} [{}]", copy.index);
+    }
+    String::new()
+}
+
+/// Lay out one line of text; a text wider than `max_width` ends in `…`.
+pub(crate) fn short_text(
+    ui: &egui::Ui,
+    text: &str,
+    ink: Color32,
+    max_width: f32,
+) -> Arc<egui::Galley> {
+    let text = egui::RichText::new(text).color(ink);
+    egui::WidgetText::from(text).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        max_width,
+        egui::TextStyle::Body,
+    )
 }

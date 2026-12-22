@@ -40,10 +40,7 @@ impl CadTextPainter {
         doc: &Document,
         pkt: Option<&ScenePacket>,
     ) {
-        let single_sel = (doc.selection.selected.len() == 1).then(|| doc.selection.selected[0]);
-        let has_any = doc.display.view_names
-            || single_sel.is_some()
-            || doc.records.iter().any(|r| r.text.is_some());
+        let has_any = doc.display.view_names || doc.records.iter().any(|r| r.text.is_some());
         if !has_any {
             return;
         }
@@ -59,14 +56,6 @@ impl CadTextPainter {
 
         for rec in &doc.records {
             if !rec.visible || !vis_layers.get(&rec.layer).copied().unwrap_or(true) {
-                continue;
-            }
-            if single_sel == Some(rec.id) && rec.text.is_none() && !doc.display.view_names {
-                if let Some(anc) = entity_label_anchor_mm(doc, pkt, rec.id)
-                    && let Some(pt) = project_mm_to_rect(doc, rect, anc)
-                {
-                    paint_nameplate_pill(&clipped, pt, &rec.name);
-                }
                 continue;
             }
             let label = match &rec.text {
@@ -128,46 +117,4 @@ fn get_or_layout<'a>(
         cache.insert(src.to_owned(), expr);
     }
     cache.get(src)
-}
-
-/// Paint the square single-selection nameplate badge using `Noto Sans` (zero `NewCM` dependency).
-pub fn paint_selection_pill(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    doc: &Document,
-    pkt: Option<&ScenePacket>,
-) {
-    if doc.display.view_names || doc.selection.selected.len() != 1 {
-        return;
-    }
-    let id = doc.selection.selected[0];
-    let Some(rec) = doc.record(id) else { return };
-    if !rec.visible || !doc.is_layer_visible(rec.layer) || rec.text.is_some() {
-        return;
-    }
-    if let Some(anc) = entity_label_anchor_mm(doc, pkt, id)
-        && let Some(pt) = project_mm_to_rect(doc, rect, anc)
-    {
-        paint_nameplate_pill(&painter.with_clip_rect(rect), pt, &rec.name);
-    }
-}
-
-fn paint_nameplate_pill(painter: &egui::Painter, at: egui::Pos2, name: &str) {
-    let label = name.trim();
-    if label.is_empty() {
-        return;
-    }
-    let ink = egui::Color32::from_rgb(22, 24, 26);
-    let font = egui::FontId::proportional(13.0);
-    let galley = painter.layout_no_wrap(label.to_owned(), font, ink);
-    let pad = egui::vec2(8.0, 3.0);
-    let rect = egui::Rect::from_center_size(at, galley.size() + pad * 2.0);
-    painter.rect(
-        rect,
-        0.0,
-        egui::Color32::WHITE,
-        egui::Stroke::new(1.0_f32, ink),
-        egui::StrokeKind::Inside,
-    );
-    painter.galley(rect.min + pad, galley, ink);
 }
