@@ -1,6 +1,6 @@
 //! GPU scene v2 on real documents: the timber floor (`assets/scenes/view_floor.pb`) and the
 //! showcase NURBS vault (`doc.demo_scene`) render byte-identical as v1 and v2 packets, with
-//! occlusion on and off, across views, display styles and a section plane.
+//! occlusion on and off and on the plain GPU path, across views, display styles and a section plane.
 
 use crate::run_by_id;
 use laika_viewer_doc::Document;
@@ -8,7 +8,8 @@ use laika_viewer_doc::pool_sync::SceneV2;
 use laika_viewer_geometry::OrbitCamera;
 use laika_viewer_model::{LayerId, ThemeTokens};
 use laika_viewer_render::{
-    DisplayStyle, RenderDevice, RenderOptions, ScenePacket, render_scene_on, snapshot_composer,
+    DisplayStyle, GpuPath, RenderDevice, RenderOptions, ScenePacket, render_scene_on,
+    snapshot_composer,
 };
 use serde_json::json;
 
@@ -79,6 +80,10 @@ fn check(rd: &RenderDevice, mut doc: Document, name: &str) {
         for c in &mut comps {
             c.gpu.cull.occlusion = occlusion;
         }
+        // Without occlusion, the first composer draws as phones do.
+        if !occlusion {
+            comps[0].apply_path(GpuPath::Plain);
+        }
         for (v, cam) in cams.iter().enumerate() {
             let cut = Some([-1.0, 0.0, 0.0, cam.target_m[0] * 1000.0]);
             for style in styles {
@@ -89,6 +94,11 @@ fn check(rd: &RenderDevice, mut doc: Document, name: &str) {
                     let p1 = render_scene_on(a, rd, &v1, cam, &cp, [W, H], bg, &o, None).unwrap();
                     let p2 = render_scene_on(b, rd, &v2, cam, &cp, [W, H], bg, &o, None).unwrap();
                     assert!(b.gpu.scene2_live(), "{name}");
+                    let sorts = a.gpu.cull.active() || a.gpu.overlay.live().contains(&true);
+                    assert!(
+                        occlusion || !sorts,
+                        "{name}: the plain path ran a compute step"
+                    );
                     let at = format!(
                         "view {v} {style:?} section {} occlusion {occlusion}",
                         sec.is_some()

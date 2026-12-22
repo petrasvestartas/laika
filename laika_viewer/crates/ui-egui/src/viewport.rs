@@ -15,7 +15,7 @@ use eframe::egui::{self, Sense};
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
 use laika_viewer_render::{
-    AsyncPicker, FrameComposer, GizmoDrawState, RenderDevice, RenderOptions, ScenePacket,
+    AsyncPicker, FrameComposer, GizmoDrawState, GpuPath, RenderDevice, RenderOptions, ScenePacket,
 };
 
 /// Live GPU target (`FrameComposer` + `AsyncPicker`) and gesture state for the central 3D viewport.
@@ -29,6 +29,8 @@ pub struct ViewportTarget {
     pub(crate) depth_view: wgpu::TextureView,
     pub(crate) texture_id: egui::TextureId,
     pub(crate) size_px: [u32; 2],
+    /// Picture pixels per screen point; the plain GPU path draws fewer than the screen has.
+    pub(crate) pixels_per_point: f32,
     pub cached_packet: ScenePacket,
     pub(crate) cached_revision: u64,
     pub(crate) cached_geom_revision: u64,
@@ -50,7 +52,8 @@ impl ViewportTarget {
     pub fn new(rs: &RenderState) -> Self {
         let rd = RenderDevice::from_parts(rs.device.clone(), rs.queue.clone());
         let fmt = wgpu::TextureFormat::Rgba8Unorm;
-        let composer = FrameComposer::new(&rd, fmt);
+        let mut composer = FrameComposer::new(&rd, fmt);
+        composer.apply_path(GpuPath::current());
         let picker = AsyncPicker::new(
             &rd,
             composer.gpu.bind_group_layout(),
@@ -72,6 +75,7 @@ impl ViewportTarget {
             depth_view,
             texture_id,
             size_px: [64, 64],
+            pixels_per_point: 1.0,
             cached_packet: ScenePacket::default(),
             cached_revision: 0,
             cached_geom_revision: 0,
@@ -97,10 +101,11 @@ impl ViewportTarget {
         state: &mut UiState,
     ) {
         let avail = ui.available_size();
-        let ppp = ui.ctx().pixels_per_point().clamp(1.0, 5.0);
+        let ppp = GpuPath::current().pixels_per_point(ui.pixels_per_point(), avail.into());
         let pw = ((avail.x.max(32.0)) * ppp).round().clamp(32.0, 8_192.0) as u32;
         let ph = ((avail.y.max(32.0)) * ppp).round().clamp(32.0, 8_192.0) as u32;
         doc.display.viewport_aspect = f64::from(pw) / f64::from(ph.max(1));
+        self.pixels_per_point = ppp;
         self.ensure_size(rs, [pw, ph]);
 
         let (rect, resp) = ui.allocate_exact_size(avail, Sense::click_and_drag());

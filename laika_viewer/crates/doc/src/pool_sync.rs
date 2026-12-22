@@ -4,10 +4,10 @@
 //! and in `SceneV2::Auto` so do packets whose GPU culling would not pay.
 
 use laika_viewer_mesh::{DisplayBatch, GpuVertex, NO_MESH};
-use laika_viewer_render::ScenePacket;
 use laika_viewer_render::packet_pool::{
     chain_pays, pool_fits, pool_pairs_tris, repack, unpool_in_place,
 };
+use laika_viewer_render::{GpuPath, ScenePacket};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -24,8 +24,12 @@ pub enum SceneV2 {
     On,
 }
 
-/// `LAIKA_SCENE_V2=0` turns GPU scene v2 off, `1` on; otherwise `SceneV2::Auto`.
+/// `LAIKA_SCENE_V2=0` turns GPU scene v2 off, `1` on; otherwise `SceneV2::Auto`. The plain GPU
+/// path draws from vertex buffers, so it never pools.
 pub fn scene_v2_default() -> SceneV2 {
+    if GpuPath::current() == GpuPath::Plain {
+        return SceneV2::Off;
+    }
     match std::env::var("LAIKA_SCENE_V2").as_deref() {
         Ok("0") => SceneV2::Off,
         Ok("1") => SceneV2::On,

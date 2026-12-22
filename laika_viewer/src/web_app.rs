@@ -4,8 +4,9 @@
 #[cfg(feature = "stage")]
 use crate::stage_host::StageHost;
 use crate::url_params::{
-    apply_boot_scene, apply_url_options, canvas_element, install_message_listener, set_canvas_attrs,
+    apply_boot_scene, apply_url_options, install_message_listener, set_canvas_attrs,
 };
+use crate::web_guard::{choose_gpu_path, require_webgpu, show_failure, watch_device};
 use crate::web_loading::show_scene_when_prepared;
 use laika_viewer_doc::Document;
 use laika_viewer_ui_egui::LaikaWorkbench;
@@ -30,10 +31,9 @@ struct BootState {
 pub fn run_web() -> Result<(), JsValue> {
     let _ = eframe::WebLogger::init(log::LevelFilter::Info);
     wasm_bindgen_futures::spawn_local(async {
-        if let Err(err) = start_on_canvas().await
-            && let Some(el) = canvas_element()
-        {
-            let _ = el.set_attribute("data-laika-error", &format!("{err:?}"));
+        if let Err(err) = start_on_canvas().await {
+            let text = err.as_string().unwrap_or_else(|| format!("{err:?}"));
+            show_failure(&text);
         }
     });
     Ok(())
@@ -49,13 +49,15 @@ async fn start_on_canvas() -> Result<(), JsValue> {
         .ok_or_else(|| JsValue::from_str("missing #canvas"))?
         .dyn_into()?;
 
-    let mut doc = Document::new();
+    require_webgpu(&window).await?;
     let loc = window.location();
     let search = loc.search().unwrap_or_default();
     let pathname = loc.pathname().unwrap_or_default();
     let hash = loc.hash().unwrap_or_default();
     let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
     let param = |key: &str| params.as_ref().and_then(|p| p.get(key));
+    choose_gpu_path(&window, param("gpu").as_deref());
+    let mut doc = Document::new();
     let stage_deck = param("stage").filter(|s| !s.trim().is_empty());
     let stage_theme = param("theme").filter(|s| !s.trim().is_empty());
     let stage_chapter = param("chapter").and_then(|v| v.parse::<usize>().ok());
@@ -121,6 +123,9 @@ async fn start_on_canvas() -> Result<(), JsValue> {
             eframe::WebOptions::default(),
             Box::new(move |cc| {
                 EGUI_CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
+                if let Some(gpu) = &cc.wgpu_render_state {
+                    watch_device(&gpu.device);
+                }
                 #[allow(unused_mut)]
                 let mut app = LaikaWorkbench::new(cc, doc);
                 #[cfg(feature = "stage")]

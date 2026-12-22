@@ -182,17 +182,17 @@ Most CAD commands mutate a handful of transforms, geometry pointers, or layer at
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 51–87 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
+    Read-only excerpt: lines 51–92 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/undo.rs:51:87"
+--8<-- "laika_viewer/crates/doc/src/undo.rs:51:92"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 153–260 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
+    Read-only excerpt: lines 158–265 of `crates/doc/src/undo.rs`. Type the full file in [Step 10 · `undo.rs`](#step-10-cratesdocsrcundors).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/undo.rs:153:260"
+--8<-- "laika_viewer/crates/doc/src/undo.rs:158:265"
 ```
 
 - **Three-state `UndoPayload`:** `snapshot_for_undo` seals any open `Transaction` into `UndoPayload::Tx(tx)` (trimming oldest steps past `MAX_UNDO_STEPS = 64` or `MAX_UNDO_BYTES = 256 MiB`) and opens a fresh `Transaction::new("doc")` under `UndoPayload::Open`, whereas `load_session` and `adopt_loaded` park whole-scene replacements in `UndoPayload::Wholesale(Box<Session>)`.
@@ -290,15 +290,15 @@ A layer toggle used to scan every record for the layer's rows (`7.7 ms` at `1,00
 - **Persistence:** `.laika` archives store arrays in their own `instance_arrays` field (record guid plus the copy columns); the session protobuf holds the geometry once. No `laika_proto` change is needed. OBJ export writes every shown copy.
 - **Convert and explode (`array_convert.rs`):** `convert_to_instance_array` accepts copies that share a geometry `Rc` or encode to the same bytes, on one layer with the same lock, edge colour, alpha and text; `explode_instance_array` gives back plain copies with their names, colours, visibility and world placements, so explode after convert restores the records.
 
-### GPU scene v2 packets: one pooled mesh per cached batch (`crates/doc/src/pool_sync.rs:57:140`)
+### GPU scene v2 packets: one pooled mesh per cached batch (`crates/doc/src/pool_sync.rs:61:144`)
 
 `BatchCache` already tessellates a shape once, but v1 `build_scene_packet` still copied that batch's vertices and indices once per row. Unless `Document::gpu_scene_v2` is `SceneV2::Off`, `PoolSync` keys the packet's `MeshPool` by the cached `Rc<DisplayBatch>`, so `240,000` instances of a brick add `240,000` mesh ids and one brick.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 57–140 of `crates/doc/src/pool_sync.rs`. Type the full file in [Step 29 · `pool_sync.rs`](#step-29-cratesdocsrcpool_syncrs).
+    Read-only excerpt: lines 61–144 of `crates/doc/src/pool_sync.rs`. Type the full file in [Step 29 · `pool_sync.rs`](#step-29-cratesdocsrcpool_syncrs).
 
 ```rust
---8<-- "laika_viewer/crates/doc/src/pool_sync.rs:57:140"
+--8<-- "laika_viewer/crates/doc/src/pool_sync.rs:61:144"
 ```
 
 - **What stays indexed (`row_geometry`):** Shown translucent rows keep their v1 vertices and indices after `opaque_index_count`, so blending order and v1 frustum culling are unchanged for them. Opaque rows, hidden translucent rows and every other row whose batch has triangles return empty slices once their batch is in the pool; strokes, markers and NURBS spans are untouched.

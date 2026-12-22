@@ -51,6 +51,8 @@ pub mod web_api;
 #[cfg(all(target_arch = "wasm32", feature = "ui"))]
 mod web_app;
 #[cfg(all(target_arch = "wasm32", feature = "ui"))]
+mod web_guard;
+#[cfg(all(target_arch = "wasm32", feature = "ui"))]
 mod web_loading;
 
 pub use prelude::ViewPreset;

@@ -59,6 +59,11 @@ impl Document {
         self.session.history.current = Some(Transaction::new("doc"));
     }
 
+    /// Whether the document has a change that `undo` can take back.
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
     pub fn cancel_last_undo(&mut self) -> Result<bool> {
         let Some(mut prev) = self.undo_stack.pop() else {
             return Ok(false);

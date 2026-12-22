@@ -10,7 +10,7 @@ use eframe::egui;
 use egui_wgpu::RenderState;
 use laika_viewer_doc::Document;
 use laika_viewer_render::{
-    DEPTH_FORMAT, FrameUniform, GizmoDrawState, PickHit, PickKind, RenderOptions,
+    DEPTH_FORMAT, FrameUniform, GizmoDrawState, GpuPath, PickHit, PickKind, RenderOptions,
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -141,7 +141,7 @@ impl ViewportTarget {
         rect: egui::Rect,
         doc: &Document,
     ) {
-        let ppp = ui.ctx().pixels_per_point().clamp(1.0, 5.0);
+        let ppp = GpuPath::current().pixels_per_point(ui.pixels_per_point(), rect.size().into());
         let pw = (rect.width().max(32.0) * ppp).round().clamp(32.0, 8_192.0) as u32;
         let ph = (rect.height().max(32.0) * ppp).round().clamp(32.0, 8_192.0) as u32;
         self.ensure_size(rs, [pw, ph]);

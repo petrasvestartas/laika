@@ -26,7 +26,7 @@ Build the `36` core modules and `29` WGSL shader files of `laika-viewer-render` 
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **66 files** in `crates/render/`:
+Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo`) and [Tutorial 3](tutorial-three-mesh.md) (`GpuVertex`, `InstanceRow`, `StrokeSegment`, `MarkerDot`, `NurbsGpuTable`, `AnchorRebase`). This chapter owns **67 files** in `crates/render/`:
 
 1. `crates/render/Cargo.toml`
 2. `crates/render/src/device.rs`
@@ -94,10 +94,11 @@ Requires [Tutorial 2](tutorial-two-geometry.md) (`OrbitCamera`, `CPlane`, `Gizmo
 64. `crates/render/src/scene2_upload.rs`
 65. `crates/render/src/scene2_cull.rs`
 66. `crates/render/src/realistic_pipes.rs`
+67. `crates/render/src/gpu_path.rs`
 
 ### Append-only checkpoint slice (`Stage 04`)
 
-Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 36-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `56` modules), and re-export `render` from `src/lib.rs`:
+Append `crates/render` and its workspace dependencies to root `Cargo.toml`, write the 37-module interim Stage 04 `crates/render/src/lib.rs` stub ([Tutorial 5](tutorial-five-picking.md) expands it to all `57` modules), and re-export `render` from `src/lib.rs`:
 
 ```toml
 # Append to [workspace].members in root Cargo.toml:
@@ -113,7 +114,7 @@ laika-viewer-render.workspace = true
 ```
 
 ```rust
-// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 56 modules in Tutorial 5 Step 22):
+// Interim crates/render/src/lib.rs for Stage 04 (expanded to all 57 modules in Tutorial 5 Step 22):
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 pub mod clip;
 pub mod composer;
@@ -123,6 +124,7 @@ pub mod dirty_rows;
 pub mod edl;
 pub mod env_map;
 pub mod gizmo_gpu;
+pub mod gpu_path;
 pub mod hzb;
 pub mod nurbs_pass;
 pub mod occlusion;
@@ -1271,6 +1273,14 @@ Builds the `Realistic` PBR opaque, translucent and shadow-catcher pipelines and 
 --8<-- "laika_viewer/crates/render/src/realistic_pipes.rs"
 ```
 
+### Step 67 · `crates/render/src/gpu_path.rs`
+
+Lets a phone draw every shape directly: `GpuPath::Plain` switches off the compute steps that sort out hidden shapes and limits the picture to `1.6` million pixels. The picture stays the same; only the work differs.
+
+```rust
+--8<-- "laika_viewer/crates/render/src/gpu_path.rs"
+```
+
 ## Run and observe
 
 Check Clippy lints, run offline `naga` shader and Gumball mesh unit tests, and verify `wasm32` compilation:
@@ -1281,7 +1291,7 @@ cargo xtest -p laika-viewer-render
 cargo check -p laika-viewer-render --target wasm32-unknown-unknown
 ```
 
-The three Stage 04 tests (`all_studio_wgsl_shaders_parse_cleanly_under_naga`, `gizmo_mesh_is_finite_bounded_and_covers_all_13_handles` and `ranges_join_short_gaps_and_keep_long_ones`) run headlessly without a display server.
+The four Stage 04 tests (`all_studio_wgsl_shaders_parse_cleanly_under_naga`, `gizmo_mesh_is_finite_bounded_and_covers_all_13_handles`, `ranges_join_short_gaps_and_keep_long_ones` and `plain_path_limits_the_picture_of_a_large_phone`) run headlessly without a display server.
 
 ## Predict and try
 

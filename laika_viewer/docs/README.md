@@ -1,6 +1,6 @@
 # Build and understand Laika Viewer
 
-`laika_viewer` builds an `L0`–`L6` 3D CAD, Potree 2.0 point-cloud, MCP JSON-RPC, and mathematical presentation viewer from an empty Rust directory. Thirteen cumulative chapters own all `340` workspace files, each included once via `--8<--` and compiled in isolation by `laika-viewer-cli verify-stages`.
+`laika_viewer` builds an `L0`–`L6` 3D CAD, Potree 2.0 point-cloud, MCP JSON-RPC, and mathematical presentation viewer from an empty Rust directory. Thirteen cumulative chapters own all `342` workspace files, each included once via `--8<--` and compiled in isolation by `laika-viewer-cli verify-stages`.
 
 ![Laika Viewer L0-L6 modular architecture, FrameComposer WebGPU passes, Document state, and end-user / FastMCP surfaces](screenshots/tutorials/explain-00-architecture.png)
 

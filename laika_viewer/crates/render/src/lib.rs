@@ -18,6 +18,7 @@ pub mod dirty_rows;
 pub mod edl;
 pub mod env_map;
 pub mod gizmo_gpu;
+pub mod gpu_path;
 pub mod hzb;
 pub mod nurbs_pass;
 pub mod occlusion;
@@ -83,6 +84,7 @@ pub use diagram::{
     DiagramCard, DiagramVisual, TechnicalSheet, compose_stage_split_png, render_technical_sheet_png,
 };
 pub use edl::EdlPass;
+pub use gpu_path::GpuPath;
 pub use packet::{GizmoDrawState, RowSpan, ScenePacket};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pick::pick_id_at;

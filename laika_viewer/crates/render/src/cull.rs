@@ -81,7 +81,7 @@ pub struct CullPass {
     pub enabled: bool,
     /// Off keeps frustum culling only (`OcclusionPass`); the picture is identical either way.
     pub occlusion: bool,
-    supported: bool,
+    pub(crate) supported: bool,
     max_binding: u64,
     pub(crate) frame_bgl: wgpu::BindGroupLayout,
     pub(crate) bgl: wgpu::BindGroupLayout,

@@ -116,11 +116,8 @@ impl LaikaWorkbench {
         x_css_px: f64,
         y_css_px: f64,
     ) -> Option<laika_viewer_model::EntityId> {
-        let ppp = self
-            .ctx
-            .as_ref()
-            .map_or(1.0, |c| f64::from(c.pixels_per_point().clamp(1.0, 5.0)));
         if let Some(vp) = &mut self.viewport {
+            let ppp = f64::from(vp.pixels_per_point);
             let _ = vp.sync_packet(&self.doc);
             return laika_viewer_doc::screen_ray_pick(
                 &self.doc,

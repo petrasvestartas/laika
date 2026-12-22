@@ -2,7 +2,7 @@
 
 ## Goal
 
-Complete all `56` modules (`89` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, dirty-row upload tests, byte-identical overlay culling tests, and GPU scene v2 parity, memory, cluster-culling, picking and upload tests.
+Complete all `57` modules (`90` files) of `laika-viewer-render` with a cropped `19×19` (`4.3 KB`) sub-frustum `Rg32Uint` GPU picker across meshes, paged strokes/points, and GPU-subdivided NURBS (`nurbs_pick.wgsl`), non-blocking `AsyncPicker` readback, `FrameComposer` headless `RGBA8` PNG snapshots (`target/tutorial-05-pick.png`), CPU vector technical sheets, and pixel-identical GPU frustum-, occlusion-culling tests, and the `Realistic` shadow, IBL and shadow-cache tests, compute point rasterizer parity, LOD and benchmark tests, dirty-row upload tests, byte-identical overlay culling tests, and GPU scene v2 parity, memory, cluster-culling, picking and upload tests.
 
 ![Studio viewport with a Wood-green perforated BRep block, axial cone core, and torus ring](../screenshots/tutorials/t05.png)
 
@@ -44,7 +44,7 @@ Requires [Tutorial 4](tutorial-four-render.md). This chapter adds the remaining 
 
 ### Append-only checkpoint slice (`Stage 05`)
 
-Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 22 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `56`-module crate root.
+Root `Cargo.toml` and `src/lib.rs` are unchanged from [Tutorial 4](tutorial-four-render.md); Step 22 replaces the interim Stage 04 `crates/render/src/lib.rs` stub with the full `57`-module crate root.
 
 ## Core code walkthrough
 
@@ -357,7 +357,7 @@ Checks that `10,000` instanced boxes store one mesh plus `32 + 112 B` per row, t
 
 ### Step 22 · `crates/render/src/lib.rs`
 
-Declares all `56` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
+Declares all `57` modules of `laika-viewer-render` and re-exports `FrameComposer`, `EdlPass`, `RowSpan`, GPU picking, diagram, and `cfg`-gated native snapshot APIs.
 
 ```rust
 --8<-- "laika_viewer/crates/render/src/lib.rs"

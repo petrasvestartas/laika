@@ -65,6 +65,34 @@
       canvas[data-laika-ready] ~ #viewer-loading, canvas[data-laika-error] ~ #viewer-loading {
         display: none;
       }
+      /* Hidden until the canvas carries `data-laika-error`; then it covers the dead 3D view. */
+      #viewer-failure {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        align-content: center;
+        justify-items: center;
+        gap: 16px;
+        padding: 24px;
+        background: #f2f2ef;
+        color: #111111;
+        font: 16px/1.5 system-ui, sans-serif;
+        text-align: center;
+      }
+      canvas[data-laika-error] ~ #viewer-failure {
+        display: grid;
+      }
+      #viewer-failure p {
+        max-width: 36em;
+      }
+      #viewer-failure button {
+        padding: 10px 20px;
+        border: 1px solid #111111;
+        background: none;
+        color: inherit;
+        font: inherit;
+      }
       #viewer-docs {
         position: fixed;
         bottom: 0;
@@ -91,6 +119,26 @@
     <link data-trunk rel="copy-dir" href="examples/stage" data-target-path="decks"/>
     <canvas id="canvas" tabindex="0" aria-label="Laika Viewer 3D CAD Canvas"></canvas>
     <div id="viewer-loading" role="status" aria-label="Loading"></div>
+    <div id="viewer-failure" role="alert">
+      <p id="viewer-failure-text"></p>
+      <button type="button" onclick="location.reload()">Reload</button>
+    </div>
+    <script>
+      // Rust stops with a WebAssembly.RuntimeError; without this the page would just freeze.
+      const showStop = (error) => {
+        const canvas = document.getElementById("canvas");
+        if (canvas.hasAttribute("data-laika-error")) return;
+        const text = "The viewer stopped because of an error. Reload the page to continue.";
+        document.getElementById("viewer-failure-text").textContent = text;
+        canvas.setAttribute("data-laika-error", String(error));
+      };
+      const isStop = (error) => error instanceof WebAssembly.RuntimeError;
+      const isLoading = () => !document.querySelector("canvas[data-laika-shell-ready]");
+      addEventListener("error", (event) => isStop(event.error) && showStop(event.error));
+      addEventListener("unhandledrejection", (event) => {
+        if (isStop(event.reason) || isLoading()) showStop(event.reason);
+      });
+    </script>
     <a id="viewer-docs" href="docs/" target="_blank" rel="noopener" title="Open Laika Documentation & Tutorials" aria-label="Open Laika Documentation & Tutorials"></a>
   </body>
 </html>
