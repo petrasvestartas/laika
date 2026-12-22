@@ -57,7 +57,7 @@ Lower layers never depend on higher layers, nothing below `L6` links `egui`, `ef
 | Workflow | Desktop (`laika-viewer` / `laika-viewer-cli`) | Browser WebGPU (`trunk serve` / static host) |
 | --- | --- | --- |
 | **Unlit CAD view** | `cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml` | `trunk serve --port 8770` → `http://127.0.0.1:8770/?data=off` |
-| **Lighting & Arctic GTAO** | `--lit` / `--arctic`, key `A`, or `view.lighting` / `view.arctic` | `?lit=1` / `?arctic=1`, key `A`, or `view.lighting` / `view.arctic` |
+| **Lighting & Arctic GTAO** | Soft shading by default; `--unlit` / `--arctic`, key `A`, or `View Default` / `View Flat` / `View Arctic` | `?lit=0` / `?arctic=1`, key `A`, or the same commands |
 | **Potree 2.0 octree** | `laika-viewer path/to/potree_dir --edl 0.35 --point-size 5` or folder drop | `?scene=...`, `open <url>/metadata.json`, or drop all 3 files |
 | **CAD & scan files** | CLI path, `open <path>` / `import <path>`, `inspect`, `convert`, or file drop | `?scene=`, `open` / `import` picker, `#session=<base64>`, `load_scene_bytes`, or file drop |
 | **PNG & `.laika` export** | `view.screenshot out.png`, `--capture out.png`, `save scene.laika`, or `exec --render` | `view.screenshot` (`laika-viewport.png`), `save` (`scene.laika`), or `export_scene_laika` |

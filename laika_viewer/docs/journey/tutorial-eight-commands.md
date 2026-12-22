@@ -416,7 +416,7 @@ Implement `clip.add` (`≤ 6` planes), `180°` world `x_axis`-rotated `clip.flip
 
 ### Step 25 · `crates/engine/src/commands_render.rs`
 
-Control `outline`, `lighting`, `backfaces`, `edges`, `point_size`, Eye-Dome Lighting `edl`, and per-entity face/edge `edit.color` and `edit.alpha` overrides.
+Switch looks with `View Default` (soft shading), `View Flat` (no shading) and `View Arctic`. Control `outline`, `lighting`, `backfaces`, `edges`, `point_size`, Eye-Dome Lighting `edl`, and per-entity face/edge `edit.color` and `edit.alpha` overrides.
 
 ```rust
 --8<-- "laika_viewer/crates/engine/src/commands_render.rs"
@@ -520,7 +520,7 @@ Runs every command with broken arguments and broken text, and fails if any of th
 
 ## Run and observe
 
-Lint `laika-viewer-engine`, run all `15` unit tests (plus the ignored overlay and scene v2 benchmarks) and the `lib.rs` doctest, and verify `wasm32` compilation:
+Lint `laika-viewer-engine`, run all `16` unit tests (plus the ignored overlay and scene v2 benchmarks) and the `lib.rs` doctest, and verify `wasm32` compilation:
 
 ```sh
 cargo clippy -p laika-viewer-engine --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
@@ -563,4 +563,4 @@ cargo xtest -p laika-viewer-engine -- surfaces_ext_loft_sweep1_sweep2_network_4p
 
 ## Validation
 
-`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `15` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).
+`laika-viewer-engine` compiles warning-free on `x86_64` and `wasm32-unknown-unknown`, validates all `118` dotted command IDs and JSON schemas across `19` domains, and passes all `16` unit tests plus its doctest without UI dependencies (`L5`). `edit.explode` decomposes `Polyline`, multi-face `BRep`, multi-face `Mesh`, and `PointCloud` (`≤ 4,096` parts) while preserving `Element` assemblies as atomic structural units, and pathless interactive file/screenshot commands return `ui_action` intents handled in [Tutorial 9](tutorial-nine-ui.md) and [Tutorial 13](tutorial-twelve-web.md).

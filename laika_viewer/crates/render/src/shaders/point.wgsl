@@ -113,15 +113,14 @@ fn cloud_splat(inst: InstanceRow, c: vec4<f32>, radius_px: f32) -> CloudSplat {
     return s;
 }
 
-// Marker colour: face-override tint, Lambert-lit opaque cloud points, then selection or hover.
+// Marker colour: face-override tint, softly lit opaque cloud points, then selection or hover.
 fn dot_color(inst: InstanceRow, rgba: u32, normal_oct: u32, is_cloud: bool) -> vec4<f32> {
     var col = select(unpack_rgba8(rgba), inst.tint_rgba, (inst.flags & FLAG_FACE_OVERRIDE) != 0u);
     if (is_cloud) {
         let has_nrm = normal_oct != OCT_NORMAL_UNLIT && normal_oct != OCT_NO_NORMAL;
         if (has_nrm && frame.view_flags.x > 0.5) {
             let nw = cofactor_normal(inst.model, oct32_decode(normal_oct));
-            let lambert = 0.25 + 0.75 * abs(dot(nw, normalize(frame.light_dir.xyz)));
-            col = vec4<f32>(col.rgb * lambert, 1.0);
+            col = vec4<f32>(col.rgb * soft_light(nw), 1.0);
         } else {
             col = vec4<f32>(col.rgb, 1.0);
         }

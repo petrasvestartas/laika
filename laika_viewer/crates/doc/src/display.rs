@@ -65,7 +65,7 @@ pub struct DisplaySettings {
     pub snap_mask: u8,
     #[serde(default)]
     pub outlines: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub lighting: bool,
     #[serde(default)]
     pub backfaces: bool,
@@ -105,7 +105,7 @@ impl Default for DisplaySettings {
             element_interactions: true,
             snap_mask: SNAP_ALL,
             outlines: false,
-            lighting: false,
+            lighting: true,
             backfaces: false,
             show_edges: true,
             point_size: 1.0,

@@ -19,7 +19,7 @@ pub const P_VIEW_STD: &[ParamSpec] = &[ParamSpec::req(
 pub const P_VIEW_STYLE: &[ParamSpec] = &[ParamSpec::req(
     "style",
     "string",
-    "shaded_edges | shaded | wireframe | arctic | xray | realistic (rendered)",
+    "default (shaded_edges) | flat | shaded | wireframe | arctic | xray | realistic (rendered)",
 )];
 pub const P_VIEW_PROJ: &[ParamSpec] = &[ParamSpec::req(
     "orthographic",
@@ -96,8 +96,9 @@ pub fn cmd_view_display_mode(doc: &mut Document, args: &Value) -> Result<Command
         .get("style")
         .and_then(Value::as_str)
         .unwrap_or("shaded_edges");
-    doc.display.style = match raw.to_ascii_lowercase().as_str() {
-        "shaded_edges" => DisplayStyle::ShadedEdges,
+    let name = raw.to_ascii_lowercase();
+    let style = match name.as_str() {
+        "default" | "shaded_edges" | "flat" => DisplayStyle::ShadedEdges,
         "shaded" => DisplayStyle::Shaded,
         "wireframe" => DisplayStyle::Wireframe,
         "arctic" => DisplayStyle::Arctic,
@@ -105,10 +106,18 @@ pub fn cmd_view_display_mode(doc: &mut Document, args: &Value) -> Result<Command
         "realistic" | "rendered" => DisplayStyle::Realistic,
         other => return Err(Error::invalid(format!("unknown display style `{other}`"))),
     };
-    if doc.display.style == DisplayStyle::Arctic {
+    // Arctic brings its own outlines and takes them away again.
+    if style == DisplayStyle::Arctic {
         doc.display.outlines = true;
+    } else if doc.display.style == DisplayStyle::Arctic {
+        doc.display.outlines = false;
     }
-    let s = format!("{:?}", doc.display.style);
+    doc.display.style = style;
+    doc.display.lighting = name != "flat";
+    let s = match name.as_str() {
+        "flat" => "Flat".to_owned(),
+        _ => format!("{style:?}"),
+    };
     view_out(
         "view.display_mode",
         format!("Display style: {s}"),

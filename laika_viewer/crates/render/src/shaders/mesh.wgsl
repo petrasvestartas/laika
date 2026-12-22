@@ -100,7 +100,6 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         normalize(ortho_fwd),
         frame.clip_opts.z > 0.5,
     );
-    let key_dir = normalize(frame.light_dir.xyz);
     let backface_red = !eff_front && frame.view_flags.y > 0.5;
     var base = select(in.color.rgb, BACKFACE_COLOR, backface_red);
     if (!eff_front && !backface_red && clip_cnt > 0u && frame.clip_opts.x > 0.5) {
@@ -115,12 +114,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
     } else if (frame.view_flags.x < 0.5) {
         lit = base;
     } else {
-        let ndl = max(dot(n, key_dir), 0.0);
-        let fill_dir = normalize(vec3<f32>(-key_dir.x, -key_dir.y, 0.45));
-        let fill = max(dot(n, fill_dir), 0.0) * 0.22;
-        let hemi = mix(0.30, 0.50, 0.5 + 0.5 * n.z);
-        let spec = pow(max(dot(n, normalize(key_dir + view_dir)), 0.0), 28.0) * 0.09;
-        lit = base * (hemi + 0.52 * ndl + fill) + vec3<f32>(spec);
+        lit = base * soft_light(n);
     }
 
     if ((in.flags & FLAG_SELECTED) != 0u) {

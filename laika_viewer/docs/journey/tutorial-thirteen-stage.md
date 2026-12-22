@@ -191,7 +191,7 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 - **Force Density (`net.rs`, `net_matrices.rs`):** Partitioning branch-node incidence `C` into free `C_N` and fixed `C_F` columns and prescribing `q_k = f_k / l_k` (`Q = diag(q)`) linearizes 3D equilibrium into `(C_N^T Q C_N) x_N = p_N - (C_N^T Q C_F) x_F`. `Net::solve` solves `D_N x_N = b` across `[x, y, z]` via `eliminate`, and `net.matrix(name)` materializes all `15` matrices (`pattern = true` above `14 × 14`).
 - **Thrust Network Analysis (`deck_macros.rs`):** Closing the parallel reciprocal force diagram `Γ*` (`e*_k ∥ e_k`) enforces horizontal balance `∑_j F_H,ji = 0` with `F_H,ji = l*_H,ji / r`, linearizing vault heights `z_i` via `∑_j d_ji (z_i - z_j) = P_i · r` where `d_ji = l*_H,ji / l_H,ji`.
 
-### Compass label placement and `split = 0.46` `Scene3` `Lens` (`crates/stage/src/labels.rs:60:132`, `crates/stage/src/spatial.rs:42:111`)
+### Compass label placement and `split = 0.46` `Scene3` `Lens` (`crates/stage/src/labels.rs:60:132`, `crates/stage/src/spatial.rs:43:113`)
 
 ![16-direction × 2-ring compass label collision geometry and split=0.46 Lens affine lockstep](../screenshots/tutorials/explain-13-labels-lens.png)
 
@@ -203,10 +203,10 @@ Every deck in `examples/stage/<slug>/` pairs an `index.yaml` chapter manifest wi
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 42–111 of `crates/stage/src/spatial.rs`. Type the full file in [Step 60 · `spatial.rs`](#step-60-cratesstagesrcspatialrs).
+    Read-only excerpt: lines 43–113 of `crates/stage/src/spatial.rs`. Type the full file in [Step 60 · `spatial.rs`](#step-60-cratesstagesrcspatialrs).
 
 ```rust
---8<-- "laika_viewer/crates/stage/src/spatial.rs:42:111"
+--8<-- "laika_viewer/crates/stage/src/spatial.rs:43:113"
 ```
 
 `Stage::place_labels` scores `32` candidate boxes (`16` angles across `9 px` and `22 px` rings) against placed labels, Liang–Barsky `clip_len` cable chords, node discs, and slide borders, adding a `-15.0` bonus to `o.label_dir` for temporal stability. `Scene3::sync_camera` locks `doc.camera.orthographic = true` on the `split = 0.46` (`736 px`) left pane and returns the affine `Lens` `p_slide = A * p_world + b`.

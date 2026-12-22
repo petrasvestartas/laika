@@ -4,6 +4,7 @@
 use crate::{run_by_id, run_command_line};
 use laika_rs::{Arrowhead, Geometry};
 use laika_viewer_doc::Document;
+use laika_viewer_render::DisplayStyle;
 use serde_json::json;
 
 #[test]
@@ -212,7 +213,6 @@ fn surfaces_ext_loft_sweep1_sweep2_network_4pt_and_revolve() {
 
 #[test]
 fn realistic_display_style_reachable_by_id_alias_and_shorthand() {
-    use laika_viewer_render::DisplayStyle;
     let mut doc = Document::new();
     for line in [
         "view.display_mode realistic",
@@ -234,4 +234,28 @@ fn realistic_display_style_reachable_by_id_alias_and_shorthand() {
     assert!(json.message.contains("Realistic"));
     assert!(doc.display.uses_ao() && !doc.display.to_render_options().outlines);
     assert!(run_command_line(&mut doc, "view.display_mode photoreal").is_err());
+}
+
+#[test]
+fn view_commands_switch_between_default_flat_and_arctic() {
+    let mut doc = Document::new();
+    assert!(doc.display.lighting);
+    let edges = DisplayStyle::ShadedEdges;
+    for (line, style, lighting, outlines) in [
+        ("View Flat", edges, false, false),
+        ("View Arctic", DisplayStyle::Arctic, true, true),
+        ("View Default", edges, true, false),
+        ("Flat", edges, false, false),
+        ("Default", edges, true, false),
+        ("View Wireframe On", DisplayStyle::Wireframe, true, false),
+        ("View Wireframe Off", edges, true, false),
+    ] {
+        run_command_line(&mut doc, line).unwrap();
+        let d = &doc.display;
+        assert_eq!(
+            (d.style, d.lighting, d.outlines),
+            (style, lighting, outlines),
+            "{line}"
+        );
+    }
 }

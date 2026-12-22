@@ -1,7 +1,7 @@
 //! GPU scene v2 on the device: pool memory for instanced rows, cluster culling below chunk
 //! culling, picks on instanced rows and dirty-row uploads that never touch the pool.
 
-use crate::device::{DisplayStyle, RenderDevice};
+use crate::device::{DisplayStyle, RenderDevice, RenderOptions};
 use crate::dirty_rows::{RANGE_GAP_ROWS, row_ranges};
 use crate::occlusion_tests::{Frames, boxes, drawn, front, opts};
 use crate::packet::ScenePacket;
@@ -11,8 +11,12 @@ use crate::points_test_util::shared_device;
 use crate::scene_gpu::SceneGpu;
 use crate::scene2::{InstanceCull, instance_cull};
 use crate::scene2_tests::{args2, shapes};
-use laika_viewer_geometry::laika_rs::BRep;
-use laika_viewer_geometry::{CPlane, OrbitCamera};
+use crate::snapshot::render_scene_with_options;
+use laika_viewer_geometry::laika_rs::{BRep, Geometry};
+use laika_viewer_geometry::{CPlane, OrbitCamera, StandardView};
+use laika_viewer_mesh::{ExtractLimits, InstanceRow, extract_geometry};
+use laika_viewer_model::Rgba8;
+use std::rc::Rc;
 
 fn upload(rd: &RenderDevice, pkt: &ScenePacket, cam: &OrbitCamera) -> SceneGpu {
     let mut gpu = SceneGpu::new(rd, wgpu::TextureFormat::Rgba8Unorm);
@@ -224,4 +228,41 @@ fn ray_hits((o, d): ([f64; 3], [f64; 3]), [a, b, c]: [[f64; 3]; 3]) -> bool {
     let v = dot(d, q) / det;
     let m = 0.02;
     u >= -m && v >= -m && u + v <= 1.0 + m
+}
+
+/// The default look: a face is `0.55 + 0.45 |n . L|` as bright as its colour.
+#[test]
+fn default_shading_lights_each_box_face_softly() {
+    let Ok(rd) = RenderDevice::open_headless() else {
+        return;
+    };
+    let g = Geometry::BRep(Rc::new(BRep::create_box(200.0, 200.0, 200.0)));
+    let grey = [0.8, 0.8, 0.8, 1.0];
+    let b = extract_geometry(&g, 0, grey, [0.1; 4], ExtractLimits::default()).unwrap();
+    let pkt = ScenePacket {
+        revision: 1,
+        vertices: b.vertices,
+        indices: b.indices,
+        instances: vec![InstanceRow::default()],
+        world_translations_mm: vec![[0.0; 3]],
+        ..ScenePacket::default()
+    };
+    let (cp, white) = (CPlane::world_xy(), Rgba8::rgb(255, 255, 255));
+    let opts = RenderOptions {
+        show_grid: false,
+        ..RenderOptions::default()
+    };
+    for (view, facing) in [
+        (StandardView::Top, 0.842_2),
+        (StandardView::Front, 0.421_1),
+        (StandardView::Right, 0.336_9),
+    ] {
+        let mut cam = OrbitCamera::default();
+        cam.set_standard_view(view);
+        cam.target_m = [0.0; 3];
+        let px = render_scene_with_options(&rd, &pkt, &cam, &cp, 64, 64, white, &opts, None);
+        let red = f64::from(px.unwrap()[(32 * 64 + 32) * 4]);
+        let expected = 255.0 * 0.8 * (0.55 + 0.45 * facing);
+        assert!((red - expected).abs() <= 2.0, "{view:?}: {red}");
+    }
 }

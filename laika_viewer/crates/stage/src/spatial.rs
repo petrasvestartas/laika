@@ -34,6 +34,7 @@ impl Scene3 {
         s.doc.display.show_grid = false;
         s.doc.display.shadows = false;
         s.doc.display.ground_shadow = false;
+        s.doc.display.lighting = false;
         s.doc.camera.orthographic = true;
         s
     }
@@ -53,6 +54,7 @@ impl Scene3 {
         self.doc.display.show_grid = false;
         self.doc.display.shadows = false;
         self.doc.display.ground_shadow = false;
+        self.doc.display.lighting = false;
         self.doc.theme.viewport_bg = Rgba8::rgb(
             (bg[0].clamp(0.0, 1.0) * 255.0).round() as u8,
             (bg[1].clamp(0.0, 1.0) * 255.0).round() as u8,

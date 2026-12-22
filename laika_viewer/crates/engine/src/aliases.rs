@@ -63,6 +63,8 @@ pub static PHRASE_ALIASES: &[(&str, &str, &str)] = &[
     ("Grid Snap", "snap.grid", ""),
     ("Snap", "snap.mode", ""),
     ("Grid", "view.grid", ""),
+    ("Default", "view.display_mode", "default"),
+    ("Flat", "view.display_mode", "flat"),
     ("Shaded Edges", "view.display_mode", "shaded_edges"),
     ("Edges", "view.display_mode", "shaded_edges"),
     ("Shaded", "view.display_mode", "shaded"),

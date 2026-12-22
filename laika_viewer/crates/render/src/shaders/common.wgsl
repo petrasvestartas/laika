@@ -63,6 +63,12 @@ fn cofactor_normal(m: mat4x4<f32>, n: vec3<f32>) -> vec3<f32> {
     return select(vec3<f32>(0.0, 0.0, 1.0), world / len, len > 1.0e-8);
 }
 
+// Brightness of a surface with unit normal `n`: 0.55 edge-on to the light, 1.0 facing it. `abs`
+// lights both sides alike, so a flipped face is never dark.
+fn soft_light(n: vec3<f32>) -> f32 {
+    return 0.55 + 0.45 * abs(dot(n, frame.light_dir.xyz));
+}
+
 fn clip_planes_ok(world_rel: vec3<f32>) -> bool {
     let clip_cnt = min(u32(round(frame.cplane_origin.w)), 6u);
     for (var i = 0u; i < clip_cnt; i++) {

@@ -45,6 +45,7 @@ mod desktop {
             match arg.as_str() {
                 "--arctic" => out.cmds.push("view.arctic true".into()),
                 "--lit" | "--lighting" => out.cmds.push("view.lighting true".into()),
+                "--unlit" => out.cmds.push("view.lighting false".into()),
                 "--edl" => {
                     let v = it.next().ok_or("--edl expects a number")?;
                     out.cmds.push(format!("view.edl {v}"));
@@ -164,13 +165,13 @@ mod desktop {
         use super::*;
 
         #[test]
-        fn default_desktop_doc_starts_in_flat_unlit_shaded_edges_and_applies_flags() {
-            let cfg = parse_args(["--edl".into(), "0.4".into(), "--lit".into()]).unwrap();
+        fn default_desktop_doc_starts_in_softly_lit_shaded_edges_and_applies_flags() {
+            let cfg = parse_args(["--edl".into(), "0.4".into(), "--unlit".into()]).unwrap();
             let doc = build_initial_doc(&cfg).unwrap();
             assert_eq!(format!("{:?}", doc.display.style), "ShadedEdges");
-            assert!(doc.display.lighting && (doc.display.edl_strength - 0.4).abs() < 1e-5);
+            assert!(!doc.display.lighting && (doc.display.edl_strength - 0.4).abs() < 1e-5);
             let def = build_initial_doc(&DesktopArgs::default()).unwrap();
-            assert!(!def.display.lighting && !def.display.outlines && !def.display.shadows);
+            assert!(def.display.lighting && !def.display.outlines && !def.display.shadows);
         }
     }
 }

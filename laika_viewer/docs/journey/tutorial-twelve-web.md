@@ -311,7 +311,7 @@ Serve locally with `trunk serve --port 8770` and open `http://127.0.0.1:8770/?da
 | Workflow | Browser WebGPU (`trunk serve` / `window.wasmBindings`) | Desktop / Rust (`laika-viewer` / `Viewer`) |
 | --- | --- | --- |
 | **Default CAD view** | `http://127.0.0.1:8770/?data=off` | `-- assets/scenes/view_floor.yaml` or `Viewer::open(...)` |
-| **Lighting / Arctic** | `?lit=1`, `?arctic=1`, `A`, or `execute_command_json("view.arctic")` | `--lit`, `--arctic`, `A`, or `viewer.set_arctic(true)` |
+| **Lighting / Arctic** | `?lit=0`, `?arctic=1`, `A`, or `execute_command_json("view.arctic")` | `--unlit`, `--arctic`, `A`, or `viewer.set_arctic(true)` |
 | **Potree 2.0** | `?scene=...`, `open <url>/metadata.json`, or drop 3 files | `-- path/to/potree_dir --edl 0.35 --point-size 5` |
 | **CAD / scan files** | `?scene=`, `#session=<base64>`, `load_scene_bytes`, or drop | Positional paths, `open <path>`, `viewer.import(...)`, or drop |
 | **Exports & PNG** | `save`, `export`, `view.screenshot`, or `export_scene_laika()` | `save`, `export`, `view.screenshot`, `--capture`, or `viewer.save_png(...)` |

@@ -261,7 +261,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 - **Dual hit apertures and `GizmoNumberBox`:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit; releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap` to open `GizmoNumberBox`.
 - **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, calling `GizmoDragSession::cancel` before entering 2-finger pan and zoom.
 
-### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:49:89`, `crates/ui-egui/src/viewport.rs:145:180`, `crates/ui-egui/src/viewport_sync.rs:114:159`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:99:113`, `crates/ui-egui/src/workbench.rs:213:264`, `apps/laika-viewer/src/main.rs:39:93`)
+### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:49:89`, `crates/ui-egui/src/viewport.rs:145:180`, `crates/ui-egui/src/viewport_sync.rs:114:159`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:99:113`, `crates/ui-egui/src/workbench.rs:213:264`, `apps/laika-viewer/src/main.rs:39:94`)
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 49–89 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 28 · `viewport.rs`](#step-28-cratesui-eguisrcviewportrs).
@@ -306,10 +306,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 39–93 of `apps/laika-viewer/src/main.rs`. Type the full file in [Step 35 · `main.rs`](#step-35-appslaika-viewersrcmainrs).
+    Read-only excerpt: lines 39–94 of `apps/laika-viewer/src/main.rs`. Type the full file in [Step 35 · `main.rs`](#step-35-appslaika-viewersrcmainrs).
 
 ```rust
---8<-- "laika_viewer/apps/laika-viewer/src/main.rs:39:93"
+--8<-- "laika_viewer/apps/laika-viewer/src/main.rs:39:94"
 ```
 
 `ViewportTarget::new` constructs `FrameComposer` and wires both `composer.gpu.bind_group_layout()` and `composer.gpu.nurbs_bind_group_layout()` into `AsyncPicker::new`. When `frame_signature` changes or a pick is queued, `encode_and_submit` delegates the Reverse-Z CAD pass pipeline to `self.composer.encode_cad_frame` and appends `self.picker.encode_if_pending` in one `wgpu::CommandEncoder`. In `viewport_sync.rs`, `sync_packet` updates the changed `InstanceRow`s in place whenever `geom_revision` is unchanged (a click only calls `doc.touch_flags()`: the refresh finds the selection change itself, and `SceneGpu::upload` writes only those rows) and exposes `draw_passive_rect` for Stage's left 3D pane. `StageIntegration` (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`) lets `LaikaWorkbench` host Stage decks, intercept `Stage <deck>` commands, and surface `Stage` option chips without coupling `ui-egui` to `laika-viewer-stage`, while `entity_label_anchor_mm` reads `p.row_world_bounds(row)` in `O(1)`. `apps/laika-viewer/src/main.rs` parses scene paths alongside `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and 4-frame `--capture <out.png>`.
@@ -623,7 +623,7 @@ Defines the native `laika-viewer` binary linking `model`, `doc`, `io`, `engine`,
 
 ### Step 35 · `apps/laika-viewer/src/main.rs`
 
-Opens CAD and Potree scenes in a `1360 × 840` desktop window with `--lit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and `--capture` flags.
+Opens CAD and Potree scenes in a `1360 × 840` desktop window with `--lit`, `--unlit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and `--capture` flags.
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs"

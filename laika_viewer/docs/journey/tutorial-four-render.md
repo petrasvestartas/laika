@@ -175,7 +175,7 @@ Interactive CAD viewports redraw at `60–120 Hz` during camera orbits and Gumba
 --8<-- "laika_viewer/crates/render/src/device.rs:113:221"
 ```
 
-- **`FrameUniform` (`19 × 16 B = 304 B`, `@group(0) @binding(0)`):** Packs `(eye_mm - anc, style.code())` in `eye_rel`, `([0.4851, -0.3790, 0.7880], opacity)` in `light_dir`, `(vw, vh, grid_step_mm, major_every)` in `viewport_px`, `[lighting, backfaces, ±dpr, point_size]` in `view_flags` (negative `-dpr` hides surface edges while preserving `abs(dpr)`), and rebases up to `MAX_CLIP_PLANES = 6` half-spaces in `f64` via `dr = d + u · anc`.
+- **`FrameUniform` (`19 × 16 B = 304 B`, `@group(0) @binding(0)`):** Packs `(eye_mm - anc, style.code())` in `eye_rel`, `([0.3369, -0.4211, 0.8422], opacity)` in `light_dir`, `(vw, vh, grid_step_mm, major_every)` in `viewport_px`, `[lighting, backfaces, ±dpr, point_size]` in `view_flags` (negative `-dpr` hides surface edges while preserving `abs(dpr)`), and rebases up to `MAX_CLIP_PLANES = 6` half-spaces in `f64` via `dr = d + u · anc`.
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 13–43 of `crates/render/src/packet.rs`. Type the full file in [Step 22 · `packet.rs`](#step-22-cratesrendersrcpacketrs).
@@ -232,26 +232,27 @@ A drag, a click or a layer toggle changes a few rows of `instance_buf` (`112 B` 
 - **`SolidBlocks`:** the visible solid world box (`solid_bounds`, `solid_min_z_mm`) is kept in a binary tree over `8`-row leaves. A changed row re-reduces its leaf and its ancestors, and the root is the same min and max as one pass over every row, also when a moved row shrinks the box.
 - **`placement_revision`:** a packet advances it only when a row moved or changed visibility. `RealisticPass` keys its scene bounds and `ShadowKey` by `ScenePacket::placement_key()`, and the `Arctic` footprint follows it too, so selection, hover and colour edits keep the cached shadow map while a move redraws it.
 
-### Shared `common.wgsl` header, `3×3` cofactor normals & `mesh.wgsl` (`crates/render/src/shaders/common.wgsl:3:76`, `crates/render/src/shaders/mesh.wgsl:40:136`)
+### Shared `common.wgsl` header, `3×3` cofactor normals & `mesh.wgsl` (`crates/render/src/shaders/common.wgsl:3:82`, `crates/render/src/shaders/mesh.wgsl:40:130`)
 
 Every geometry, clipping, and picking shader reads the same `@group(0)` bindings (`frame`, `instances`, `translations`), instance bitflags, `3×3` cofactor normal transform, and 6-plane `clip_planes_ok` predicate. Factoring those definitions into `common.wgsl` and composing shader sources with `concat!(include_str!(...))` in `shaders.rs` keeps WGSL structs synchronized across passes.
 
 ![3×3 cofactor normal transform under non-uniform scale and camera-rebased half-space clipping](../screenshots/tutorials/explain-04-cofactor-clip.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 3–76 of `crates/render/src/shaders/common.wgsl`. Type the full file in [Step 3 · `common.wgsl`](#step-3-cratesrendersrcshaderscommonwgsl).
+    Read-only excerpt: lines 3–82 of `crates/render/src/shaders/common.wgsl`. Type the full file in [Step 3 · `common.wgsl`](#step-3-cratesrendersrcshaderscommonwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/common.wgsl:3:76"
+--8<-- "laika_viewer/crates/render/src/shaders/common.wgsl:3:82"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 40–136 of `crates/render/src/shaders/mesh.wgsl`. Type the full file in [Step 5 · `mesh.wgsl`](#step-5-cratesrendersrcshadersmeshwgsl).
+    Read-only excerpt: lines 40–130 of `crates/render/src/shaders/mesh.wgsl`. Type the full file in [Step 5 · `mesh.wgsl`](#step-5-cratesrendersrcshadersmeshwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/mesh.wgsl:40:136"
+--8<-- "laika_viewer/crates/render/src/shaders/mesh.wgsl:40:130"
 ```
 
+- **Default shading (`soft_light`):** `brightness = 0.55 + 0.45 · |n · L|`. `n` is the surface normal and `L` is one light fixed to the world. `|n · L|` is `1` when the face points at the light and `0` when it is edge-on, so a box shows three calm tones and nothing is darker than `55%` of its colour. The absolute value lights both sides alike.
 - **Cofactor normal & mirrored winding:** Under non-uniform scaling or reflection, surface normals transform by the cofactor matrix `(c1 × c2) · nx + (c2 × c0) · ny + (c0 × c1) · nz` without matrix inversion. `eff_front = front != (in.mirrored != 0u)` (`det < 0`) restores outward orientation under mirror transforms and tints cut open-shell backfaces `55%` toward terracotta `vec3(0.76, 0.34, 0.28)`.
 
 ### GPU frustum culling: `chunk_visible`, two-level scan, full-buffer fallback & order-preserving compaction (`crates/render/src/cull.rs:29:73`, `crates/render/src/shaders/cull.wgsl:54:79`, `89:202`)
@@ -520,17 +521,17 @@ Both polygonal `StrokeSegment` wires (`ribbon.wgsl`) and shader-evaluated NURBS 
 
 - **Unit-pixel-square `box_cdf` & 2-tap `plane_z`:** `band_area(d, hw, g)` integrates the exact overlap of pixel square `[-0.5, +0.5]²` with a stroke of half-width `hw` along normal `g` (`FILTER_REACH = 0.70711`). `vs_main` culls solid creases whose `oct16×2` adjacent normals both face away (`dot < -0.035`), and `plane_z` extrapolates cliff-guarded depth slopes from `centre ± nrm · reach` so coplanar board seams stay crisp without pushing solid triangles backward.
 
-### `4`-vertex `TriangleStrip` Potree splats & `EdlPass` Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:60:189`, `crates/render/src/edl.rs:187:227`, `crates/render/src/shaders/clip.wgsl:179:212`)
+### `4`-vertex `TriangleStrip` Potree splats & `EdlPass` Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:60:188`, `crates/render/src/edl.rs:187:227`, `crates/render/src/shaders/clip.wgsl:178:211`)
 
 Unlit LiDAR and photogrammetry scans read as flat colour washes unless depth discontinuities between neighboring splat layers are shaded. `point.wgsl` expands each `MarkerDot` as a 4-corner `TriangleStrip` quad, and `EdlPass` (`edl.rs`) isolates point-cloud depth in `cloud_depth_tex` so logarithmic Eye-Dome Lighting never darkens CAD backgrounds or silhouettes.
 
 ![Integer pixel-snapped Potree splat discs and scale-invariant Reverse-Z Eye-Dome Lighting](../screenshots/tutorials/explain-04-potree-edl.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 60–189 of `crates/render/src/shaders/point.wgsl`. Type the full file in [Step 9 · `point.wgsl`](#step-9-cratesrendersrcshaderspointwgsl).
+    Read-only excerpt: lines 60–188 of `crates/render/src/shaders/point.wgsl`. Type the full file in [Step 9 · `point.wgsl`](#step-9-cratesrendersrcshaderspointwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:60:189"
+--8<-- "laika_viewer/crates/render/src/shaders/point.wgsl:60:188"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -541,10 +542,10 @@ Unlit LiDAR and photogrammetry scans read as flat colour washes unless depth dis
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 179–212 of `crates/render/src/shaders/clip.wgsl`. Type the full file in [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl).
+    Read-only excerpt: lines 178–211 of `crates/render/src/shaders/clip.wgsl`. Type the full file in [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:179:212"
+--8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:178:211"
 ```
 
 - **4-corner `TriangleStrip` splats (`point.wgsl`):** `point_pipe` draws `0..4` per point with bit tests `(corner & 1u)` and `(corner & 2u)`, snapping negative world-spacing splats (`d.radius_px < 0`) to integer `[px_i - ir, px_i + ir + 1]` boxes (`alpha = 1.0`) and tagging smooth-ringed CAD `Point` markers with `alpha = 0.5`.
@@ -618,10 +619,10 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 95–177 of `crates/render/src/shaders/clip.wgsl`. Type the full file in [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl).
+    Read-only excerpt: lines 95–176 of `crates/render/src/shaders/clip.wgsl`. Type the full file in [Step 11 · `clip.wgsl`](#step-11-cratesrendersrcshadersclipwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:95:177"
+--8<-- "laika_viewer/crates/render/src/shaders/clip.wgsl:95:176"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"

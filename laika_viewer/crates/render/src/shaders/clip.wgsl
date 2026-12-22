@@ -165,8 +165,7 @@ fn fs_cap(@builtin(position) pos: vec4<f32>) -> CapOut {
         fill_col = vec3<f32>(0.83, 0.83, 0.82) * dome * (1.0 - 0.09 * hatch);
     } else {
         let base_cap = vec3<f32>(0.80, 0.62, 0.56);
-        let ndl = 0.62 + 0.38 * max(dot(n_cap, normalize(frame.light_dir.xyz)), 0.0);
-        let lit_cap = select(base_cap, base_cap * ndl, frame.view_flags.x > 0.5);
+        let lit_cap = select(base_cap, base_cap * soft_light(n_cap), frame.view_flags.x > 0.5);
         fill_col = lit_cap * (1.0 - 0.12 * hatch);
     }
     if (selected) {

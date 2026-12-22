@@ -62,7 +62,7 @@ impl Default for RenderOptions {
             opacity: 1.0,
             show_grid: true,
             show_edges: true,
-            lighting: false,
+            lighting: true,
             backfaces: false,
             outlines: false,
             outline_px: 0.5,
@@ -193,7 +193,7 @@ impl FrameUniform {
         Self {
             view_proj: cam.view_proj_anchored(vw / vh, anc),
             eye_rel: v3w(rel(eye), opts.style.code()),
-            light_dir: [0.485_1, -0.379_0, 0.788_0, opts.opacity.clamp(0.05, 1.0)],
+            light_dir: [0.336_9, -0.421_1, 0.842_2, opts.opacity.clamp(0.05, 1.0)],
             viewport_px: [vw as f32, vh as f32, step, maj],
             section_plane: clip_planes[0],
             cplane_origin: v3w(rel(cp.origin_mm), cnt as f32),
