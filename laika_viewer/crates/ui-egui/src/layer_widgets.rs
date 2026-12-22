@@ -121,33 +121,6 @@ pub fn draw_vis_icon(
     })
 }
 
-/// Clickable `Element features` row: a yellow circle when the outlines are shown, empty when not.
-pub fn draw_features_switch(
-    ui: &mut egui::Ui,
-    shown: bool,
-    row_h: f32,
-    tokens: &ThemeTokens,
-) -> Response {
-    let ink = to_color32(tokens.ink_primary);
-    let size = Vec2::new(ui.available_width(), row_h);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if shown {
-        to_color32(tokens.lamp_lit)
-    } else {
-        Color32::TRANSPARENT
-    };
-    let cell = Rect::from_min_size(rect.min, Vec2::splat(row_h));
-    let center = icon_center(ui, cell);
-    let radius = 4.0 * row_h / 18.0;
-    let painter = ui.painter();
-    painter.circle(center, radius, fill, icon_line(&resp, ink));
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let text_at = center + Vec2::new(row_h * 0.7, 0.0);
-    let align = egui::Align2::LEFT_CENTER;
-    painter.text(text_at, align, "Element features", font, ink);
-    resp.on_hover_text("Show or hide the joint, cut and drill outlines of elements")
-}
-
 /// Paint the padlock: closed and solid when locked (by itself or by a parent), open when free.
 pub fn draw_lock_icon(
     ui: &mut egui::Ui,

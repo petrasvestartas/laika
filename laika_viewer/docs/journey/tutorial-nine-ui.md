@@ -114,22 +114,22 @@ pub use laika_viewer_ui_egui as ui;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:17:113`, `crates/ui-egui/src/layers_panel.rs:36:137`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:15:107`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:35:127`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:15:107`)
 
 ![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 17–113 of `crates/ui-egui/src/layer_rollup.rs`. Type the full file in [Step 10 · `layer_rollup.rs`](#step-10-cratesui-eguisrclayer_rolluprs).
+    Read-only excerpt: lines 16–98 of `crates/ui-egui/src/layer_rollup.rs`. Type the full file in [Step 10 · `layer_rollup.rs`](#step-10-cratesui-eguisrclayer_rolluprs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs:17:113"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs:16:98"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 36–137 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 14 · `layers_panel.rs`](#step-14-cratesui-eguisrclayers_panelrs).
+    Read-only excerpt: lines 35–127 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 14 · `layers_panel.rs`](#step-14-cratesui-eguisrclayers_panelrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:36:137"
+--8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:35:127"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -146,7 +146,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 --8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:15:107"
 ```
 
-When an element carries joint, cut or drill outlines, the panel starts with an `Element features` row: an empty circle while the outlines are hidden (the default), yellow while they are shown. A click on it runs the same `element.interactions` command as typing `Element Features`.
+The panel lists only layers and their objects. Joint, cut and drill outlines belong to the elements themselves, so typing `Element Features` in the command line is the way to show them.
 
 To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_layers_panel` caches `Rc<LayerRollup>` keyed by `self.doc.revision`, computing `vis_map`, `lock_map`, `sel_set`, and subtree `(total, selectable, selected)` `LayerStats` in one `O(N)` pass without cloning `EntityRecord`s. Inside each expanded layer, `draw_layer_object_rows` computes the visible `[first..last]` index window from `(clip - y0) / row_h`, allocates exact top (`first * row_h`) and bottom (`(len - last) * row_h`) spacer rects, and lays out widgets only for visible rows. `draw_graph_section` likewise caches `Rc<[(String, String)]>` by revision, uses `ScrollArea::show_rows`, and resolves edge endpoints in `O(1)` via `doc.record_by_guid`.
 
