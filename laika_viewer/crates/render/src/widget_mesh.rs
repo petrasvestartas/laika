@@ -34,7 +34,7 @@ const SHAFT_R: f32 = 1.1;
 const TIP_LEN: f32 = 12.0;
 const TIP_R: f32 = 4.0;
 const BALL_R: f32 = 3.5;
-const RING_R: f32 = 0.9;
+const RING_R: f32 = 1.35;
 const HUB_R: f32 = 4.0;
 const TILE_MAX_PX: f64 = 1024.0;
 
