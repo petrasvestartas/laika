@@ -195,7 +195,7 @@ pub fn paint_osnap_badge(painter: &egui::Painter, at: egui::Pos2, kind: SnapKind
     painter.circle_filled(at, 1.8, amber);
 
     let ink = egui::Color32::from_rgb(22, 24, 26);
-    let font = egui::FontId::proportional(12.5);
+    let font = egui::FontId::proportional(crate::theme::TEXT_PX);
     let galley = painter.layout_no_wrap(kind.badge_label().into(), font, ink);
     let (w, h) = (galley.size().x + 10.0, galley.size().y + 5.0);
     let tag =

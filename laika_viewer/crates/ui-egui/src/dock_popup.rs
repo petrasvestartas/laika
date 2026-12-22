@@ -4,7 +4,7 @@
 use crate::command_dock::{DockKeyInput, move_cursor_to_end};
 use crate::completion::{CompletionItem, resolve_submitted_line_with};
 use crate::stage_ext::ExtraVerb;
-use crate::theme::to_color32;
+use crate::theme::{TEXT_PX, to_color32};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{
     self, Align2, Area, Color32, FontId, Frame, Id, Margin, Order, ScrollArea, Stroke,
@@ -23,8 +23,8 @@ impl LaikaWorkbench {
             let cy = resp.rect.center().y;
             ui.painter().vline(
                 resp.rect.left(),
-                (cy - 7.0)..=(cy + 7.0),
-                Stroke::new(1.5_f32, ink),
+                (cy - 6.0)..=(cy + 6.0),
+                Stroke::new(1.0_f32, ink),
             );
             return;
         }
@@ -42,7 +42,7 @@ impl LaikaWorkbench {
             return;
         }
         let suffix = &item.display[typed.len()..];
-        let font = FontId::proportional(14.0);
+        let font = FontId::proportional(TEXT_PX);
         let w = ui.fonts_mut(|f| {
             f.layout_no_wrap(typed.to_owned(), font.clone(), ink)
                 .size()

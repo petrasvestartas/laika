@@ -4,12 +4,13 @@
 
 use crate::layer_actions::{LayerAction, LayerRollup, draw_inline_rename, layer_context_menu};
 use crate::layer_widgets::{
-    draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
+    draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_panel_toggle,
+    draw_vis_icon,
 };
 use crate::panel_layout::divider;
-use crate::theme::to_color32;
+use crate::theme::{CELL_GAP_PX, MARGIN_PX, ROW_PX, to_color32};
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, Frame, Panel, ScrollArea, TextStyle};
+use eframe::egui::{self, Frame, Panel, ScrollArea};
 use laika_viewer_model::LayerId;
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -62,28 +63,31 @@ impl LaikaWorkbench {
         let fill = to_color32(self.doc.theme.cell_bg);
         let mut actions: Vec<LayerAction> = Vec::new();
 
+        let margin = egui::Margin::symmetric(MARGIN_PX as i8, 4);
         let shown = panel
             .exact_size(width)
             .show_separator_line(false)
-            .frame(Frame::new().fill(fill).inner_margin(4))
+            .frame(Frame::new().fill(fill).inner_margin(margin))
             .resizable(false)
             .show_inside(root, |ui| {
                 ui.set_min_width(ui.available_width());
-                let btn = ui.add(egui::Button::new(if hidden { "+" } else { "–" }).frame(false));
-                if btn.on_hover_text("Collapse or expand panel").clicked() {
+                ui.spacing_mut().item_spacing = egui::vec2(CELL_GAP_PX, 0.0);
+                ui.spacing_mut().interact_size.y = ROW_PX;
+                ui.spacing_mut().button_padding.y = 0.0;
+                if draw_panel_toggle(ui, !hidden, &self.doc.theme).clicked() {
                     self.ui_state.layout.layers_hidden = !hidden;
                     ui.ctx().request_repaint();
                 }
                 if hidden {
                     return;
                 }
-                let top = ui.max_rect().center_top() + egui::vec2(0.0, 9.0);
-                let cell = egui::Rect::from_center_size(top, egui::vec2(36.0, 16.0));
+                let top = ui.max_rect().center_top() + egui::vec2(0.0, ROW_PX * 0.5);
+                let cell = egui::Rect::from_center_size(top, egui::vec2(36.0, ROW_PX));
                 self.layers_grip(ui, cell);
-                let h = ui.text_style_height(&TextStyle::Body).max(18.0);
+                let h = ROW_PX;
                 let edge_total = self.doc.session.graph.number_of_edges();
                 let has_graph = edge_total > 0;
-                let rest = (ui.available_height() - if has_graph { h + 4.0 } else { 0.0 }).max(0.0);
+                let rest = (ui.available_height() - if has_graph { h } else { 0.0 }).max(0.0);
                 let graph_open = has_graph && self.layers_ui.graph_open;
                 let graph_h = if graph_open {
                     let wanted = self.ui_state.layout.graph_height.unwrap_or(rest * 0.4);
@@ -106,9 +110,6 @@ impl LaikaWorkbench {
                     .max_height(tree_h)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.spacing_mut().interact_size.y = h;
-                        ui.spacing_mut().button_padding.y = 0.0;
                         for &rid in &rollup.roots {
                             self.draw_layer_subtree(ui, rid, 0, h, &rollup, &mut actions);
                         }
@@ -116,7 +117,8 @@ impl LaikaWorkbench {
 
                 if graph_open {
                     let y = ui.cursor().top();
-                    let line = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y..=y);
+                    let across = ui.max_rect().x_range().expand(MARGIN_PX);
+                    let line = egui::Rect::from_x_y_ranges(across, y..=y);
                     let resp = divider(ui, "graph-divider", line, &self.doc.theme);
                     if resp.dragged() {
                         let height = graph_h - resp.drag_delta().y;
@@ -167,14 +169,13 @@ impl LaikaWorkbench {
         let strip = ui.painter().add(egui::Shape::Noop);
 
         let line = ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.add_space((depth.min(8) as f32) * 10.0);
+            ui.add_space((depth.min(8) as f32) * 12.0);
             let arrow = draw_expand_arrow(ui, has_children.then_some(is_open), row_h, tokens);
             if arrow.clicked() && has_children && !self.layers_ui.expanded.remove(&lid) {
                 self.layers_ui.expanded.insert(lid);
             }
 
-            let name_w = (ui.available_width() - 3.0 * (row_h + 6.0)).max(24.0);
+            let name_w = (ui.available_width() - 3.0 * (row_h + CELL_GAP_PX)).max(24.0);
             if self
                 .layers_ui
                 .renaming

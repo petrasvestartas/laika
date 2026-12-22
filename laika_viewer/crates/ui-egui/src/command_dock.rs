@@ -4,14 +4,18 @@
 
 use crate::completion::{CompletionItem, active_option_chips_with, completion_choices_with};
 use crate::keys::key_to_command_char;
+use crate::layer_widgets::draw_panel_toggle;
 use crate::panel_layout::COMMAND_ROW_PX;
 use crate::stage_ext::StageIntegration;
-use crate::theme::to_color32;
+use crate::theme::{CELL_GAP_PX, MARGIN_PX, ROW_PX, TEXT_PX, to_color32};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{
     self, Align, Color32, CursorIcon, Event, FontId, Frame, Id, Key, Layout, Margin, Modifiers,
-    Panel, RichText, ScrollArea, Sense, Stroke, TextEdit,
+    Panel, RichText, ScrollArea, Sense, TextEdit,
 };
+
+/// Height of the line you type in: the closed command line without its margins.
+const INPUT_ROW_PX: f32 = COMMAND_ROW_PX - 8.0;
 
 pub const COMMAND_INPUT_ID: &str = "laika-command-input";
 
@@ -116,27 +120,31 @@ fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> DockKeyIn
     })
 }
 
-fn draw_history_pane(ui: &mut egui::Ui, history: &[String], border: Stroke, ink: Color32) {
-    let h = (ui.available_height() - 34.0).max(0.0);
+/// Past commands, starting at the same x as the word `Command:` below them.
+fn draw_history_pane(ui: &mut egui::Ui, history: &[String], ink: Color32) {
+    let h = (ui.available_height() - INPUT_ROW_PX).max(0.0);
+    let indent = Margin {
+        left: (ROW_PX + CELL_GAP_PX + 2.0) as i8,
+        ..Margin::ZERO
+    };
     ScrollArea::vertical()
         .id_salt("command-history")
         .auto_shrink([false, false])
         .stick_to_bottom(true)
         .max_height(h)
         .show(ui, |ui| {
-            ui.set_max_width(ui.available_width());
-            for line in history {
-                ui.add(egui::Label::new(RichText::new(line).color(ink)).wrap());
-            }
+            Frame::NONE.inner_margin(indent).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for line in history {
+                    ui.add(egui::Label::new(RichText::new(line).color(ink)).wrap());
+                }
+            });
         });
-    let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(r.x_range(), r.center().y, border);
 }
 
 impl LaikaWorkbench {
     pub(crate) fn show_bottom_command_dock(&mut self, root: &mut egui::Ui) {
         let t = self.doc.theme.clone();
-        let div = Stroke::new(t.stroke_hairline_px, to_color32(t.border_hairline));
         let (bg, ink, muted) = (
             to_color32(t.panel_bg),
             to_color32(t.ink_primary),
@@ -154,8 +162,8 @@ impl LaikaWorkbench {
         // In the browser the page's corner link covers the bottom right 20 px.
         let covered = cfg!(target_arch = "wasm32") && !on_top;
         let margin = Margin {
-            left: 6,
-            right: if covered { 26 } else { 6 },
+            left: MARGIN_PX as i8,
+            right: if covered { 22 } else { MARGIN_PX as i8 },
             ..Margin::same(4)
         };
         let (mut pending, mut cancel) = (None, false);
@@ -172,8 +180,9 @@ impl LaikaWorkbench {
             .show_separator_line(false)
             .frame(Frame::new().fill(bg).inner_margin(margin))
             .show_inside(root, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(CELL_GAP_PX, 0.0);
                 if self.ui_state.command_expanded {
-                    draw_history_pane(ui, &self.ui_state.history, div, ink);
+                    draw_history_pane(ui, &self.ui_state.history, ink);
                 }
 
                 let id = command_input_egui_id();
@@ -182,11 +191,15 @@ impl LaikaWorkbench {
                 row.set_top(row.bottom() - COMMAND_ROW_PX);
                 let keys = read_dock_keys(ui, id, row);
                 cancel |= keys.esc;
-                let size = egui::vec2(ui.available_width(), 22.0);
+                let size = egui::vec2(ui.available_width(), INPUT_ROW_PX);
                 ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                    let (cell, _) = ui.allocate_exact_size(egui::vec2(10.0, 20.0), Sense::hover());
+                    let (cell, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(ROW_PX), Sense::hover());
                     self.command_grip(ui, cell);
+                    ui.add_space(2.0);
                     ui.label(RichText::new("Command:").color(ink));
+                    ui.add_space(4.0);
+                    ui.spacing_mut().item_spacing.x = 6.0;
 
                     let chips = active_option_chips_with(&self.ui_state.command_input, extra);
                     for &(lbl, cmd) in chips {
@@ -195,13 +208,6 @@ impl LaikaWorkbench {
                                 egui::Label::new(RichText::new(lbl).strong()).sense(Sense::click()),
                             )
                             .on_hover_cursor(CursorIcon::PointingHand);
-                        if r.hovered() {
-                            ui.painter().hline(
-                                r.rect.x_range(),
-                                r.rect.bottom() - 1.0,
-                                Stroke::new(1.0_f32, ink),
-                            );
-                        }
                         if r.clicked() {
                             pending = Some(cmd.to_owned());
                         }
@@ -216,12 +222,12 @@ impl LaikaWorkbench {
                     } else {
                         "Type a command"
                     };
-                    let fw = (ui.available_width() - 28.0).max(40.0);
+                    let fw = (ui.available_width() - ROW_PX - 6.0).max(40.0);
                     let resp = ui.add_sized(
-                        [fw, 22.0],
+                        [fw, INPUT_ROW_PX],
                         TextEdit::singleline(&mut self.ui_state.command_input)
                             .id(id)
-                            .font(FontId::proportional(14.0))
+                            .font(FontId::proportional(TEXT_PX))
                             .vertical_align(Align::Center)
                             .frame(Frame::NONE)
                             .clip_text(true)
@@ -241,17 +247,8 @@ impl LaikaWorkbench {
                     if keys.esc {
                         resp.surrender_focus();
                     }
-                    let exp_lbl = if self.ui_state.command_expanded {
-                        "–"
-                    } else {
-                        "+"
-                    };
-                    if ui
-                        .button(exp_lbl)
-                        .on_hover_text("Collapse or expand history")
-                        .clicked()
-                    {
-                        self.ui_state.command_expanded = !self.ui_state.command_expanded;
+                    if draw_panel_toggle(ui, expanded, &t).clicked() {
+                        self.ui_state.command_expanded = !expanded;
                     }
                 });
                 if self.ui_state.completion_visible || keys.nav != 0 || keys.tab || keys.enter {

@@ -3,12 +3,13 @@
 
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
+use eframe::egui::emath::GuiRounding;
 use eframe::egui::{self, CursorIcon, Id, LayerId, Order, Rect, Response, Sense, Stroke, Vec2};
 use laika_viewer_model::ThemeTokens;
 use serde::{Deserialize, Serialize};
 
 /// Width of the strip that stays when the `Layers` panel is hidden.
-pub(crate) const HIDDEN_LAYERS_PX: f32 = 28.0;
+pub(crate) const HIDDEN_LAYERS_PX: f32 = 36.0;
 /// Height of the command line without its history.
 pub(crate) const COMMAND_ROW_PX: f32 = 30.0;
 /// A divider is drawn one pixel wide but can be grabbed over this distance.
@@ -87,26 +88,35 @@ pub(crate) fn divider(ui: &egui::Ui, id: &str, line: Rect, tokens: &ThemeTokens)
     let grab = line.expand2(grow * 0.5);
     let resp = ui.interact(grab, Id::new(id), Sense::click_and_drag());
     let resp = resp.on_hover_and_drag_cursor(cursor);
-    let stroke = if resp.hovered() || resp.dragged() {
-        Stroke::new(2.0_f32, to_color32(tokens.ink_primary))
+    // One screen pixel, moved to the middle of a pixel so it never blurs over two.
+    let pixel = 1.0 / ui.pixels_per_point();
+    let stroke = Stroke::new(pixel, to_color32(tokens.border_hairline));
+    let start = line.min.round_to_pixel_center(ui.pixels_per_point());
+    let end = if vertical {
+        egui::pos2(start.x, line.max.y)
     } else {
-        Stroke::new(1.0_f32, to_color32(tokens.ink_muted))
+        egui::pos2(line.max.x, start.y)
+    };
+    let start = if vertical {
+        egui::pos2(start.x, line.min.y)
+    } else {
+        egui::pos2(line.min.x, start.y)
     };
     let painter = ui.ctx().layer_painter(ui.layer_id());
-    painter.line_segment([line.min, line.max], stroke);
+    painter.line_segment([start, end], stroke);
     resp
 }
 
-/// Three dots that move a panel when dragged; they grow a little under the pointer.
-pub(crate) fn grip(ui: &egui::Ui, id: &str, cell: Rect, tokens: &ThemeTokens) -> Response {
+/// Three dots that move a panel when dragged.
+pub(crate) fn grip(
+    ui: &egui::Ui,
+    id: &str,
+    cell: Rect,
+    upright: bool,
+    tokens: &ThemeTokens,
+) -> Response {
     let resp = ui.interact(cell, Id::new(id), Sense::drag());
-    let active = resp.hovered() || resp.dragged();
-    let (radius, color) = if active {
-        (1.8, tokens.ink_primary)
-    } else {
-        (1.3, tokens.ink_muted)
-    };
-    let step = if cell.height() > cell.width() {
+    let step = if upright {
         Vec2::new(0.0, 5.0)
     } else {
         Vec2::new(5.0, 0.0)
@@ -114,7 +124,7 @@ pub(crate) fn grip(ui: &egui::Ui, id: &str, cell: Rect, tokens: &ThemeTokens) ->
     for offset in [-1.0, 0.0, 1.0] {
         let center = cell.center() + step * offset;
         ui.painter()
-            .circle_filled(center, radius, to_color32(color));
+            .circle_filled(center, 1.2, to_color32(tokens.ink_muted));
     }
     let cursor = if resp.dragged() {
         CursorIcon::Grabbing
@@ -140,11 +150,11 @@ impl LaikaWorkbench {
     /// to hide or show.
     pub(crate) fn layers_divider(&mut self, ui: &egui::Ui, panel: Rect) {
         let layout = &mut self.ui_state.layout;
-        // One pixel inside the panel, so the 3D view does not cover half of the line.
+        // The outermost pixel of the panel; the 3D view starts right beside it.
         let x = if layout.layers_on_left {
-            panel.right() - 1.0
+            panel.right() - 0.5
         } else {
-            panel.left() + 1.0
+            panel.left() + 0.5
         };
         let line = Rect::from_x_y_ranges(x..=x, panel.y_range());
         let resp = divider(ui, "layers-divider", line, &self.doc.theme);
@@ -167,9 +177,9 @@ impl LaikaWorkbench {
     pub(crate) fn command_divider(&mut self, ui: &egui::Ui, panel: Rect) {
         let layout = &mut self.ui_state.layout;
         let y = if layout.command_on_top {
-            panel.bottom() - 1.0
+            panel.bottom() - 0.5
         } else {
-            panel.top() + 1.0
+            panel.top() + 0.5
         };
         let line = Rect::from_x_y_ranges(panel.x_range(), y..=y);
         let resp = divider(ui, "command-divider", line, &self.doc.theme);
@@ -189,7 +199,7 @@ impl LaikaWorkbench {
 
     /// Dock the `Layers` panel on the half of the window where its grip is released.
     pub(crate) fn layers_grip(&mut self, ui: &egui::Ui, cell: Rect) {
-        let resp = grip(ui, "layers-grip", cell, &self.doc.theme);
+        let resp = grip(ui, "layers-grip", cell, false, &self.doc.theme);
         let Some(pointer) = resp.interact_pointer_pos() else {
             return;
         };
@@ -211,7 +221,7 @@ impl LaikaWorkbench {
 
     /// Dock the command line at the top or bottom, where its grip is released.
     pub(crate) fn command_grip(&mut self, ui: &egui::Ui, cell: Rect) {
-        let resp = grip(ui, "command-grip", cell, &self.doc.theme);
+        let resp = grip(ui, "command-grip", cell, true, &self.doc.theme);
         let Some(pointer) = resp.interact_pointer_pos() else {
             return;
         };

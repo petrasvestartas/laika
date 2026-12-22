@@ -2,7 +2,7 @@
 //! current-layer checkmark `✓` / visibility circle, padlock, outlined colour square, and `Faces`/`Edges`
 //! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
-use crate::theme::to_color32;
+use crate::theme::{ROW_PX, to_color32};
 use eframe::egui::{
     self, Color32, Popup, PopupCloseBehavior, Rect, Response, Sense, Shape, Stroke, Vec2,
 };
@@ -26,10 +26,9 @@ const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
     ],
 ];
 
-/// Outline of a row icon: a hairline, a little thicker under the pointer (the only hover sign).
-fn icon_line(cell: &Response, ink: Color32) -> Stroke {
-    let width_px = if cell.hovered() { 1.6_f32 } else { 1.0 };
-    Stroke::new(width_px, ink)
+/// Outline of a row icon.
+fn icon_line(ink: Color32) -> Stroke {
+    Stroke::new(1.0_f32, ink)
 }
 
 /// Cell centre moved onto the pixel grid, so hairlines stay sharp instead of blurring over two pixels.
@@ -68,6 +67,19 @@ pub(crate) fn paint_label(ui: &egui::Ui, cell: Rect, text: &str, ink: Color32) {
         .galley(egui::pos2(cell.left() + 2.0, top), galley, ink);
 }
 
+/// Paint the button that hides (`–`) or shows (`+`) a panel, in the same cell as the row icons.
+pub(crate) fn draw_panel_toggle(ui: &mut egui::Ui, open: bool, tokens: &ThemeTokens) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(ROW_PX), Sense::click());
+    let c = icon_center(ui, rect);
+    let line = icon_line(to_color32(tokens.ink_primary));
+    let (dx, dy) = (Vec2::new(4.0, 0.0), Vec2::new(0.0, 4.0));
+    ui.painter().line_segment([c - dx, c + dx], line);
+    if !open {
+        ui.painter().line_segment([c - dy, c + dy], line);
+    }
+    resp.on_hover_text("Collapse or expand")
+}
+
 /// Paint disclosure arrow (`Some(true)` = unfolded `▾`, `Some(false)` = folded `▸`, `None` = leaf spacer).
 pub fn draw_expand_arrow(
     ui: &mut egui::Ui,
@@ -75,17 +87,16 @@ pub fn draw_expand_arrow(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
     if let Some(open) = expanded {
-        let scale = row_h / 18.0;
         let c = icon_center(ui, rect);
-        let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
+        let at = |x: f32, y: f32| c + Vec2::new(x, y);
         let chevron = if open {
             vec![at(-4.0, -2.0), at(0.0, 2.0), at(4.0, -2.0)]
         } else {
             vec![at(-2.0, -4.0), at(2.0, 0.0), at(-2.0, 4.0)]
         };
-        let line = icon_line(&resp, to_color32(tokens.ink_primary));
+        let line = icon_line(to_color32(tokens.ink_primary));
         ui.painter().add(Shape::line(chevron, line));
     }
     resp.on_hover_text("Expand or collapse")
@@ -100,15 +111,14 @@ pub fn draw_vis_icon(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
-    let scale = row_h / 18.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
     let c = icon_center(ui, rect);
-    let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
     let ink = to_color32(tokens.ink_primary);
     if is_current {
         ui.painter().add(Shape::line(
             vec![at(-4.0, 0.0), at(-1.0, 3.0), at(4.0, -3.0)],
-            icon_line(&resp, ink),
+            icon_line(ink),
         ));
         return resp.on_hover_text("Current layer: new objects go here");
     }
@@ -117,13 +127,13 @@ pub fn draw_vis_icon(
     } else {
         ink
     };
-    let stroke = icon_line(&resp, stroke_col);
+    let stroke = icon_line(stroke_col);
     let fill = match (own_on, effective_on) {
         (true, true) => to_color32(tokens.lamp_lit),
         (true, false) => Color32::from_rgb(232, 220, 176),
         (false, _) => Color32::TRANSPARENT,
     };
-    ui.painter().circle(c, 4.0 * scale, fill, stroke);
+    ui.painter().circle(c, 4.0, fill, stroke);
     resp.on_hover_text(if own_on {
         "Hide object and children"
     } else {
@@ -139,13 +149,12 @@ pub fn draw_lock_icon(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
-    let scale = row_h / 18.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
     let c = icon_center(ui, rect);
-    let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
-    let stroke = icon_line(&resp, to_color32(tokens.ink_primary));
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let stroke = icon_line(to_color32(tokens.ink_primary));
     let locked = own_locked || effective_locked;
-    let body = Rect::from_min_max(at(-4.0, -0.5), at(4.0, 5.0));
+    let body = Rect::from_min_max(at(-4.0, -1.0), at(4.0, 5.0));
     let fill = if locked {
         stroke.color
     } else {
@@ -154,13 +163,13 @@ pub fn draw_lock_icon(
     ui.painter()
         .rect(body, 1.0, fill, stroke, egui::StrokeKind::Middle);
     // The bow: up the left side, half a circle over the top, and down the right side when locked.
-    let mut bow = vec![at(-2.5, -0.5)];
+    let mut bow = vec![at(-3.0, -1.0)];
     for step in 0..=8 {
         let angle = std::f32::consts::PI * (1.0 + step as f32 / 8.0);
-        bow.push(at(2.5 * angle.cos(), -2.5 + 2.5 * angle.sin()));
+        bow.push(at(3.0 * angle.cos(), -3.0 + 3.0 * angle.sin()));
     }
     if locked {
-        bow.push(at(2.5, -0.5));
+        bow.push(at(3.0, -1.0));
     }
     ui.painter().add(Shape::line(bow, stroke));
     resp.on_hover_text(if locked {
@@ -185,17 +194,17 @@ pub fn draw_color_swatch_popup(
         tokens.swatch_fallback.g,
         tokens.swatch_fallback.b,
     ];
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
     // Empty until a colour is chosen.
     let fill = match face_rgb {
         Some([r, g, b]) => Color32::from_rgb(r, g, b),
         None => Color32::TRANSPARENT,
     };
     ui.painter().rect(
-        Rect::from_center_size(icon_center(ui, rect), Vec2::splat(8.0 * row_h / 18.0)),
+        Rect::from_center_size(icon_center(ui, rect), Vec2::splat(8.0)),
         0.0,
         fill,
-        icon_line(&resp, to_color32(tokens.ink_primary)),
+        icon_line(to_color32(tokens.ink_primary)),
         egui::StrokeKind::Middle,
     );
     let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;

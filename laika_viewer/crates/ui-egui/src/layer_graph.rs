@@ -3,7 +3,7 @@
 
 use crate::layer_actions::LayerAction;
 use crate::layer_widgets::{draw_expand_arrow, draw_left_label, paint_label};
-use crate::theme::to_color32;
+use crate::theme::{CELL_GAP_PX, to_color32};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, ScrollArea, Sense};
 use laika_viewer_doc::RowChange;
@@ -25,7 +25,6 @@ impl LaikaWorkbench {
         let title = format!("Graph · {edge_total} edges");
         let open = self.layers_ui.graph_open;
         let header = ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
             let arrow = draw_expand_arrow(ui, Some(open), row_h, tokens);
             let label = draw_left_label(ui, ui.available_width(), row_h, &title, ink);
             arrow.union(label)
@@ -38,6 +37,9 @@ impl LaikaWorkbench {
         }
         let row_size = egui::vec2(ui.available_width(), row_h);
         let (titles, _) = ui.allocate_exact_size(row_size, Sense::hover());
+        // Both columns start where the text of the tree rows starts: one icon cell to the right.
+        let indent = row_h + CELL_GAP_PX;
+        let titles = titles.with_min_x(titles.left() + indent);
         let (from_cell, to_cell) = titles.split_left_right_at_fraction(0.5);
         paint_label(ui, from_cell, "From", muted);
         paint_label(ui, to_cell, "To", muted);
@@ -53,7 +55,6 @@ impl LaikaWorkbench {
             .id_salt("graph-edges")
             .auto_shrink([false, false])
             .show_rows(ui, row_h, edges.len(), |ui, range| {
-                ui.spacing_mut().item_spacing.y = 0.0;
                 for (u, v) in &edges[range] {
                     let (ra, rb) = (self.doc.record_by_guid(u), self.doc.record_by_guid(v));
                     let na = ra.map_or(u.as_str(), |r| &r.name);
@@ -62,7 +63,8 @@ impl LaikaWorkbench {
                         egui::vec2(ui.available_width(), row_h),
                         Sense::click(),
                     );
-                    let (from_cell, to_cell) = rr.split_left_right_at_fraction(0.5);
+                    let cells = rr.with_min_x(rr.left() + indent);
+                    let (from_cell, to_cell) = cells.split_left_right_at_fraction(0.5);
                     paint_label(ui, from_cell, na, ink);
                     paint_label(ui, to_cell, nb, ink);
                     let resp = resp.on_hover_text(format!("{na} → {nb}"));

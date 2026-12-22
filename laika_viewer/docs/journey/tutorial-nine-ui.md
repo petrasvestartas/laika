@@ -117,7 +117,7 @@ pub use laika_viewer_ui_egui as ui;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:35:140`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:16:76`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:36:142`, `crates/ui-egui/src/layer_actions.rs:173:264`, `crates/ui-egui/src/layer_graph.rs:16:78`)
 
 ![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
@@ -129,24 +129,24 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 35–140 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 15 · `layers_panel.rs`](#step-15-cratesui-eguisrclayers_panelrs).
+    Read-only excerpt: lines 36–142 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 15 · `layers_panel.rs`](#step-15-cratesui-eguisrclayers_panelrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:35:140"
+--8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:36:142"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 173–265 of `crates/ui-egui/src/layer_actions.rs`. Type the full file in [Step 13 · `layer_actions.rs`](#step-13-cratesui-eguisrclayer_actionsrs).
+    Read-only excerpt: lines 173–264 of `crates/ui-egui/src/layer_actions.rs`. Type the full file in [Step 13 · `layer_actions.rs`](#step-13-cratesui-eguisrclayer_actionsrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs:173:265"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs:173:264"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 16–76 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 14 · `layer_graph.rs`](#step-14-cratesui-eguisrclayer_graphrs).
+    Read-only excerpt: lines 16–78 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 14 · `layer_graph.rs`](#step-14-cratesui-eguisrclayer_graphrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:16:76"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:16:78"
 ```
 
 The panel lists only layers and their objects. Joint, cut and drill outlines belong to the elements themselves, so typing `Element Features` in the command line is the way to show them.
@@ -380,7 +380,7 @@ Embeds `NotoSans-Regular`, `NotoSansSymbols`, and `NotoSansSymbols2` subsets (`6
 
 ### Step 4 · `crates/ui-egui/src/theme.rs`
 
-Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1.5 px` caret in `apply_theme_tokens`.
+Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1 px` caret, and defines the one text size, row height, margin and cell gap that every panel shares, so their texts and icons line up.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"
@@ -444,7 +444,7 @@ Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row li
 
 ### Step 12 · `crates/ui-egui/src/layer_widgets.rs`
 
-Paints hairline (`1 px`) row icons, whose outline thickens under the pointer: tree chevrons, the visibility circle (yellow when shown), the padlock (closed and solid when locked), the colour square (empty until a colour is chosen), and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
+Paints hairline (`1 px`) row icons: tree chevrons, the visibility circle (yellow when shown), the padlock (closed and solid when locked), the colour square (empty until a colour is chosen), and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_widgets.rs"

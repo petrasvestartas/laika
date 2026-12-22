@@ -5,6 +5,15 @@ use crate::fonts::install_fonts;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Stroke, TextStyle, Vec2, Visuals};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 
+/// One text size for every panel, menu and the command line.
+pub(crate) const TEXT_PX: f32 = 12.0;
+/// Height of every panel row, and width of its square icon cells.
+pub(crate) const ROW_PX: f32 = 20.0;
+/// Free space left and right inside a panel.
+pub(crate) const MARGIN_PX: f32 = 8.0;
+/// Space between an icon cell and its neighbour.
+pub(crate) const CELL_GAP_PX: f32 = 2.0;
+
 pub fn to_color32(c: Rgba8) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
@@ -15,21 +24,16 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     ctx.set_theme(egui::Theme::Light);
 
     let mut style = (*ctx.global_style()).clone();
-    style
-        .text_styles
-        .insert(TextStyle::Body, FontId::proportional(14.0));
-    style
-        .text_styles
-        .insert(TextStyle::Button, FontId::proportional(13.5));
-    style
-        .text_styles
-        .insert(TextStyle::Monospace, FontId::proportional(13.5));
-    style
-        .text_styles
-        .insert(TextStyle::Small, FontId::proportional(12.0));
-    style
-        .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(14.5));
+    for text_style in [
+        TextStyle::Body,
+        TextStyle::Button,
+        TextStyle::Monospace,
+        TextStyle::Small,
+        TextStyle::Heading,
+    ] {
+        let font = FontId::proportional(TEXT_PX);
+        style.text_styles.insert(text_style, font);
+    }
 
     let r = tokens.corner_radius_px.round().clamp(0.0, 16.0) as u8;
     let cr = CornerRadius::same(r);
@@ -55,7 +59,7 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
     vis.window_corner_radius = cr;
     vis.selection.bg_fill = sel;
     vis.selection.stroke = Stroke::new(1.0_f32, ink);
-    vis.text_cursor.stroke = Stroke::new(1.5_f32, ink);
+    vis.text_cursor.stroke = Stroke::new(1.0_f32, ink);
     vis.text_cursor.blink = false;
     vis.indent_has_left_vline = false;
 

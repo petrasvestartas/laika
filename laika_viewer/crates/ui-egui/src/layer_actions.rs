@@ -7,7 +7,7 @@ pub(crate) use crate::layer_rollup::LayerRollup;
 use crate::layer_widgets::{
     draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
 };
-use crate::theme::to_color32;
+use crate::theme::{CELL_GAP_PX, to_color32};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Id, Key, Sense, Shape, TextEdit};
 use laika_viewer_model::{EntityId, LayerId};
@@ -201,10 +201,9 @@ impl LaikaWorkbench {
             let selected = rollup.sel_set.contains(&rec.id);
             let strip = ui.painter().add(Shape::Noop);
             let oline = ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                ui.add_space(((depth + 1).min(8) as f32) * 10.0);
+                ui.add_space(((depth + 1).min(8) as f32) * 12.0);
                 let _ = draw_expand_arrow(ui, None, row_h, tokens);
-                let w = (ui.available_width() - 3.0 * (row_h + 6.0)).max(24.0);
+                let w = (ui.available_width() - 3.0 * (row_h + CELL_GAP_PX)).max(24.0);
                 let r = draw_left_label(ui, w, row_h, &rec.name, ink).on_hover_ui(|ui| {
                     ui.label(format!("{} ({})", rec.name, rec.kind));
                 });
