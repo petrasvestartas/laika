@@ -183,6 +183,6 @@ Each step compiles; each names what it must not break. This is the original orde
 
 ## Expected viewer result
 
-The completed viewer has a command dock across the bottom and one right-hand layer tree with bulbs, selection locks and color swatches. Split keeps both face regions in the joined shell. The selected region has its gumball; Save/Open retains the edited geometry and layer settings. See the [phone layout](screenshots/extensions-workspace-current-phone.png).
+The completed viewer has a command dock across the bottom and one right-hand layer tree with visibility circles, lock triangles and color squares. Split keeps both face regions in the joined shell. The selected region has its gumball; Save/Open retains the edited geometry and layer settings. See the [phone layout](screenshots/extensions-workspace-current-phone.png).
 
 [![Full viewer result for extend roadmap](screenshots/extensions-workspace-current-desktop.png)](screenshots/extensions-workspace-current-desktop.png)

@@ -114,7 +114,7 @@ pub use laika_viewer_ui_egui as ui;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:17:113`, `crates/ui-egui/src/layers_panel.rs:36:138`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:15:107`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:17:113`, `crates/ui-egui/src/layers_panel.rs:36:137`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:15:107`)
 
 ![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
@@ -126,10 +126,10 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 36–138 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 14 · `layers_panel.rs`](#step-14-cratesui-eguisrclayers_panelrs).
+    Read-only excerpt: lines 36–137 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 14 · `layers_panel.rs`](#step-14-cratesui-eguisrclayers_panelrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:36:138"
+--8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:36:137"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -146,7 +146,7 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 --8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:15:107"
 ```
 
-When an element carries joint, cut or drill outlines, the panel shows an `Element features` checkbox, off by default; it runs the same `element.interactions` command as typing `Element Features`.
+When an element carries joint, cut or drill outlines, the panel starts with an `Element features` row: an empty circle while the outlines are hidden (the default), yellow while they are shown. A click on it runs the same `element.interactions` command as typing `Element Features`.
 
 To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_layers_panel` caches `Rc<LayerRollup>` keyed by `self.doc.revision`, computing `vis_map`, `lock_map`, `sel_set`, and subtree `(total, selectable, selected)` `LayerStats` in one `O(N)` pass without cloning `EntityRecord`s. Inside each expanded layer, `draw_layer_object_rows` computes the visible `[first..last]` index window from `(clip - y0) / row_h`, allocates exact top (`first * row_h`) and bottom (`(len - last) * row_h`) spacer rects, and lays out widgets only for visible rows. `draw_graph_section` likewise caches `Rc<[(String, String)]>` by revision, uses `ScrollArea::show_rows`, and resolves edge endpoints in `O(1)` via `doc.record_by_guid`.
 
@@ -433,7 +433,7 @@ Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row li
 
 ### Step 11 · `crates/ui-egui/src/layer_widgets.rs`
 
-Paints vector tree arrows, visibility bulbs, padlocks, and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
+Paints vector tree arrows, the visibility circle (yellow when shown), the lock triangle (dashed when locked), the outlined colour square, and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_widgets.rs"

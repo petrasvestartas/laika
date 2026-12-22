@@ -4,7 +4,8 @@
 
 use crate::layer_actions::{LayerAction, LayerRollup, draw_inline_rename, layer_context_menu};
 use crate::layer_widgets::{
-    draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
+    draw_color_swatch_popup, draw_expand_arrow, draw_features_switch, draw_left_label,
+    draw_lock_icon, draw_vis_icon,
 };
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
@@ -100,13 +101,11 @@ impl LaikaWorkbench {
                 };
 
                 if rollup.has_element_features {
-                    let mut shown = self.doc.display.element_interactions;
-                    let switch = ui.checkbox(&mut shown, "Element features");
-                    let hint = "Show the joint, cut and drill outlines of elements";
-                    if switch.on_hover_text(hint).changed() {
+                    let shown = self.doc.display.element_interactions;
+                    if draw_features_switch(ui, shown, h, &self.doc.theme).clicked() {
                         actions.push(LayerAction::Cmd(
                             "element.interactions",
-                            json!({ "enabled": shown }),
+                            json!({ "enabled": !shown }),
                         ));
                     }
                 }

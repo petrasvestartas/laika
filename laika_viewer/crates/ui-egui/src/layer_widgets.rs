@@ -1,5 +1,5 @@
 //! Vector-painted Session Viewer layer/object row widgets: disclosure triangle,
-//! current-layer checkmark `✓` / independent visibility bulb, padlock, and `Faces`/`Edges`
+//! current-layer checkmark `✓` / visibility circle, lock triangle, outlined colour square, and `Faces`/`Edges`
 //! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
 use crate::theme::to_color32;
@@ -77,7 +77,7 @@ pub fn draw_expand_arrow(
     resp.on_hover_text("Expand or collapse")
 }
 
-/// Paint Session Viewer checkmark `✓` (when `is_current`) or visibility lightbulb.
+/// Paint the current-layer checkmark `✓`, or the visibility circle: yellow when shown, empty when hidden.
 pub fn draw_vis_icon(
     ui: &mut egui::Ui,
     is_current: bool,
@@ -113,15 +113,7 @@ pub fn draw_vis_icon(
         (true, false) => Color32::from_rgb(232, 220, 176),
         (false, _) => Color32::TRANSPARENT,
     };
-    ui.painter()
-        .circle(at(0.0, -2.0), 4.0 * scale, fill, stroke);
-    for y in [3.0, 5.5] {
-        ui.painter().line_segment([at(-2.5, y), at(2.5, y)], stroke);
-    }
-    if !own_on {
-        ui.painter()
-            .line_segment([at(-6.0, 7.0), at(6.0, -8.0)], stroke);
-    }
+    ui.painter().circle(c, 5.0 * scale, fill, stroke);
     resp.on_hover_text(if own_on {
         "Hide object and children"
     } else {
@@ -129,7 +121,37 @@ pub fn draw_vis_icon(
     })
 }
 
-/// Paint Session Viewer padlock (`own_locked` = own lock, `effective_locked` = ancestor lock).
+/// Clickable `Element features` row: a yellow circle when the outlines are shown, empty when not.
+pub fn draw_features_switch(
+    ui: &mut egui::Ui,
+    shown: bool,
+    row_h: f32,
+    tokens: &ThemeTokens,
+) -> Response {
+    let ink = to_color32(tokens.ink_primary);
+    let size = Vec2::new(ui.available_width(), row_h);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, 0.0, to_color32(tokens.selection_bg));
+    }
+    let fill = if shown {
+        to_color32(tokens.lamp_lit)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let center = rect.left_center() + Vec2::new(row_h * 0.5, 0.0);
+    let radius = 5.0 * row_h / 18.0;
+    let painter = ui.painter();
+    painter.circle(center, radius, fill, Stroke::new(1.4_f32, ink));
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text_at = center + Vec2::new(row_h * 0.7, 0.0);
+    let align = egui::Align2::LEFT_CENTER;
+    painter.text(text_at, align, "Element features", font, ink);
+    resp.on_hover_text("Show or hide the joint, cut and drill outlines of elements")
+}
+
+/// Paint the lock triangle: dashed when locked (by itself or by a parent), solid when free.
 pub fn draw_lock_icon(
     ui: &mut egui::Ui,
     own_locked: bool,
@@ -147,28 +169,18 @@ pub fn draw_lock_icon(
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
     let stroke = Stroke::new(1.4_f32, to_color32(tokens.ink_primary));
     let locked = own_locked || effective_locked;
-    let fill = if locked {
-        to_color32(tokens.lock_closed)
+    let top = at(0.0, -5.5);
+    let left = at(-6.0, 4.5);
+    let right = at(6.0, 4.5);
+    // The outline ends where it starts, so the last side is drawn too.
+    let outline = vec![top, right, left, top];
+    if locked {
+        let (dash, gap) = (2.6 * scale, 2.2 * scale);
+        ui.painter()
+            .extend(Shape::dashed_line(&outline, stroke, dash, gap));
     } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect(
-        Rect::from_center_size(at(0.0, 2.5), Vec2::new(10.0, 8.0) * scale),
-        0.0,
-        fill,
-        stroke,
-        egui::StrokeKind::Inside,
-    );
-    let dx = if locked { 0.0 } else { 3.0 };
-    ui.painter().add(Shape::line(
-        vec![
-            at(-2.5 + dx, -1.5),
-            at(-2.5 + dx, -5.5),
-            at(2.5 + dx, -5.5),
-            at(2.5 + dx, -1.5),
-        ],
-        stroke,
-    ));
+        ui.painter().add(Shape::line(outline, stroke));
+    }
     resp.on_hover_text(if locked {
         "Unlock object and children"
     } else {
@@ -176,7 +188,7 @@ pub fn draw_lock_icon(
     })
 }
 
-/// Unframed colour swatch + `Faces`/`Edges` + `Original` + 9-swatch + RGB popup; returns `(edge_channel, rgb_or_original)`.
+/// Outlined colour square + `Faces`/`Edges` + `Original` + 9-swatch + RGB popup; returns `(edge_channel, rgb_or_original)`.
 pub fn draw_color_swatch_popup(
     ui: &mut egui::Ui,
     salt: u64,
@@ -197,10 +209,12 @@ pub fn draw_color_swatch_popup(
         ui.painter()
             .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
-    ui.painter().rect_filled(
-        Rect::from_center_size(rect.center(), Vec2::splat(row_h * 0.5)),
+    ui.painter().rect(
+        Rect::from_center_size(rect.center(), Vec2::splat(row_h * 0.56)),
         0.0,
         Color32::from_rgb(shown[0], shown[1], shown[2]),
+        Stroke::new(1.4_f32, to_color32(tokens.ink_primary)),
+        egui::StrokeKind::Middle,
     );
     let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;
     Popup::menu(&resp)
