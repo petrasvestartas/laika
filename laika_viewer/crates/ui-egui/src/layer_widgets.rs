@@ -2,10 +2,8 @@
 //! current-layer checkmark `✓` / visibility circle, padlock, outlined colour square, and `Faces`/`Edges`
 //! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
-use crate::theme::{ROW_PX, to_color32};
-use eframe::egui::{
-    self, Color32, Popup, PopupCloseBehavior, Rect, Response, Sense, Shape, Stroke, Vec2,
-};
+use crate::theme::{IconGrid, ROW_PX, to_color32};
+use eframe::egui::{self, Color32, Popup, PopupCloseBehavior, Rect, Response, Sense, Shape, Vec2};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 
 const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
@@ -25,16 +23,6 @@ const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
         ("Black", [35, 35, 35]),
     ],
 ];
-
-/// Outline of a row icon.
-fn icon_line(ink: Color32) -> Stroke {
-    Stroke::new(1.0_f32, ink)
-}
-
-/// Cell centre moved onto the pixel grid, so hairlines stay sharp instead of blurring over two pixels.
-fn icon_center(ui: &egui::Ui, rect: Rect) -> egui::Pos2 {
-    egui::emath::GuiRounding::round_to_pixel_center(rect.center(), ui.pixels_per_point())
-}
 
 /// Allocate a fixed-width clickable cell and paint left-aligned truncated black text inside it.
 pub fn draw_left_label(
@@ -70,12 +58,14 @@ pub(crate) fn paint_label(ui: &egui::Ui, cell: Rect, text: &str, ink: Color32) {
 /// Paint the button that hides (`–`) or shows (`+`) a panel, in the same cell as the row icons.
 pub(crate) fn draw_panel_toggle(ui: &mut egui::Ui, open: bool, tokens: &ThemeTokens) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(ROW_PX), Sense::click());
-    let c = icon_center(ui, rect);
-    let line = icon_line(to_color32(tokens.ink_primary));
-    let (dx, dy) = (Vec2::new(4.0, 0.0), Vec2::new(0.0, 4.0));
-    ui.painter().line_segment([c - dx, c + dx], line);
+    let grid = IconGrid::new(ui.pixels_per_point(), rect);
+    let line = grid.line(to_color32(tokens.ink_primary));
+    // Half a unit more on each side covers the pixels at both ends.
+    ui.painter()
+        .line_segment([grid.at(-4.5, 0.0), grid.at(4.5, 0.0)], line);
     if !open {
-        ui.painter().line_segment([c - dy, c + dy], line);
+        ui.painter()
+            .line_segment([grid.at(0.0, -4.5), grid.at(0.0, 4.5)], line);
     }
     resp.on_hover_text("Collapse or expand")
 }
@@ -89,14 +79,14 @@ pub fn draw_expand_arrow(
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
     if let Some(open) = expanded {
-        let c = icon_center(ui, rect);
-        let at = |x: f32, y: f32| c + Vec2::new(x, y);
+        let grid = IconGrid::new(ui.pixels_per_point(), rect);
+        let at = |x: f32, y: f32| grid.at(x, y);
         let chevron = if open {
             vec![at(-4.0, -2.0), at(0.0, 2.0), at(4.0, -2.0)]
         } else {
             vec![at(-2.0, -4.0), at(2.0, 0.0), at(-2.0, 4.0)]
         };
-        let line = icon_line(to_color32(tokens.ink_primary));
+        let line = grid.line(to_color32(tokens.ink_primary));
         ui.painter().add(Shape::line(chevron, line));
     }
     resp.on_hover_text("Expand or collapse")
@@ -112,13 +102,13 @@ pub fn draw_vis_icon(
     tokens: &ThemeTokens,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
-    let c = icon_center(ui, rect);
-    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let grid = IconGrid::new(ui.pixels_per_point(), rect);
+    let at = |x: f32, y: f32| grid.at(x, y);
     let ink = to_color32(tokens.ink_primary);
     if is_current {
         ui.painter().add(Shape::line(
             vec![at(-4.0, 0.0), at(-1.0, 3.0), at(4.0, -3.0)],
-            icon_line(ink),
+            grid.line(ink),
         ));
         return resp.on_hover_text("Current layer: new objects go here");
     }
@@ -127,13 +117,14 @@ pub fn draw_vis_icon(
     } else {
         ink
     };
-    let stroke = icon_line(stroke_col);
+    let stroke = grid.line(stroke_col);
     let fill = match (own_on, effective_on) {
         (true, true) => to_color32(tokens.lamp_lit),
         (true, false) => Color32::from_rgb(232, 220, 176),
         (false, _) => Color32::TRANSPARENT,
     };
-    ui.painter().circle(c, 4.0, fill, stroke);
+    ui.painter()
+        .circle(grid.center, 4.0 * grid.unit, fill, stroke);
     resp.on_hover_text(if own_on {
         "Hide object and children"
     } else {
@@ -150,9 +141,9 @@ pub fn draw_lock_icon(
     tokens: &ThemeTokens,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
-    let c = icon_center(ui, rect);
-    let at = |x: f32, y: f32| c + Vec2::new(x, y);
-    let stroke = icon_line(to_color32(tokens.ink_primary));
+    let grid = IconGrid::new(ui.pixels_per_point(), rect);
+    let at = |x: f32, y: f32| grid.at(x, y);
+    let stroke = grid.line(to_color32(tokens.ink_primary));
     let locked = own_locked || effective_locked;
     let body = Rect::from_min_max(at(-4.0, -1.0), at(4.0, 5.0));
     let fill = if locked {
@@ -161,7 +152,7 @@ pub fn draw_lock_icon(
         Color32::TRANSPARENT
     };
     ui.painter()
-        .rect(body, 1.0, fill, stroke, egui::StrokeKind::Middle);
+        .rect(body, grid.unit, fill, stroke, egui::StrokeKind::Middle);
     // The bow: up the left side, half a circle over the top, and down the right side when locked.
     let mut bow = vec![at(-3.0, -1.0)];
     for step in 0..=8 {
@@ -200,11 +191,12 @@ pub fn draw_color_swatch_popup(
         Some([r, g, b]) => Color32::from_rgb(r, g, b),
         None => Color32::TRANSPARENT,
     };
+    let grid = IconGrid::new(ui.pixels_per_point(), rect);
     ui.painter().rect(
-        Rect::from_center_size(icon_center(ui, rect), Vec2::splat(8.0)),
+        Rect::from_min_max(grid.at(-4.0, -4.0), grid.at(4.0, 4.0)),
         0.0,
         fill,
-        icon_line(to_color32(tokens.ink_primary)),
+        grid.line(to_color32(tokens.ink_primary)),
         egui::StrokeKind::Middle,
     );
     let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;

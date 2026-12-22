@@ -1,6 +1,7 @@
 //! Unit tests for the panel dividers (resize, hide, open) and the three-dot grips (move).
 
 use crate::panel_layout::{COMMAND_ROW_PX, HIDDEN_LAYERS_PX, PanelLayout};
+use crate::theme::IconGrid;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, pos2};
 use laika_viewer_doc::Document;
@@ -89,5 +90,29 @@ fn sizes_stay_valid_for_tiny_windows_and_broken_numbers() {
     for window in [0.0, 50.0, 4000.0] {
         assert!(layout.layers_px(window).is_finite());
         assert!(layout.command_px(true, window).is_finite());
+    }
+}
+
+#[test]
+fn icons_keep_whole_pixels_at_every_screen_scaling() {
+    for scaling in [1.0_f32, 1.25, 1.5, 1.75, 2.0, 2.625, 3.0] {
+        for row in 0..20 {
+            let corner = pos2(1187.3, 8.0 + 20.0 * row as f32);
+            let cell = egui::Rect::from_min_size(corner, egui::vec2(20.0, 20.0));
+            let grid = IconGrid::new(scaling, cell);
+            // Both borders of the horizontal line through the centre lie between two pixels.
+            for y in [-0.5, 0.5] {
+                let border = grid.at(0.0, y).y * scaling;
+                assert!(
+                    (border - border.round()).abs() < 0.01,
+                    "{scaling}: {border}"
+                );
+            }
+            let width = (grid.at(4.0, 0.0).x - grid.at(-4.0, 0.0).x) * scaling;
+            assert!(
+                (width - 8.0 * scaling.round()).abs() < 0.01,
+                "{scaling}: {width}"
+            );
+        }
     }
 }

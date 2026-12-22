@@ -72,6 +72,17 @@ fn plane_z(
     return z0 + gx * d.x + gy * d.y;
 }
 
+// Whether a line at depth `z_ax` lies just behind the outline of a nearer shape, which covers one
+// side of it only. Without this test, pixel steps along that outline let the line show as dashes.
+// A line whose own face shows on the other side needs a larger gap, so close steps keep theirs.
+fn covered_beside(z_ax: f32, z_neg: f32, z_pos: f32) -> bool {
+    // Depth change for one percent of the viewing distance; the parallel view spans 16 distances.
+    let percent = select(z_ax * 0.01, 0.01 / 16.0, frame.clip_opts.z > 0.5);
+    let nearer = max(z_neg, z_pos) - z_ax;
+    let farther = z_ax - min(z_neg, z_pos);
+    return nearer > 3.0 * percent || (nearer > 0.5 * percent && farther > 0.5 * percent);
+}
+
 fn tri_dist_px(p: vec2<f32>, p0: vec2<f32>, p1: vec2<f32>, p2: vec2<f32>) -> f32 {
     let e0 = p1 - p0;
     let e1 = p2 - p1;

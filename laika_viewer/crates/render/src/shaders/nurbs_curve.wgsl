@@ -232,7 +232,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let out_n = select(-nrm, nrm, s_off >= 0.0);
         let z_wing = select(z_straddle, plane_z(scene_depth, in.clip_pos.xy, centre, out_n, dims), abs(s_off) > 0.45);
         let fg_tol = max(z_ax * 2.5e-4, 2.5e-5);
-        if (z_ax < z_straddle || z_wing > z_ax + fg_tol) {
+        let covered = covered_beside(z_ax, z_neg, z_pos);
+        if (z_ax < z_straddle || z_wing > z_ax + fg_tol || covered) {
             discard;
         }
     } else {

@@ -501,7 +501,7 @@ Large point clouds and dense line drawings can exceed WebGPU's `256 MiB` per-buf
 
 - **Analytical `Su × Sv` surface quads (`nurbs_surf.wgsl`):** `vs_main` binary-searches `prefix_quads` (`find_surface_span`), maps `(quad_idx, corner ∈ 0..6)` to `(u, v) ∈ [u0, u1] × [v0, v1]`, evaluates rational `cox_de_boor` (`order ≤ 8`) and quotient-rule partials `du`, `dv`, steps `10⁻³` inward at degenerate poles (`|du × dv| ≤ 10⁻⁸`), and shades fragments with the same 6-plane `clip_planes_ok` discard and display styles as `mesh.wgsl`.
 
-### Shared `ribbon_aa.wgsl` analytical `band_area`, `plane_z` seams & `ribbon.wgsl` (`crates/render/src/shaders/ribbon_aa.wgsl:13:73`, `crates/render/src/shaders/ribbon.wgsl:210:255`)
+### Shared `ribbon_aa.wgsl` analytical `band_area`, `plane_z` seams & `ribbon.wgsl` (`crates/render/src/shaders/ribbon_aa.wgsl:13:73`, `crates/render/src/shaders/ribbon.wgsl:210:256`)
 
 Both polygonal `StrokeSegment` wires (`ribbon.wgsl`) and shader-evaluated NURBS curves (`nurbs_curve.wgsl`) render `9`-vertex screen-space capsules (`0..6` shaft, `6..9` optional arrowhead) that straddle solid faces without polygon depth-bias artifacts. Sharing `ribbon_aa.wgsl` gives both pipelines identical analytical coverage and tangent-plane depth visibility.
 
@@ -515,12 +515,13 @@ Both polygonal `StrokeSegment` wires (`ribbon.wgsl`) and shader-evaluated NURBS 
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 210–255 of `crates/render/src/shaders/ribbon.wgsl`. Type the full file in [Step 8 · `ribbon.wgsl`](#step-8-cratesrendersrcshadersribbonwgsl).
+    Read-only excerpt: lines 210–256 of `crates/render/src/shaders/ribbon.wgsl`. Type the full file in [Step 8 · `ribbon.wgsl`](#step-8-cratesrendersrcshadersribbonwgsl).
 
 ```wgsl
---8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:210:255"
+--8<-- "laika_viewer/crates/render/src/shaders/ribbon.wgsl:210:256"
 ```
 
+- **No dashes behind an outline (`covered_beside`):** An edge just behind the outline of a nearer beam is covered on one side only, so pixel steps used to let it show as short dashes. The function hides it when the covering shape is clearly nearer and the edge's own face is not visible on the other side.
 - **Unit-pixel-square `box_cdf` & 2-tap `plane_z`:** `band_area(d, hw, g)` integrates the exact overlap of pixel square `[-0.5, +0.5]²` with a stroke of half-width `hw` along normal `g` (`FILTER_REACH = 0.70711`). `vs_main` culls solid creases whose `oct16×2` adjacent normals both face away (`dot < -0.035`), and `plane_z` extrapolates cliff-guarded depth slopes from `centre ± nrm · reach` so coplanar board seams stay crisp without pushing solid triangles backward.
 
 ### `4`-vertex `TriangleStrip` Potree splats & `EdlPass` Eye-Dome Lighting (`crates/render/src/shaders/point.wgsl:60:188`, `crates/render/src/edl.rs:187:227`, `crates/render/src/shaders/clip.wgsl:178:211`)

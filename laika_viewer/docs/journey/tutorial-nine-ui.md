@@ -380,7 +380,7 @@ Embeds `NotoSans-Regular`, `NotoSansSymbols`, and `NotoSansSymbols2` subsets (`6
 
 ### Step 4 · `crates/ui-egui/src/theme.rs`
 
-Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1 px` caret, and defines the one text size, row height, margin and cell gap that every panel shares, so their texts and icons line up.
+Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1 px` caret, and defines the one text size, row height, margin and cell gap that every panel shares, so their texts and icons line up. `IconGrid` draws every icon on whole screen pixels, so icons keep one size and sharp lines at any screen scaling.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"

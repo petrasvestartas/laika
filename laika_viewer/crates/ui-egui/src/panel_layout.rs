@@ -1,7 +1,7 @@
 //! Window layout of the `Layers` panel and the command line: divider lines that resize or
 //! hide a panel, and three-dot grips that move it to the opposite side of the window.
 
-use crate::theme::to_color32;
+use crate::theme::{IconGrid, to_color32};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{self, CursorIcon, Id, LayerId, Order, Rect, Response, Sense, Stroke, Vec2};
@@ -116,15 +116,17 @@ pub(crate) fn grip(
     tokens: &ThemeTokens,
 ) -> Response {
     let resp = ui.interact(cell, Id::new(id), Sense::drag());
-    let step = if upright {
-        Vec2::new(0.0, 5.0)
-    } else {
-        Vec2::new(5.0, 0.0)
-    };
-    for offset in [-1.0, 0.0, 1.0] {
-        let center = cell.center() + step * offset;
+    let grid = IconGrid::new(ui.pixels_per_point(), cell);
+    for offset in [-4.0, 0.0, 4.0] {
+        let (x, y) = if upright {
+            (0.0, offset)
+        } else {
+            (offset, 0.0)
+        };
+        // A square dot fills whole pixels, so the three dots look the same.
+        let dot = Rect::from_min_max(grid.at(x - 0.5, y - 0.5), grid.at(x + 1.5, y + 1.5));
         ui.painter()
-            .circle_filled(center, 1.2, to_color32(tokens.ink_muted));
+            .rect_filled(dot, 0.0, to_color32(tokens.ink_muted));
     }
     let cursor = if resp.dragged() {
         CursorIcon::Grabbing

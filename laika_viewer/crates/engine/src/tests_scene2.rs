@@ -118,3 +118,71 @@ fn gpu_scene_v2_keeps_the_timber_floor_and_the_vault_byte_identical() {
     check(&rd, floor(), "timber floor");
     check(&rd, vault(), "NURBS vault");
 }
+
+/// `size`: edge of a square plate lying below a plate of `1000 mm`.
+fn plates(rd: &RenderDevice, size: Option<f64>, orthographic: bool) -> Vec<u8> {
+    let mut doc = Document::new();
+    let mut plate = |edge: f64, z: f64| {
+        let params = json!({"origin": [0.0, 0.0, z], "dx": edge, "dy": edge, "dz": 20.0});
+        run_by_id(&mut doc, "solid.box", &params).unwrap();
+    };
+    plate(1000.0, 0.0);
+    if let Some(edge) = size {
+        plate(edge, -600.0);
+    }
+    doc.selection.selected.clear();
+    doc.touch_flags();
+    let camera = OrbitCamera {
+        target_m: [0.0; 3],
+        distance_m: 4.0,
+        yaw_rad: 0.13,
+        pitch_rad: 1.56,
+        orthographic,
+        ..OrbitCamera::default()
+    };
+    let (pkt, _, _) = doc.build_scene_packet().unwrap();
+    let mut options = doc.display.to_render_options();
+    options.show_grid = false;
+    options.ground_shadow = false;
+    let mut composer = snapshot_composer(rd);
+    let (cp, bg) = (doc.cplane.clone(), ThemeTokens::wood_light().viewport_bg);
+    render_scene_on(
+        &mut composer,
+        rd,
+        &pkt,
+        &camera,
+        &cp,
+        [W, H],
+        bg,
+        &options,
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn an_edge_just_behind_a_nearer_outline_leaves_no_dashes() {
+    let Ok(rd) = RenderDevice::open_headless() else {
+        return;
+    };
+    // The lower plate ends a fraction of a pixel inside the outline of the upper one.
+    for (orthographic, sizes) in [
+        (true, [980.0, 988.0, 992.0]),
+        (false, [1130.0, 1138.0, 1146.0]),
+    ] {
+        let alone = plates(&rd, None, orthographic);
+        for size in sizes {
+            let both = plates(&rd, Some(size), orthographic);
+            let mut dashes = 0;
+            for (a, b) in alone.iter().zip(&both) {
+                if a.abs_diff(*b) > 40 {
+                    dashes += 1;
+                }
+            }
+            assert!(
+                dashes <= 8,
+                "{size} mm, parallel view {orthographic}: {dashes}"
+            );
+        }
+    }
+}

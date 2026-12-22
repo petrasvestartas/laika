@@ -2,7 +2,9 @@
 //! `egui::Visuals` (`AGENTS.md`: never hard-code colours, radii, or spacing in widgets).
 
 use crate::fonts::install_fonts;
-use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Stroke, TextStyle, Vec2, Visuals};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontId, Margin, Pos2, Rect, Stroke, TextStyle, Vec2, Visuals, pos2,
+};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 
 /// One text size for every panel, menu and the command line.
@@ -79,4 +81,35 @@ pub fn apply_theme_tokens(ctx: &egui::Context, tokens: &ThemeTokens) {
 
     style.visuals = vis;
     ctx.set_global_style(style);
+}
+
+/// Pixel grid of one icon. Icons are drawn on a grid of units, and a unit is a whole number of
+/// screen pixels, so every icon has the same size and sharp lines at any screen scaling.
+pub(crate) struct IconGrid {
+    pub(crate) center: Pos2,
+    /// Length of one unit in points; also the line width.
+    pub(crate) unit: f32,
+}
+
+impl IconGrid {
+    pub(crate) fn new(pixels_per_point: f32, cell: Rect) -> Self {
+        let unit_px = pixels_per_point.round().max(1.0);
+        // A line of odd width is sharp around the middle of a pixel, one of even width around
+        // the border between two pixels.
+        let middle = if unit_px % 2.0 == 1.0 { 0.5 } else { 0.0 };
+        let snap = |v: f32| ((v * pixels_per_point - middle).round() + middle) / pixels_per_point;
+        Self {
+            center: pos2(snap(cell.center().x), snap(cell.center().y)),
+            unit: unit_px / pixels_per_point,
+        }
+    }
+
+    /// The point `x` units right of and `y` units below the centre.
+    pub(crate) fn at(&self, x: f32, y: f32) -> Pos2 {
+        self.center + Vec2::new(x, y) * self.unit
+    }
+
+    pub(crate) fn line(&self, ink: Color32) -> Stroke {
+        Stroke::new(self.unit, ink)
+    }
 }
