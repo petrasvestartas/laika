@@ -252,9 +252,6 @@ impl eframe::App for LaikaWorkbench {
                     } else {
                         paint_fallback_cad_text(&painter, vp_rect, &self.doc, pkt);
                     }
-                    if let Some(msg) = &self.ui_state.loading_scene {
-                        crate::theme::paint_loading_badge(&painter, vp_rect, &self.doc.theme, msg);
-                    }
                 } else {
                     ui.centered_and_justified(|ui| {
                         ui.label("Initializing WebGPU viewport...");

@@ -56,8 +56,6 @@ pub struct UiState {
     pub active_osnap: Option<String>,
     #[serde(default)]
     pub active_box_mode: Option<String>,
-    #[serde(default)]
-    pub loading_scene: Option<String>,
     /// The scene was replaced and its shapes are not ready: keep the last picture on screen.
     #[serde(default)]
     pub preparing_scene: bool,
@@ -88,7 +86,6 @@ impl Default for UiState {
             stage_theme: None,
             active_osnap: None,
             active_box_mode: None,
-            loading_scene: None,
             preparing_scene: false,
             frames_rendered: 0,
         }

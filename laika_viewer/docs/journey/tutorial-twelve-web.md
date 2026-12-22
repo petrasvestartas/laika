@@ -81,32 +81,32 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 - **Ergonomic `Viewer` facade (`prelude.rs`, `viewer.rs`, `viewer_ops.rs`):** `use laika_viewer::prelude::*;` exposes `Viewer` builders (`add_box`, `add_sphere`, `add_cylinder`, `add_line`, `add_polyline`, `add_mesh`, `add_brep`, `add_nurbs_curve`, `add_nurbs_surface`, `add_point_cloud`, `add_text`, `add_clip_plane`), `run` / `run_id`, `set_view` (`ViewPreset`), and `fit_view`. `with_packet` reuses the cached `ScenePacket` across `pick_ray` and `pick_screen` (refreshing only `InstanceRow` transforms when `geom_revision` is unchanged), while `with_gpu` lazily opens a headless `RenderDevice` + `FrameComposer` on demand for `pick_gpu`, `render_rgba`, `render_png`, and `save_png`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 30–91 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
+    Read-only excerpt: lines 30–88 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
 
 ```rust
---8<-- "laika_viewer/src/web_api.rs:30:91"
+--8<-- "laika_viewer/src/web_api.rs:30:88"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 93–138 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
+    Read-only excerpt: lines 90–143 of `src/web_api.rs`. Type the full file in [Step 7 · `web_api.rs`](#step-7-srcweb_apirs).
 
 ```rust
---8<-- "laika_viewer/src/web_api.rs:93:138"
+--8<-- "laika_viewer/src/web_api.rs:90:143"
 ```
 
 - **Browser `#[wasm_bindgen]` embedding API (`src/web_api.rs`, `window.wasmBindings`):** Host web pages and Playwright tests can drive a mounted `<canvas id="canvas">` instance without custom JS wrappers by calling `execute_command_json(line)`, `load_scene_bytes(filename, bytes, append)`, `export_scene_laika()`, `scene_summary_json()`, `pick_viewport_json(x_css_px, y_css_px)`, `ui_state_json()`, and `reload_scene(url)`.
 
-### Concurrent `BootState` startup, DPR mapping, and `RELOAD_GEN` `hot_swap_scene` (`src/web_app.rs:23:229`)
+### Concurrent `BootState` startup, DPR mapping, and `RELOAD_GEN` `hot_swap_scene` (`src/web_app.rs:23:227`)
 
 ![WebAssembly asset layout, parallel scene preload, and immediate WebGPU UI shell timeline](../screenshots/tutorials/explain-12-cold-startup.png)
 
 ![Browser #canvas CSS, WebGPU backing buffer, and egui logical DPR coordinate mapping plus 3D rebased TeX overlays](../screenshots/tutorials/explain-12-web.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 23–229 of `src/web_app.rs`. Type the full file in [Step 6 · `web_app.rs`](#step-6-srcweb_apprs).
+    Read-only excerpt: lines 23–227 of `src/web_app.rs`. Type the full file in [Step 6 · `web_app.rs`](#step-6-srcweb_apprs).
 
 ```rust
---8<-- "laika_viewer/src/web_app.rs:23:229"
+--8<-- "laika_viewer/src/web_app.rs:23:227"
 ```
 
 - **Parallel shell and scene preload:** `apply_url_options(&mut doc, &search, false)` applies display and `?ortho=1` flags up front, and `spawn_local` starts `crate::scene::load` before `runner.start(...).await` opens WebGPU.
@@ -220,7 +220,7 @@ Configures Trunk `0.21.14` bundling (`public_url = "./"`, `no_sri = true`, port 
 
 ### Step 9 · `index.html`
 
-Shows `Loading viewer...` until the app has started, preloads `view_floor.yaml` and `view_floor.pb`, mounts `<canvas id="canvas">` with `data-wasm-opt="z"`, and copies `scenes`, `fonts`, and `decks` assets.
+Turns a loading ring until `data-laika-ready` is set (the browser animates it separately, so it keeps turning while Rust works), preloads `view_floor.yaml` and `view_floor.pb`, mounts `<canvas id="canvas">` with `data-wasm-opt="z"`, and copies `scenes`, `fonts`, and `decks` assets.
 
 ```html
 --8<-- "laika_viewer/index.html"
@@ -300,7 +300,7 @@ Implements `StageHost` (`StageIntegration`), driving 3D-Left / 2D-Right `Scene3`
 
 ### Step 19 · `src/web_loading.rs`
 
-Prepares a newly opened scene in `25 ms` slices behind a `Loading scene... 45%` badge, then shows it and sets `data-laika-ready`.
+Prepares a newly opened scene in `25 ms` slices while the page turns its loading ring, then shows it and sets `data-laika-ready`.
 
 ```rust
 --8<-- "laika_viewer/src/web_loading.rs"

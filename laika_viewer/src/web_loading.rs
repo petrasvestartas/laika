@@ -1,5 +1,5 @@
 //! Loads a large scene without freezing the page: display triangles are prepared in short slices,
-//! and the browser draws the progress badge and handles input between two slices.
+//! and the browser turns the loading ring and handles input between two slices.
 
 use crate::live::sleep_ms;
 use crate::url_params::set_canvas_attrs;
@@ -46,11 +46,8 @@ fn prepare_slice(app: &mut LaikaWorkbench, first_row: usize) -> Option<usize> {
     };
     let next_row = app.doc.prepare_shapes(first_row, has_time);
     if next_row < row_count {
-        let percent = 100 * next_row / row_count;
-        app.ui_state.loading_scene = Some(format!("Loading scene... {percent}%"));
         return Some(next_row);
     }
-    app.ui_state.loading_scene = None;
     app.ui_state.preparing_scene = false;
     set_canvas_attrs(row_count, true);
     None

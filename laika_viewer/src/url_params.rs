@@ -215,12 +215,15 @@ mod wasm {
         }
     }
 
+    /// Publish the object count; `index.html` turns its loading ring until `data-laika-ready` is set.
     pub fn set_canvas_attrs(objects: usize, ready: bool) {
         if let Some(el) = super::canvas_element() {
             let _ = el.set_attribute("data-laika-objects", &objects.to_string());
-            if ready {
-                let _ = el.set_attribute("data-laika-ready", "1");
-            }
+            let _ = if ready {
+                el.set_attribute("data-laika-ready", "1")
+            } else {
+                el.remove_attribute("data-laika-ready")
+            };
         }
     }
 

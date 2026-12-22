@@ -42,16 +42,27 @@
       canvas:focus, canvas:focus-visible {
         outline: none;
       }
+      /* A ring with one dark quarter; the delay keeps it away when loading is quick. */
       #viewer-loading {
         position: fixed;
         inset: 0;
-        display: grid;
-        place-items: center;
-        font: 14px sans-serif;
-        color: #111111;
+        margin: auto;
+        width: 28px;
+        height: 28px;
+        border: 2px solid #d4d4d0;
+        border-top-color: #111111;
+        border-radius: 50%;
         pointer-events: none;
+        opacity: 0;
+        animation: viewer-turn .8s linear infinite, viewer-appear .2s .15s forwards;
       }
-      canvas[data-laika-shell-ready] ~ #viewer-loading, canvas[data-laika-error] ~ #viewer-loading {
+      @keyframes viewer-turn {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes viewer-appear {
+        to { opacity: 1; }
+      }
+      canvas[data-laika-ready] ~ #viewer-loading, canvas[data-laika-error] ~ #viewer-loading {
         display: none;
       }
       #viewer-docs {
@@ -79,7 +90,7 @@
     <link data-trunk rel="copy-dir" href="assets/stage" data-target-path="fonts"/>
     <link data-trunk rel="copy-dir" href="examples/stage" data-target-path="decks"/>
     <canvas id="canvas" tabindex="0" aria-label="Laika Viewer 3D CAD Canvas"></canvas>
-    <div id="viewer-loading">Loading viewer...</div>
+    <div id="viewer-loading" role="status" aria-label="Loading"></div>
     <a id="viewer-docs" href="docs/" target="_blank" rel="noopener" title="Open Laika Documentation & Tutorials" aria-label="Open Laika Documentation & Tutorials"></a>
   </body>
 </html>

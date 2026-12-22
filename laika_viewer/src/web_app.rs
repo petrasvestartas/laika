@@ -129,7 +129,6 @@ async fn start_on_canvas() -> Result<(), JsValue> {
                 }
                 #[cfg(not(feature = "stage"))]
                 let _ = stage_base;
-                app.ui_state.loading_scene = async_boot.then(|| "Loading scene...".to_owned());
                 app.ui_state.stage_deck = stage_deck;
                 app.ui_state.stage_theme = stage_theme;
                 app.ui_state.stage_chapter = stage_chapter;
@@ -172,9 +171,10 @@ async fn start_on_canvas() -> Result<(), JsValue> {
     Ok(())
 }
 
+/// Run `f` on the mounted viewer; `None` before it is mounted or while another call holds it.
 pub(crate) fn with_app<R>(f: impl FnOnce(&mut LaikaWorkbench) -> R) -> Option<R> {
     RUNNER.with(|slot| {
-        let mut borrow = slot.borrow_mut();
+        let mut borrow = slot.try_borrow_mut().ok()?;
         let mut app = borrow.as_mut()?.app_mut::<LaikaWorkbench>()?;
         Some(f(&mut app))
     })
@@ -198,7 +198,6 @@ fn finish_boot(
     let superseded = RELOAD_GEN.with(Cell::get) != 0;
     let mut opened = false;
     with_app(|app| {
-        app.ui_state.loading_scene = None;
         if !superseded {
             opened = apply_boot_scene(&mut app.doc, result, search, &win, allow_demo);
         }
@@ -212,7 +211,6 @@ fn finish_boot(
 
 pub(crate) fn hot_swap_scene(scene: crate::scene::Scene) {
     with_app(|app| {
-        app.ui_state.loading_scene = None;
         let camera = app.doc.camera.clone();
         let display = app.doc.display.clone();
         let cplane = app.doc.cplane.clone();

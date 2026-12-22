@@ -263,7 +263,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 - **Dual hit apertures and `GizmoNumberBox`:** Mouse clicks test `Gizmo::hit_handle` (`GRAB_PX = 8 px`), while a first touch tests `Gizmo::hit_handle_touch` (`TOUCH_GRAB_PX = 18 px`) in `TouchState::step_gizmo` before camera orbit; releasing one finger within `12.0 pt` and `300.0 ms` emits `GizmoTap` to open `GizmoNumberBox`.
 - **2-finger pinch rollback:** A second finger touching down mid-drag emits `TouchAction::GizmoCancel`, calling `GizmoDragSession::cancel` before entering 2-finger pan and zoom.
 
-### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:50:90`, `crates/ui-egui/src/viewport.rs:152:187`, `crates/ui-egui/src/viewport_sync.rs:114:159`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:99:113`, `crates/ui-egui/src/workbench.rs:213:264`, `apps/laika-viewer/src/main.rs:39:94`)
+### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:50:90`, `crates/ui-egui/src/viewport.rs:152:187`, `crates/ui-egui/src/viewport_sync.rs:114:159`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:99:113`, `crates/ui-egui/src/workbench.rs:213:261`, `apps/laika-viewer/src/main.rs:39:94`)
 
 !!! danger "DON'T TYPE THIS CODE"
     Read-only excerpt: lines 50–90 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 28 · `viewport.rs`](#step-28-cratesui-eguisrcviewportrs).
@@ -301,10 +301,10 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 213–264 of `crates/ui-egui/src/workbench.rs`. Type the full file in [Step 31 · `workbench.rs`](#step-31-cratesui-eguisrcworkbenchrs).
+    Read-only excerpt: lines 213–261 of `crates/ui-egui/src/workbench.rs`. Type the full file in [Step 31 · `workbench.rs`](#step-31-cratesui-eguisrcworkbenchrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/workbench.rs:213:264"
+--8<-- "laika_viewer/crates/ui-egui/src/workbench.rs:213:261"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -361,7 +361,7 @@ Pins `egui`, `egui-wgpu`, and `eframe` `=0.34.3` with `wgpu 29`, gating `web-sys
 
 ### Step 2 · `crates/ui-egui/src/state.rs`
 
-Defines `serde`-serializable `UiState` with panel flags, `64`-line `history`, `loading_scene`, Stage target state, and Gumball highlight precedence in `highlighted_gizmo_handle`.
+Defines `serde`-serializable `UiState` with panel flags, `64`-line `history`, `preparing_scene`, Stage target state, and Gumball highlight precedence in `highlighted_gizmo_handle`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/state.rs"
@@ -377,7 +377,7 @@ Embeds `NotoSans-Regular`, `NotoSansSymbols`, and `NotoSansSymbols2` subsets (`6
 
 ### Step 4 · `crates/ui-egui/src/theme.rs`
 
-Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1.5 px` caret in `apply_theme_tokens` and draws `paint_loading_badge`.
+Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1.5 px` caret in `apply_theme_tokens`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"

@@ -55,7 +55,8 @@ pub fn ui_state_json() -> String {
 
 #[wasm_bindgen]
 pub fn load_scene_bytes(filename: &str, bytes: &[u8], append: bool) -> String {
-    with_app(|app| {
+    let mut loaded = false;
+    let reply = with_app(|app| {
         let res = app.doc.run_atomic(|doc| {
             if append {
                 Ok(import_into_document_bytes(doc, filename, bytes)?.0)
@@ -67,7 +68,7 @@ pub fn load_scene_bytes(filename: &str, bytes: &[u8], append: bool) -> String {
             Ok(msg) => {
                 app.ui_state.push_log(msg.clone());
                 set_canvas_attrs(app.doc.records.len(), false);
-                show_scene_when_prepared();
+                loaded = true;
                 json!({
                     "ok": true,
                     "message": msg,
@@ -78,8 +79,12 @@ pub fn load_scene_bytes(filename: &str, bytes: &[u8], append: bool) -> String {
             }
             Err(err) => json!({ "ok": false, "error": err.to_string() }).to_string(),
         }
-    })
-    .unwrap_or_else(|| json!({ "ok": false, "error": "viewer not ready" }).to_string())
+    });
+    // Only after `with_app` has returned the viewer: this call borrows it again.
+    if loaded {
+        show_scene_when_prepared();
+    }
+    reply.unwrap_or_else(|| json!({ "ok": false, "error": "viewer not ready" }).to_string())
 }
 
 #[wasm_bindgen]
