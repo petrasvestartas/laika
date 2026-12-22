@@ -296,7 +296,7 @@ Extracts `NurbsSurface` control nets, normalized knot vectors, `GpuSurfaceSpan` 
 
 ### Step 11 · `crates/mesh/src/curves.rs`
 
-Extracts `Point`, `Line`, `Polyline`, and `NurbsCurve` primitives with `1.5 px` pens, reversed `Arrowhead::START` caps, and Newell `ElementFeature` pocket normals.
+Extracts `Point`, `Line`, `Polyline`, and `NurbsCurve` primitives with `0.75 px` pens (`PEN`), reversed `Arrowhead::START` caps, and Newell `ElementFeature` pocket normals.
 
 ```rust
 --8<-- "laika_viewer/crates/mesh/src/curves.rs"

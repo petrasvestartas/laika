@@ -155,7 +155,7 @@ pub(crate) fn push_mesh(
         }
         out.strokes.push(StrokeSegment {
             p0: e.pa,
-            width_px: 1.5,
+            width_px: crate::curves::PEN,
             p1: e.pb,
             object_row,
             color_rgba: packed_edge,

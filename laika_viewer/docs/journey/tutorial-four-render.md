@@ -18,7 +18,7 @@ Build the `36` core modules and `29` WGSL shader files of `laika-viewer-render` 
 - **Stage 3 (`SsaoPass::encode`):** Detaches hardware depth so `ssao.wgsl` reads `Depth32Float` at `@group(0) @binding(0)`, evaluating DPR-scaled `R8Unorm` Jimenez GTAO (`z > 0`), `24`-tap (`8×3`) 3D floor contact shadows (`z ≤ 0`), bilateral `ping` → `pong` filtering, sky `discard`, and exterior (`zc ≤ 0`) silhouettes, shrinking `ping`/`pong` to `16×16` (`512 B`) via `release_if_idle` when inactive.
 - **Stage 4 (`EdlPass::encode` via `SectionPass::encode_points_edl`):** Draws `4`-vertex `TriangleStrip` (`0..4`) `MarkerDot` chunks directly into the main pass when Eye-Dome Lighting is off (`edl ≤ 10⁻⁴` or `!has_point_cloud()`, shrinking `cloud_*_tex` to `4×4`), or into isolated `cloud_color_tex` + `cloud_depth_tex` followed by scale-invariant logarithmic `fs_edl`. Cloud points of `≤ 1 px` instead take the compute path (`PointRaster::encode`): GPU LOD selects octree nodes, `cs_compact` keeps visible `128`-point batches, the raster keeps the nearest point per pixel with `atomicMax`, and `fs_resolve` writes colour and `frag_depth` where the splats would have.
 - **Stage 5 (`SceneGpu::encode_overlay_pass` + `NurbsGpuPass::draw_curves`):** Detaches hardware depth and reuses a cached `depth_bg` bind group (`scene_depth`), drawing paged `9`-vertex `ribbon.wgsl` strokes and shader-evaluated `nurbs_curve.wgsl` curves against 2-tap screen-affine plane depth (`plane_z`). On scenes with `≥ 8,192` overlay items, `SceneGpu::encode_overlay_cull` first culls `≤ 64`-item stroke, marker and curve chunks against the frustum and an ink pyramid of the final depth (markers before Stage 4, strokes and curves after it), and the draws pull the kept ids with `draw_indirect`.
-- **Stage 6 (`SceneGpu::draw_gizmo_pass`):** Renders the 13-handle 3D Gumball (`gizmo.wgsl`) into a cropped, `64 px`-aligned, `2×`-supersampled `4× MSAA` sub-tile with private `Depth32Float` (`Clear(0.0)`), then un-premultiplies and composites the resolved tile over the viewport.
+- **Stage 6 (`SceneGpu::draw_gizmo_pass`):** Renders the 13-handle 3D Gumball (`gizmo.wgsl`) into a tightly cropped, `64 px`-aligned `4× MSAA` sub-tile (`2×`-supersampled where it fits) with private `Depth32Float` (`Clear(0.0)`), then composites the resolved tile over the viewport.
 
 `DisplayStyle::Realistic` keeps the same graph: `RealisticPass::prepare` bakes the studio IBL once and redraws the `2048²` key-light shadow map only when its `ShadowKey` changes, both after Stage 0, and Stage 1 draws the shadow catcher and `pbr.wgsl` solids in place of `mesh.wgsl`.
 
@@ -637,7 +637,7 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 
 - **Additive `R16Float` parity & procedural `CPlane` grid:** `count_pipe` adds `-w` on front faces and `+w` on back faces of `FLAG_CLOSED_SOLID` meshes (`w = 64` when selected, shrinking `counts_tex` to `4×4` when unclipped), `fs_cap` shades `45°`-hatched caps at `@builtin(frag_depth) = z_ndc` clipped against all other active planes, and `grid.wgsl` generates `123` homogeneous-clipped minor, major, border, and RGB axis lines directly from `instance_index`.
 
-### Jimenez GTAO, `24`-tap floor shadows & `4× MSAA` Gumball (`crates/render/src/shaders/ssao.wgsl:76:192`, `194:277`, `crates/render/src/ssao.rs:179:245`, `crates/render/src/widget_mesh.rs:173:252`, `crates/render/src/shaders/gizmo.wgsl:44:94`)
+### Jimenez GTAO, `24`-tap floor shadows & `4× MSAA` Gumball (`crates/render/src/shaders/ssao.wgsl:76:192`, `194:277`, `crates/render/src/ssao.rs:179:245`, `crates/render/src/widget_mesh.rs:194:277`, `crates/render/src/shaders/gizmo.wgsl:44:94`)
 
 `Arctic` mode combines crease horizon occlusion on solids (`z > 0`), soft contact shadows on the ground plane (`z ≤ 0`), and crisp exterior silhouettes in a single depth-driven post-pass, followed by a `4× MSAA` sub-tile overlay for the 3D Gumball.
 
@@ -667,10 +667,10 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 - **GTAO (`z > 0`), `24`-tap floor shadow (`z ≤ 0`) & `release_if_idle`:** `fs_ao` integrates `3` IGN-jittered cosine sectors (`gtao_arc`) on solids and marches `8` directions × `3` quadratic taps (`24` taps) inside the XY `footprint` circle on the floor (`0 < delta.z < 6 * r_gnd`); `fs_composite_y` `discard`s unoccluded sky and interior pixels (`alpha ≤ 0.002`), and `SsaoPass::release_if_idle` shrinks `ping_tex` / `pong_tex` to `16×16` (`512 B`) outside `Arctic`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 173–252 of `crates/render/src/widget_mesh.rs`. Type the full file in [Step 21 · `widget_mesh.rs`](#step-21-cratesrendersrcwidget_meshrs).
+    Read-only excerpt: lines 194–277 of `crates/render/src/widget_mesh.rs`. Type the full file in [Step 21 · `widget_mesh.rs`](#step-21-cratesrendersrcwidget_meshrs).
 
 ```rust
---8<-- "laika_viewer/crates/render/src/widget_mesh.rs:173:252"
+--8<-- "laika_viewer/crates/render/src/widget_mesh.rs:194:277"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -680,7 +680,7 @@ Clipping a closed `BRep` or manifold `Mesh` exposes hollow interiors unless the 
 --8<-- "laika_viewer/crates/render/src/shaders/gizmo.wgsl:44:94"
 ```
 
-- **`64 px`-aligned `4× MSAA` Gumball sub-tile:** `compute_gizmo_placement` bounds the 13-handle widget inside a `2×`-supersampled `64 px`-quantized tile grown monotonically in `GizmoOverlayGpu`, and `fs_composite` un-premultiplies `pixel.rgb / max(pixel.a, 1e-5)` before `PREMULTIPLIED_ALPHA_BLENDING`.
+- **`64 px`-aligned `4× MSAA` Gumball sub-tile:** `compute_gizmo_placement` bounds the 13-handle widget by the projections of its arms and rings (`outline_points`), inside a `64 px`-quantized tile grown monotonically in `GizmoOverlayGpu`. The tile holds exactly two pixels per screen pixel, or one when two do not fit, because any other ratio looks jagged. `fs_composite` returns the resolved pixel unchanged: its colour is already multiplied by alpha, as `PREMULTIPLIED_ALPHA_BLENDING` expects. Dividing by alpha first would draw a bright rim.
 
 ### `Realistic`: split-sum studio IBL, cached reverse-Z key shadow & shadow catcher (`crates/render/src/shaders/ibl.wgsl:40:62`, `crates/render/src/shaders/pbr.wgsl:46:68`, `crates/render/src/shaders/shadow.wgsl:19:41`, `105:119`, `crates/render/src/shadow_map.rs:27:80`, `159:204`, `crates/render/src/realistic.rs:136:194`)
 

@@ -4,7 +4,7 @@
 use crate::packet::GizmoDrawState;
 use bytemuck::{Pod, Zeroable};
 use core::f32::consts::{FRAC_PI_2, PI, TAU};
-use laika_viewer_geometry::{ARM, BALL_AT, HUB, OrbitCamera, PLANE_MAX, PLANE_MIN};
+use laika_viewer_geometry::{ARM, BALL_AT, OrbitCamera, PLANE_MAX, PLANE_MIN};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
@@ -30,16 +30,18 @@ pub struct GizmoUniform {
 const COLORS: [u32; 3] = [0xff24_24e8, 0xff30_b820, 0xffef_6628];
 const HUB_COLOR: u32 = 0xffd8_d8d8;
 const SIDES: usize = 24;
-const SHAFT_R: f32 = 2.2;
-const TIP_LEN: f32 = 14.0;
-const TIP_R: f32 = 5.5;
-const BALL_R: f32 = 5.0;
-const RING_R: f32 = 1.8;
+const SHAFT_R: f32 = 1.1;
+const TIP_LEN: f32 = 12.0;
+const TIP_R: f32 = 4.0;
+const BALL_R: f32 = 3.5;
+const RING_R: f32 = 0.9;
+const HUB_R: f32 = 4.0;
+const TILE_MAX_PX: f64 = 1024.0;
 
 /// Build the constant-CSS-pixel 13-handle 3D Gumball triangle mesh (`~18.9k` vertices).
 pub fn gizmo_vertices() -> Vec<GizmoVertex> {
     let mut out = Vec::with_capacity(19_200);
-    let (arm, hub) = (ARM as f32, HUB as f32);
+    let (arm, hub) = (ARM as f32, HUB_R);
     for (axis, col) in COLORS.into_iter().enumerate() {
         let h_tr = axis as u32;
         cylinder(&mut out, axis, col, h_tr, hub, arm - TIP_LEN, SHAFT_R);
@@ -170,6 +172,25 @@ fn quarter_torus(out: &mut Vec<GizmoVertex>, ax: usize, maj: f32, min: f32, col:
     }
 }
 
+/// Points in Gumball pixels whose projections enclose the drawn arms and quarter rings.
+fn outline_points() -> Vec<[f64; 3]> {
+    const STEPS: usize = 12;
+    let mut points = Vec::with_capacity(3 * (STEPS + 2));
+    for axis in 0..3 {
+        let mut tip = [0.0; 3];
+        tip[axis] = ARM;
+        points.push(tip);
+        for step in 0..=STEPS {
+            let angle = std::f64::consts::FRAC_PI_2 * step as f64 / STEPS as f64;
+            let mut on_ring = [0.0; 3];
+            on_ring[(axis + 1) % 3] = -ARM * angle.cos();
+            on_ring[(axis + 2) % 3] = -ARM * angle.sin();
+            points.push(on_ring);
+        }
+    }
+    points
+}
+
 /// Compute `GizmoUniform`, viewport dimensions `[vp_w, vp_h]`, and `64 px`-aligned tile size.
 pub(crate) fn compute_gizmo_placement(
     gs: &GizmoDrawState,
@@ -187,10 +208,9 @@ pub(crate) fn compute_gizmo_placement(
         gs.gizmo.origin_mm[1] - anchor_mm[1],
         gs.gizmo.origin_mm[2] - anchor_mm[2],
     ];
-    let r = (ARM + 8.0) * s;
     let (mut mn, mut mx) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for corner in 0..8 {
-        let lp = [0, 1, 2].map(|i| if (corner & (1 << i)) == 0 { -r } else { r });
+    for point in outline_points() {
+        let lp = point.map(|px| px * s);
         let ax = &gs.gizmo.axes;
         let wp = [0, 1, 2].map(|k| o[k] + ax[0][k] * lp[0] + ax[1][k] * lp[1] + ax[2][k] * lp[2]);
         let c = [0, 1, 2, 3]
@@ -205,18 +225,23 @@ pub(crate) fn compute_gizmo_placement(
         mn = [mn[0].min(sc[0]), mn[1].min(sc[1])];
         mx = [mx[0].max(sc[0]), mx[1].max(sc[1])];
     }
+    // Room for the cone and ring radius around the projected points.
+    let pad = 6.0 * f64::from(ppp.clamp(0.5, 8.0)) + 2.0;
     let (rx, ry) = (
-        (mn[0] - 2.0).floor().max(0.0),
-        (mn[1] - 2.0).floor().max(0.0),
+        (mn[0] - pad).floor().max(0.0),
+        (mn[1] - pad).floor().max(0.0),
     );
     let (rw, rh) = (
-        (mx[0] + 2.0).ceil().min(w_f) - rx,
-        (mx[1] + 2.0).ceil().min(h_f) - ry,
+        (mx[0] + pad).ceil().min(w_f) - rx,
+        (mx[1] + pad).ceil().min(h_f) - ry,
     );
     if rw <= 0.0 || rh <= 0.0 {
         return None;
     }
-    let (wi, hi) = ((rw * 2.0).ceil() as u32, (rh * 2.0).ceil() as u32);
+    // Two tile pixels per screen pixel, or one when two do not fit: any other ratio looks jagged.
+    let fits_twice = rw.max(rh) * 2.0 <= TILE_MAX_PX;
+    let ratio = if fits_twice { 2.0 } else { 1.0 };
+    let (wi, hi) = ((rw * ratio) as u32, (rh * ratio) as u32);
     let tile = [
         wi.div_ceil(64).clamp(1, 16) * 64,
         hi.div_ceil(64).clamp(1, 16) * 64,
@@ -249,26 +274,4 @@ pub(crate) fn compute_gizmo_placement(
         ],
     };
     Some((ubo, vp, tile))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn gizmo_mesh_is_finite_bounded_and_covers_all_13_handles() {
-        let verts = gizmo_vertices();
-        assert!(verts.len() > 5_000 && verts.len() < 24_000);
-        let mut seen = [false; 13];
-        for v in verts {
-            seen[v.handle_id as usize] = true;
-            assert!(
-                v.pos_px
-                    .iter()
-                    .all(|c| c.is_finite() && c.abs() <= ARM as f32 + 3.0)
-            );
-            assert!(v.normal.iter().all(|c| c.is_finite()));
-        }
-        assert!(seen.into_iter().all(|b| b));
-    }
 }

@@ -236,3 +236,37 @@ fn alloc_gizmo_tile(
         bg,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use laika_viewer_geometry::{ARM, Gizmo};
+
+    #[test]
+    fn gizmo_mesh_is_finite_bounded_and_covers_all_13_handles() {
+        let verts = gizmo_vertices();
+        assert!(verts.len() > 5_000 && verts.len() < 24_000);
+        let mut seen = [false; 13];
+        for v in verts {
+            seen[v.handle_id as usize] = true;
+            assert!(v.pos_px.iter().all(|c| c.abs() <= ARM as f32 + 3.0));
+            assert!(v.normal.iter().all(|c| c.is_finite()));
+        }
+        assert!(seen.into_iter().all(|b| b));
+    }
+
+    #[test]
+    fn tile_keeps_a_whole_pixel_ratio_on_dense_screens() {
+        let state = GizmoDrawState {
+            gizmo: Gizmo::world_at([0.0; 3]),
+            active_handle: None,
+        };
+        let cam = OrbitCamera::default();
+        for ppp in [1.0_f32, 1.5, 2.0, 3.0, 4.0] {
+            let size = [(1800.0 * ppp) as u32, (1000.0 * ppp) as u32];
+            let (u, vp, _) = compute_gizmo_placement(&state, &cam, [0.0; 3], size, ppp).unwrap();
+            let ratio = f64::from(vp[0]) / (f64::from(u.canvas_rect[2]) * 0.5 * f64::from(size[0]));
+            assert!((ratio - ratio.round()).abs() < 1.0e-3, "{ppp}: {ratio}");
+        }
+    }
+}

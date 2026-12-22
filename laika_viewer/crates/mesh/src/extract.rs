@@ -6,7 +6,7 @@ use crate::brep_ext::push_brep;
 use crate::cloud_ext::push_point_cloud;
 use crate::cloud_order::CloudNode;
 use crate::curves::{
-    push_element_features, push_line, push_nurbs_curve, push_point, push_polyline,
+    PEN, push_element_features, push_line, push_nurbs_curve, push_point, push_polyline,
     push_raw_segments, resolve_stroke_color,
 };
 use crate::layout::{GpuVertex, MarkerDot, StrokeSegment};
@@ -163,7 +163,7 @@ fn push_plane(
         &ring,
         row,
         rgba,
-        1.5,
+        PEN,
         NO_FACING,
         Arrowhead::NONE,
         0,
@@ -175,7 +175,7 @@ fn push_plane(
             [o[0], o[1], o[2]],
             [o[0] + z[0] * len, o[1] + z[1] * len, o[2] + z[2] * len],
         ];
-        push_raw_segments(out, &seg, row, rgba, 1.5, NO_FACING, Arrowhead::END, 4, lim)?;
+        push_raw_segments(out, &seg, row, rgba, PEN, NO_FACING, Arrowhead::END, 4, lim)?;
     }
     Ok(())
 }
@@ -202,15 +202,15 @@ fn push_obb(
         ]
     };
     let (b, t) = (ring(-1.0), ring(1.0));
-    push_raw_segments(out, &b, row, rgba, 1.5, NO_FACING, Arrowhead::NONE, 0, lim)?;
-    push_raw_segments(out, &t, row, rgba, 1.5, NO_FACING, Arrowhead::NONE, 0, lim)?;
+    push_raw_segments(out, &b, row, rgba, PEN, NO_FACING, Arrowhead::NONE, 0, lim)?;
+    push_raw_segments(out, &t, row, rgba, PEN, NO_FACING, Arrowhead::NONE, 0, lim)?;
     for k in 0..4 {
         push_raw_segments(
             out,
             &[b[k], t[k]],
             row,
             rgba,
-            1.5,
+            PEN,
             NO_FACING,
             Arrowhead::NONE,
             k as u32,

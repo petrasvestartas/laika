@@ -142,12 +142,12 @@ fn curve_vertex(corner: u32, seg_idx: u32) -> VsOut {
     let dir = select(vec2<f32>(1.0, 0.0), delta / seg_len, seg_len > 1.0e-4);
     let nrm = vec2<f32>(-dir.y, dir.x);
     let dpr = clamp(abs(frame.view_flags.z), 1.0, 4.0);
-    let pen = max(sp.width_px * max(inst.line_width_px, 0.5), 1.0) * dpr;
+    let pen = max(sp.width_px * max(inst.line_width_px, 0.5), 0.5) * dpr;
     let raw_hw = pen * 0.5;
     let hw = max(raw_hw, 0.5);
     let fade = select(1.0, max(raw_hw / 0.5, 0.55), raw_hw < 0.5);
     let has_head = is_last_seg && f1 <= 0.0 && seg_len > 2.0 * dpr;
-    let head_len = select(0.0, min(max(12.0 * pen, raw_hw * 7.0), seg_len * 0.6), has_head);
+    let head_len = select(0.0, min(max(12.0 * pen, 18.0 * dpr), seg_len * 0.6), has_head);
     let head_half = head_len * 0.30;
 
     var clip: vec4<f32>;

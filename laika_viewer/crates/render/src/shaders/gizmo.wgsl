@@ -89,6 +89,6 @@ fn vs_composite(@builtin(vertex_index) idx: u32) -> CompositeOut {
 
 @fragment
 fn fs_composite(in: CompositeOut) -> @location(0) vec4<f32> {
-    let pixel = textureSample(tile_tex, tile_smp, in.uv);
-    return vec4<f32>(pixel.rgb / max(pixel.a, 0.00001), pixel.a);
+    // Edge pixels are already mixed with transparent black, which is what the blend state expects.
+    return textureSample(tile_tex, tile_smp, in.uv);
 }

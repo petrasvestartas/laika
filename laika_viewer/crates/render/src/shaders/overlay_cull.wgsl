@@ -47,9 +47,9 @@ fn reach_px(c: CullChunk) -> f32 {
         let disc = clamp(size * max(frame.view_flags.w, 0.25), 2.5, 32.0) * dpr + 2.0;
         return select(disc, max(disc, 10.0), (c.pad2 & HAS_CLOUD) != 0u);
     }
-    let pen = max(size * max(instances[c.row].line_width_px, 0.5), 1.0) * dpr;
+    let pen = max(size * max(instances[c.row].line_width_px, 0.5), 0.5) * dpr;
     let ribbon = max(0.5 * pen, 0.5) + FILTER + 2.0;
-    return select(ribbon, max(ribbon, 16.0 * pen + 4.0 * dpr + 2.0), (c.pad2 & HAS_ARROW) != 0u);
+    return select(ribbon, max(ribbon, max(16.0 * pen, 24.0 * dpr) + 4.0 * dpr + 2.0), (c.pad2 & HAS_ARROW) != 0u);
 }
 
 // Gribb-Hartmann planes with the four sides widened by `pad` pixels, the near plane `z <= w` and

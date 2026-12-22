@@ -40,11 +40,14 @@ pub(crate) fn push_point(
     Ok(())
 }
 
+/// Line width in screen pixels of every edge and curve without a width of its own.
+pub(crate) const PEN: f32 = 0.75;
+
 pub(crate) fn curve_pen_px(w: f64) -> f32 {
     if w.is_finite() && w > 1.0 + 1.0e-6 {
-        (w as f32).clamp(1.5, 8.0)
+        (w as f32).clamp(PEN, 8.0)
     } else {
-        1.5
+        PEN
     }
 }
 
@@ -230,7 +233,7 @@ pub fn push_element_features(
         let id = index as u32;
         for line in &feature.outlines {
             let (xyz, facing) = (&line.coords, feature_outline_facing(line));
-            push_coord_segments(out, xyz, row, red, 1.5, facing, Arrowhead::NONE, id, lim)?;
+            push_coord_segments(out, xyz, row, red, PEN, facing, Arrowhead::NONE, id, lim)?;
         }
     }
     Ok(())

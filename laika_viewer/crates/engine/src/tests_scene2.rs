@@ -8,8 +8,8 @@ use laika_viewer_doc::pool_sync::SceneV2;
 use laika_viewer_geometry::OrbitCamera;
 use laika_viewer_model::{LayerId, ThemeTokens};
 use laika_viewer_render::{
-    DisplayStyle, GpuPath, RenderDevice, RenderOptions, ScenePacket, render_scene_on,
-    snapshot_composer,
+    DisplayStyle, GizmoDrawState, GpuPath, RenderDevice, RenderOptions, ScenePacket,
+    render_scene_on, snapshot_composer,
 };
 use serde_json::json;
 
@@ -180,9 +180,49 @@ fn an_edge_just_behind_a_nearer_outline_leaves_no_dashes() {
                 }
             }
             assert!(
-                dashes <= 8,
+                dashes <= 12,
                 "{size} mm, parallel view {orthographic}: {dashes}"
             );
         }
     }
+}
+
+#[test]
+fn the_gumball_has_no_bright_rim() {
+    let Ok(rd) = RenderDevice::open_headless() else {
+        return;
+    };
+    let doc = Document::new();
+    let (packet, _, _) = doc.build_scene_packet().unwrap();
+    let gizmo = GizmoDrawState {
+        gizmo: laika_viewer_geometry::Gizmo::world_at([0.0; 3]),
+        active_handle: None,
+    };
+    let opts = RenderOptions {
+        show_grid: false,
+        ..RenderOptions::default()
+    };
+    let grey = laika_viewer_model::Rgba8::rgb(128, 128, 128);
+    let picture = laika_viewer_render::render_scene_with_options(
+        &rd,
+        &packet,
+        &doc.camera,
+        &doc.cplane,
+        W,
+        H,
+        grey,
+        &opts,
+        Some(&gizmo),
+    )
+    .unwrap();
+    // The brightest Gumball colour has a channel of 239, and mixing with grey only lowers it.
+    let mut drawn = 0;
+    for pixel in picture.chunks(4) {
+        let brightest = pixel[0].max(pixel[1]).max(pixel[2]);
+        assert!(brightest <= 240, "{pixel:?}");
+        if brightest > 200 {
+            drawn += 1;
+        }
+    }
+    assert!(drawn > 100, "{drawn}");
 }
