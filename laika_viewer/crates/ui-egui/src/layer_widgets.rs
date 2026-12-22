@@ -1,4 +1,4 @@
-//! Vector-painted Session Viewer layer/object row widgets: disclosure triangle,
+//! Vector-painted Session Viewer layer/object row widgets: disclosure chevron,
 //! current-layer checkmark `✓` / visibility circle, lock triangle, outlined colour square, and `Faces`/`Edges`
 //! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
@@ -25,6 +25,14 @@ const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
         ("Black", [35, 35, 35]),
     ],
 ];
+
+/// Line width of every row icon: a hairline, as in code editors.
+const ICON_LINE_PX: f32 = 1.0;
+
+/// Cell centre moved onto the pixel grid, so hairlines stay sharp instead of blurring over two pixels.
+fn icon_center(ui: &egui::Ui, rect: Rect) -> egui::Pos2 {
+    egui::emath::GuiRounding::round_to_pixel_center(rect.center(), ui.pixels_per_point())
+}
 
 /// Allocate a fixed-width clickable cell and paint left-aligned truncated black text inside it.
 pub fn draw_left_label(
@@ -57,22 +65,19 @@ pub fn draw_expand_arrow(
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
     if let Some(open) = expanded {
         let scale = row_h / 18.0;
-        let c = rect.center();
+        let c = icon_center(ui, rect);
         let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
         if resp.hovered() {
             ui.painter()
                 .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
         }
-        let pts = if open {
-            vec![at(-4.0, -2.0), at(4.0, -2.0), at(0.0, 3.0)]
+        let chevron = if open {
+            vec![at(-4.0, -2.0), at(0.0, 2.0), at(4.0, -2.0)]
         } else {
-            vec![at(-2.0, -4.0), at(-2.0, 4.0), at(3.0, 0.0)]
+            vec![at(-2.0, -4.0), at(2.0, 0.0), at(-2.0, 4.0)]
         };
-        ui.painter().add(Shape::convex_polygon(
-            pts,
-            to_color32(tokens.ink_primary),
-            Stroke::NONE,
-        ));
+        let line = Stroke::new(ICON_LINE_PX, to_color32(tokens.ink_primary));
+        ui.painter().add(Shape::line(chevron, line));
     }
     resp.on_hover_text("Expand or collapse")
 }
@@ -92,13 +97,13 @@ pub fn draw_vis_icon(
             .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
     let scale = row_h / 18.0;
-    let c = rect.center();
+    let c = icon_center(ui, rect);
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
     let ink = to_color32(tokens.ink_primary);
     if is_current {
         ui.painter().add(Shape::line(
-            vec![at(-5.0, 0.0), at(-1.5, 4.0), at(5.0, -5.0)],
-            Stroke::new(2.0_f32, ink),
+            vec![at(-4.0, 0.0), at(-1.0, 3.0), at(4.0, -3.0)],
+            Stroke::new(ICON_LINE_PX, ink),
         ));
         return resp.on_hover_text("Current layer: new objects go here");
     }
@@ -107,13 +112,13 @@ pub fn draw_vis_icon(
     } else {
         ink
     };
-    let stroke = Stroke::new(1.4_f32, stroke_col);
+    let stroke = Stroke::new(ICON_LINE_PX, stroke_col);
     let fill = match (own_on, effective_on) {
         (true, true) => to_color32(tokens.lamp_lit),
         (true, false) => Color32::from_rgb(232, 220, 176),
         (false, _) => Color32::TRANSPARENT,
     };
-    ui.painter().circle(c, 5.0 * scale, fill, stroke);
+    ui.painter().circle(c, 4.0 * scale, fill, stroke);
     resp.on_hover_text(if own_on {
         "Hide object and children"
     } else {
@@ -140,10 +145,11 @@ pub fn draw_features_switch(
     } else {
         Color32::TRANSPARENT
     };
-    let center = rect.left_center() + Vec2::new(row_h * 0.5, 0.0);
-    let radius = 5.0 * row_h / 18.0;
+    let cell = Rect::from_min_size(rect.min, Vec2::splat(row_h));
+    let center = icon_center(ui, cell);
+    let radius = 4.0 * row_h / 18.0;
     let painter = ui.painter();
-    painter.circle(center, radius, fill, Stroke::new(1.4_f32, ink));
+    painter.circle(center, radius, fill, Stroke::new(ICON_LINE_PX, ink));
     let font = egui::TextStyle::Body.resolve(ui.style());
     let text_at = center + Vec2::new(row_h * 0.7, 0.0);
     let align = egui::Align2::LEFT_CENTER;
@@ -165,17 +171,17 @@ pub fn draw_lock_icon(
             .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
     let scale = row_h / 18.0;
-    let c = rect.center();
+    let c = icon_center(ui, rect);
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
-    let stroke = Stroke::new(1.4_f32, to_color32(tokens.ink_primary));
+    let stroke = Stroke::new(ICON_LINE_PX, to_color32(tokens.ink_primary));
     let locked = own_locked || effective_locked;
-    let top = at(0.0, -5.5);
-    let left = at(-6.0, 4.5);
-    let right = at(6.0, 4.5);
+    let top = at(0.0, -4.0);
+    let left = at(-4.5, 4.0);
+    let right = at(4.5, 4.0);
     // The outline ends where it starts, so the last side is drawn too.
     let outline = vec![top, right, left, top];
     if locked {
-        let (dash, gap) = (2.6 * scale, 2.2 * scale);
+        let (dash, gap) = (2.0 * scale, 1.6 * scale);
         ui.painter()
             .extend(Shape::dashed_line(&outline, stroke, dash, gap));
     } else {
@@ -210,10 +216,10 @@ pub fn draw_color_swatch_popup(
             .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
     }
     ui.painter().rect(
-        Rect::from_center_size(rect.center(), Vec2::splat(row_h * 0.56)),
+        Rect::from_center_size(icon_center(ui, rect), Vec2::splat(8.0 * row_h / 18.0)),
         0.0,
         Color32::from_rgb(shown[0], shown[1], shown[2]),
-        Stroke::new(1.4_f32, to_color32(tokens.ink_primary)),
+        Stroke::new(ICON_LINE_PX, to_color32(tokens.ink_primary)),
         egui::StrokeKind::Middle,
     );
     let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;

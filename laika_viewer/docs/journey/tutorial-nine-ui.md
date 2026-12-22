@@ -433,7 +433,7 @@ Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row li
 
 ### Step 11 · `crates/ui-egui/src/layer_widgets.rs`
 
-Paints vector tree arrows, the visibility circle (yellow when shown), the lock triangle (dashed when locked), the outlined colour square, and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
+Paints hairline (`1 px`) row icons: tree chevrons, the visibility circle (yellow when shown), the lock triangle (dashed when locked), the outlined colour square, and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_widgets.rs"

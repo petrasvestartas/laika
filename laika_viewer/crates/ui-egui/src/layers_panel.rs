@@ -74,7 +74,7 @@ impl LaikaWorkbench {
             .resizable(!collapsed)
             .show_inside(root, |ui| {
                 ui.set_min_width(ui.available_width());
-                let btn = ui.button(if collapsed { "+" } else { "–" });
+                let btn = ui.add(egui::Button::new(if collapsed { "+" } else { "–" }).frame(false));
                 if btn.on_hover_text("Collapse or expand panel").clicked() {
                     self.layers_ui.collapsed = !self.layers_ui.collapsed;
                     ui.ctx().request_repaint();
