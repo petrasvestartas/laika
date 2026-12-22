@@ -1,5 +1,5 @@
 //! Vector-painted Session Viewer layer/object row widgets: disclosure chevron,
-//! current-layer checkmark `✓` / visibility circle, lock triangle, outlined colour square, and `Faces`/`Edges`
+//! current-layer checkmark `✓` / visibility circle, padlock, outlined colour square, and `Faces`/`Edges`
 //! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
 use crate::theme::to_color32;
@@ -26,8 +26,11 @@ const SWATCH_GRID: [[(&str, [u8; 3]); 3]; 3] = [
     ],
 ];
 
-/// Line width of every row icon: a hairline, as in code editors.
-const ICON_LINE_PX: f32 = 1.0;
+/// Outline of a row icon: a hairline, a little thicker under the pointer (the only hover sign).
+fn icon_line(cell: &Response, ink: Color32) -> Stroke {
+    let width_px = if cell.hovered() { 1.6_f32 } else { 1.0 };
+    Stroke::new(width_px, ink)
+}
 
 /// Cell centre moved onto the pixel grid, so hairlines stay sharp instead of blurring over two pixels.
 fn icon_center(ui: &egui::Ui, rect: Rect) -> egui::Pos2 {
@@ -67,16 +70,12 @@ pub fn draw_expand_arrow(
         let scale = row_h / 18.0;
         let c = icon_center(ui, rect);
         let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
-        if resp.hovered() {
-            ui.painter()
-                .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
-        }
         let chevron = if open {
             vec![at(-4.0, -2.0), at(0.0, 2.0), at(4.0, -2.0)]
         } else {
             vec![at(-2.0, -4.0), at(2.0, 0.0), at(-2.0, 4.0)]
         };
-        let line = Stroke::new(ICON_LINE_PX, to_color32(tokens.ink_primary));
+        let line = icon_line(&resp, to_color32(tokens.ink_primary));
         ui.painter().add(Shape::line(chevron, line));
     }
     resp.on_hover_text("Expand or collapse")
@@ -92,10 +91,6 @@ pub fn draw_vis_icon(
     tokens: &ThemeTokens,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
-    }
     let scale = row_h / 18.0;
     let c = icon_center(ui, rect);
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
@@ -103,7 +98,7 @@ pub fn draw_vis_icon(
     if is_current {
         ui.painter().add(Shape::line(
             vec![at(-4.0, 0.0), at(-1.0, 3.0), at(4.0, -3.0)],
-            Stroke::new(ICON_LINE_PX, ink),
+            icon_line(&resp, ink),
         ));
         return resp.on_hover_text("Current layer: new objects go here");
     }
@@ -112,7 +107,7 @@ pub fn draw_vis_icon(
     } else {
         ink
     };
-    let stroke = Stroke::new(ICON_LINE_PX, stroke_col);
+    let stroke = icon_line(&resp, stroke_col);
     let fill = match (own_on, effective_on) {
         (true, true) => to_color32(tokens.lamp_lit),
         (true, false) => Color32::from_rgb(232, 220, 176),
@@ -136,10 +131,6 @@ pub fn draw_features_switch(
     let ink = to_color32(tokens.ink_primary);
     let size = Vec2::new(ui.available_width(), row_h);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, 0.0, to_color32(tokens.selection_bg));
-    }
     let fill = if shown {
         to_color32(tokens.lamp_lit)
     } else {
@@ -149,7 +140,7 @@ pub fn draw_features_switch(
     let center = icon_center(ui, cell);
     let radius = 4.0 * row_h / 18.0;
     let painter = ui.painter();
-    painter.circle(center, radius, fill, Stroke::new(ICON_LINE_PX, ink));
+    painter.circle(center, radius, fill, icon_line(&resp, ink));
     let font = egui::TextStyle::Body.resolve(ui.style());
     let text_at = center + Vec2::new(row_h * 0.7, 0.0);
     let align = egui::Align2::LEFT_CENTER;
@@ -157,7 +148,7 @@ pub fn draw_features_switch(
     resp.on_hover_text("Show or hide the joint, cut and drill outlines of elements")
 }
 
-/// Paint the lock triangle: dashed when locked (by itself or by a parent), solid when free.
+/// Paint the padlock: closed and solid when locked (by itself or by a parent), open when free.
 pub fn draw_lock_icon(
     ui: &mut egui::Ui,
     own_locked: bool,
@@ -166,27 +157,29 @@ pub fn draw_lock_icon(
     tokens: &ThemeTokens,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
-    }
     let scale = row_h / 18.0;
     let c = icon_center(ui, rect);
     let at = |x: f32, y: f32| c + Vec2::new(x, y) * scale;
-    let stroke = Stroke::new(ICON_LINE_PX, to_color32(tokens.ink_primary));
+    let stroke = icon_line(&resp, to_color32(tokens.ink_primary));
     let locked = own_locked || effective_locked;
-    let top = at(0.0, -4.0);
-    let left = at(-4.5, 4.0);
-    let right = at(4.5, 4.0);
-    // The outline ends where it starts, so the last side is drawn too.
-    let outline = vec![top, right, left, top];
-    if locked {
-        let (dash, gap) = (2.0 * scale, 1.6 * scale);
-        ui.painter()
-            .extend(Shape::dashed_line(&outline, stroke, dash, gap));
+    let body = Rect::from_min_max(at(-4.0, -0.5), at(4.0, 5.0));
+    let fill = if locked {
+        stroke.color
     } else {
-        ui.painter().add(Shape::line(outline, stroke));
+        Color32::TRANSPARENT
+    };
+    ui.painter()
+        .rect(body, 1.0, fill, stroke, egui::StrokeKind::Middle);
+    // The bow: up the left side, half a circle over the top, and down the right side when locked.
+    let mut bow = vec![at(-2.5, -0.5)];
+    for step in 0..=8 {
+        let angle = std::f32::consts::PI * (1.0 + step as f32 / 8.0);
+        bow.push(at(2.5 * angle.cos(), -2.5 + 2.5 * angle.sin()));
     }
+    if locked {
+        bow.push(at(2.5, -0.5));
+    }
+    ui.painter().add(Shape::line(bow, stroke));
     resp.on_hover_text(if locked {
         "Unlock object and children"
     } else {
@@ -209,17 +202,17 @@ pub fn draw_color_swatch_popup(
         tokens.swatch_fallback.g,
         tokens.swatch_fallback.b,
     ];
-    let shown = face_rgb.unwrap_or(fb);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_h + 4.0, row_h), Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect.shrink(1.0), 0.0, to_color32(tokens.selection_bg));
-    }
+    // Empty until a colour is chosen.
+    let fill = match face_rgb {
+        Some([r, g, b]) => Color32::from_rgb(r, g, b),
+        None => Color32::TRANSPARENT,
+    };
     ui.painter().rect(
         Rect::from_center_size(icon_center(ui, rect), Vec2::splat(8.0 * row_h / 18.0)),
         0.0,
-        Color32::from_rgb(shown[0], shown[1], shown[2]),
-        Stroke::new(ICON_LINE_PX, to_color32(tokens.ink_primary)),
+        fill,
+        icon_line(&resp, to_color32(tokens.ink_primary)),
         egui::StrokeKind::Middle,
     );
     let mut chosen: Option<(bool, Option<[u8; 3]>)> = None;

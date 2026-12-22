@@ -232,10 +232,12 @@ impl LaikaWorkbench {
                     json!({ "layer_id": lid.0 }),
                 ));
             }
-            let c = [layer.color.r, layer.color.g, layer.color.b];
+            // The theme clay is what `Original` restores: it means "no colour chosen".
+            let has_color = layer.color != tokens.surface_clay;
+            let chosen = has_color.then_some([layer.color.r, layer.color.g, layer.color.b]);
             let salt = 0x1000_0000_u64 | u64::from(lid.0);
             if let Some((edge, rgb)) =
-                draw_color_swatch_popup(ui, salt, true, Some(c), None, row_h, tokens)
+                draw_color_swatch_popup(ui, salt, true, chosen, None, row_h, tokens)
             {
                 actions.push(LayerAction::SetLayerColor { lid, edge, rgb });
             }
