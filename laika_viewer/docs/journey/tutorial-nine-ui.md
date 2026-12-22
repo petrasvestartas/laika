@@ -11,7 +11,7 @@ Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`39` files), adding `Laika
 `LaikaWorkbench` (`eframe::App`) separates serializable UI state from GPU and kernel resources while keeping `10,000+` object scenes at sub-millisecond UI frame times across the desktop binary (`apps/laika-viewer`), the WebGPU bundle ([Tutorial 13](tutorial-twelve-web.md)), and JSON inspection:
 
 - **Serializable state and typography (`state.rs`, `fonts.rs`, `theme.rs`):** `UiState` stores `serde`-serializable panel flags, `command_input`, `64`-line `history`, and Gumball state; `fonts.rs` embeds `60 KB` of `Noto Sans` subsets and `theme.rs` applies `ThemeTokens`.
-- **Window layout (`panel_layout.rs`):** `UiState::layout` holds the side and size of each panel, so the dividers and grips only change plain data and the panels read their size from it on the next frame.
+- **Window layout (`panel_layout.rs`):** `UiState::layout` holds the side and size of each panel, so the dividers and titles only change plain data and the panels read their size from it on the next frame. `whole_pixels` rounds each size to screen pixels, so a divider looks the same wherever a panel ends.
 - **Tree look (`tree_view.rs`):** `Layers` and `Graph` share one title bar, header and row style. `Branch` remembers at which levels more rows follow, so the connecting lines end at the last child, also when only the visible rows are drawn.
 - **Minimal chrome, verb tables, and keyboard handoff (`completion_verbs.rs`, `completion.rs`, `keys.rs`, `command_dock.rs`, `dock_popup.rs`):** Only the 3D canvas and `30 px` `Command:` bar show at startup; typing any command character on the canvas focuses `Command:` on the same frame with ghost completion across `CLASSIC_VERBS`, `118` `COMMANDS`, and `StageIntegration::extra_verbs`.
 - **`O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`layer_rollup.rs`, `layer_widgets.rs`, `layer_actions.rs`, `layer_graph.rs`, `layers_panel.rs`):** `LayerRollup::build` precomputes hierarchy, subtree counts, and visibility/lock/selection maps in one `O(N)` pass; `draw_layer_object_rows` virtualizes `first..last` clipped rows with exact top/bottom spacers, and `draw_graph_section` pairs `ScrollArea::show_rows` with `O(1)` `doc.record_by_guid` lookups.
@@ -119,7 +119,7 @@ pub use laika_viewer_ui_egui as ui;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:39:154`, `crates/ui-egui/src/layer_actions.rs:174:257`, `crates/ui-egui/src/layer_graph.rs:18:92`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:39:157`, `crates/ui-egui/src/layer_actions.rs:174:257`, `crates/ui-egui/src/layer_graph.rs:18:95`)
 
 ![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
@@ -131,10 +131,10 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 39–154 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 16 · `layers_panel.rs`](#step-16-cratesui-eguisrclayers_panelrs).
+    Read-only excerpt: lines 39–157 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 16 · `layers_panel.rs`](#step-16-cratesui-eguisrclayers_panelrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:39:154"
+--8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:39:157"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
@@ -145,10 +145,10 @@ Each code block below is a read-only excerpt that explains an idea. Type the ful
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 18–92 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 15 · `layer_graph.rs`](#step-15-cratesui-eguisrclayer_graphrs).
+    Read-only excerpt: lines 18–95 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 15 · `layer_graph.rs`](#step-15-cratesui-eguisrclayer_graphrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:18:92"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:18:95"
 ```
 
 The panel lists only layers and their objects. Joint, cut and drill outlines belong to the elements themselves, so typing `Element Features` in the command line is the way to show them.
@@ -390,7 +390,7 @@ Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1 px` caret, and
 
 ### Step 5 · `crates/ui-egui/src/panel_layout.rs`
 
-Stores the sides and sizes of the `Layers` panel and the command line in `PanelLayout`, and draws the divider lines (resize, hide, open) and three-dot grips (move).
+Stores the sides and sizes of the `Layers` panel and the command line in `PanelLayout`, and draws the divider lines (resize, hide, open) and lets the panel titles move them. `paint_hairline` fills exactly one row or column of pixels inside the panel, because the 3D view is painted later and would cover a line outside it.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/panel_layout.rs"
@@ -662,7 +662,7 @@ Tests copy clicks (select, Shift toggle, whole-array hit), Window selection of e
 
 ### Step 39 · `crates/ui-egui/src/tests_panel_layout.rs`
 
-Drags the dividers and grips with simulated pointer events and checks the sizes, the hidden state and the sides, also for tiny windows.
+Drags the dividers and titles with simulated pointer events and checks the sizes, the hidden state and the sides, also for tiny windows.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/tests_panel_layout.rs"
@@ -679,7 +679,7 @@ cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unkn
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
 ```
 
-Drag the line above `Command:` upwards to open the history, drag the line beside the `Layers` panel to resize it (or push it to the window edge to hide it), and drag the three dots to move a panel to the opposite side. Press `A` for Arctic GTAO, `F` to fit bounds, or type `layer` + `Enter` to inspect `"quarter_0"` and drag timber elements with `OSnap` badges.
+Drag the line above `Command:` upwards to open the history, drag the line beside the `Layers` panel to resize it (or push it to the window edge to hide it), and drag the title `Layers` or the word `Command:` to move that panel to the opposite side. Press `A` for Arctic GTAO, `F` to fit bounds, or type `layer` + `Enter` to inspect `"quarter_0"` and drag timber elements with `OSnap` badges.
 
 ## Predict and try
 

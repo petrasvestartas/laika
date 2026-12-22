@@ -5,7 +5,7 @@ use crate::layer_actions::LayerAction;
 use crate::layer_widgets::{paint_expand_arrow, paint_label};
 use crate::panel_layout::hairline;
 use crate::theme::{MARGIN_PX, to_color32};
-use crate::tree_view::{header_bar, header_cell, paint_row, title_bar};
+use crate::tree_view::{bottom_line, header_bar, header_cell, paint_row, title_bar};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, ScrollArea, Sense};
 use laika_viewer_doc::RowChange;
@@ -27,6 +27,9 @@ impl LaikaWorkbench {
         let open = self.layers_ui.graph_open;
         let bar = title_bar(ui, "", tokens);
         hairline(ui, bar.left_top(), bar.right_top(), tokens);
+        if open {
+            bottom_line(ui, bar, tokens);
+        }
         let arrow_cell = bar.with_max_x(bar.left() + row_h);
         paint_expand_arrow(ui, arrow_cell, open, tokens);
         let (name_cell, count_cell) = bar.split_left_right_at_x(bar.left() + row_h + 44.0);

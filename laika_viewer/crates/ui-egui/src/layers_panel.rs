@@ -7,10 +7,10 @@ use crate::layer_widgets::{
     draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_panel_toggle,
     draw_vis_icon,
 };
-use crate::panel_layout::divider;
+use crate::panel_layout::{divider, whole_pixels};
 use crate::theme::{ROW_PX, to_color32};
 use crate::tree_view::{
-    Branch, TITLE_PX, name_px, paint_branch, paint_row, title_bar, tree_header,
+    Branch, TITLE_PX, bottom_line, name_px, paint_branch, paint_row, title_bar, tree_header,
 };
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Frame, Panel, ScrollArea};
@@ -57,7 +57,7 @@ impl LaikaWorkbench {
         }
 
         let hidden = self.ui_state.layout.layers_hidden;
-        let width = self.ui_state.layout.layers_px(root.available_width());
+        let width = whole_pixels(root, self.ui_state.layout.layers_px(root.available_width()));
         let panel = if self.ui_state.layout.layers_on_left {
             Panel::left("layers-left")
         } else {
@@ -78,6 +78,10 @@ impl LaikaWorkbench {
                 ui.spacing_mut().button_padding.y = 0.0;
                 let title = if hidden { "" } else { "Layers" };
                 let bar = title_bar(ui, title, &self.doc.theme);
+                if !hidden {
+                    bottom_line(ui, bar, &self.doc.theme);
+                    self.layers_handle(ui, bar);
+                }
                 let corner = bar.right_top() - egui::vec2(TITLE_PX + 4.0, 0.0);
                 let button = egui::Rect::from_min_size(corner, egui::Vec2::splat(TITLE_PX));
                 if draw_panel_toggle(ui, button, !hidden, &self.doc.theme).clicked() {
@@ -87,8 +91,6 @@ impl LaikaWorkbench {
                 if hidden {
                     return;
                 }
-                let cell = egui::Rect::from_center_size(bar.center(), egui::vec2(36.0, TITLE_PX));
-                self.layers_grip(ui, cell);
                 tree_header(ui, &self.doc.theme);
                 let h = ROW_PX;
                 let edge_total = self.doc.session.graph.number_of_edges();
@@ -98,7 +100,7 @@ impl LaikaWorkbench {
                 let graph_open = has_graph && self.layers_ui.graph_open;
                 let graph_h = if graph_open {
                     let wanted = self.ui_state.layout.graph_height.unwrap_or(rest * 0.4);
-                    wanted.clamp(0.0, rest * 0.8)
+                    whole_pixels(ui, wanted.clamp(0.0, rest * 0.8))
                 } else {
                     0.0
                 };

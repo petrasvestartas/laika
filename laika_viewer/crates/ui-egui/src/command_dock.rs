@@ -1,11 +1,11 @@
 //! Session Viewer Command Dock: pure white `30 px` strip at the bottom (or top), a divider
-//! line that opens the history when dragged, a three-dot grip, `Command:` prompt, inline clickable option words, ghost completion suffix, expandable
+//! line that opens the history when dragged, `Command:` prompt, inline clickable option words, ghost completion suffix, expandable
 //! history, and the single `+` / `–` collapse toggle on the far right.
 
 use crate::completion::{CompletionItem, active_option_chips_with, completion_choices_with};
 use crate::keys::key_to_command_char;
 use crate::layer_widgets::draw_panel_toggle;
-use crate::panel_layout::COMMAND_ROW_PX;
+use crate::panel_layout::{COMMAND_ROW_PX, whole_pixels};
 use crate::stage_ext::StageIntegration;
 use crate::theme::{CELL_GAP_PX, MARGIN_PX, ROW_PX, TEXT_PX, to_color32};
 use crate::workbench::LaikaWorkbench;
@@ -123,22 +123,16 @@ fn read_dock_keys(ui: &mut egui::Ui, id: Id, rect_hint: egui::Rect) -> DockKeyIn
 /// Past commands, starting at the same x as the word `Command:` below them.
 fn draw_history_pane(ui: &mut egui::Ui, history: &[String], ink: Color32) {
     let h = (ui.available_height() - INPUT_ROW_PX).max(0.0);
-    let indent = Margin {
-        left: (ROW_PX + CELL_GAP_PX + 2.0) as i8,
-        ..Margin::ZERO
-    };
     ScrollArea::vertical()
         .id_salt("command-history")
         .auto_shrink([false, false])
         .stick_to_bottom(true)
         .max_height(h)
         .show(ui, |ui| {
-            Frame::NONE.inner_margin(indent).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                for line in history {
-                    ui.add(egui::Label::new(RichText::new(line).color(ink)).wrap());
-                }
-            });
+            ui.set_width(ui.available_width());
+            for line in history {
+                ui.add(egui::Label::new(RichText::new(line).color(ink)).wrap());
+            }
         });
 }
 
@@ -153,7 +147,7 @@ impl LaikaWorkbench {
         let on_top = self.ui_state.layout.command_on_top;
         let expanded = self.ui_state.command_expanded;
         let window_h = root.available_height();
-        let height = self.ui_state.layout.command_px(expanded, window_h);
+        let height = whole_pixels(root, self.ui_state.layout.command_px(expanded, window_h));
         let panel = if on_top {
             Panel::top("command-line-top")
         } else {
@@ -193,11 +187,9 @@ impl LaikaWorkbench {
                 cancel |= keys.esc;
                 let size = egui::vec2(ui.available_width(), INPUT_ROW_PX);
                 ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                    let (cell, _) =
-                        ui.allocate_exact_size(egui::Vec2::splat(ROW_PX), Sense::hover());
-                    self.command_grip(ui, cell);
-                    ui.add_space(2.0);
-                    ui.label(RichText::new("Command:").color(ink));
+                    let prompt = RichText::new("Command:").color(ink);
+                    let prompt = ui.add(egui::Label::new(prompt).selectable(false));
+                    self.command_handle(ui, prompt.rect);
                     ui.add_space(4.0);
                     ui.spacing_mut().item_spacing.x = 6.0;
 

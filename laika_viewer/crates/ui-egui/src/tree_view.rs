@@ -48,7 +48,7 @@ pub(crate) fn name_px(available: f32) -> f32 {
     (available - 3.0 * COLUMN_PX - MARGIN_PX).max(24.0)
 }
 
-/// Allocate the title bar of a section, with a line below it.
+/// Allocate the title bar of a section; `bottom_line` separates it from an open section.
 pub(crate) fn title_bar(ui: &mut egui::Ui, title: &str, tokens: &ThemeTokens) -> Rect {
     let size = vec2(ui.available_width(), TITLE_PX);
     let (bar, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -57,15 +57,20 @@ pub(crate) fn title_bar(ui: &mut egui::Ui, title: &str, tokens: &ThemeTokens) ->
     let font = TextStyle::Body.resolve(ui.style());
     ui.painter()
         .text(left, Align2::LEFT_CENTER, title, font, ink);
-    hairline(ui, bar.left_bottom(), bar.right_bottom(), tokens);
     bar
+}
+
+/// Draw the last pixel row of `bar`; what follows below never covers it.
+pub(crate) fn bottom_line(ui: &egui::Ui, bar: Rect, tokens: &ThemeTokens) {
+    let y = bar.bottom() - 1.0 / ui.pixels_per_point();
+    hairline(ui, pos2(bar.left(), y), pos2(bar.right(), y), tokens);
 }
 
 /// Allocate a header row, with a line below it.
 pub(crate) fn header_bar(ui: &mut egui::Ui, tokens: &ThemeTokens) -> Rect {
     let size = vec2(ui.available_width(), ROW_PX);
     let (bar, _) = ui.allocate_exact_size(size, Sense::hover());
-    hairline(ui, bar.left_bottom(), bar.right_bottom(), tokens);
+    bottom_line(ui, bar, tokens);
     bar
 }
 

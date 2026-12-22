@@ -1,11 +1,11 @@
 //! Window layout of the `Layers` panel and the command line: divider lines that resize or
-//! hide a panel, and three-dot grips that move it to the opposite side of the window.
+//! hide a panel, and the title that moves it to the opposite side of the window when dragged.
 
-use crate::theme::{IconGrid, to_color32};
+use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::emath::GuiRounding;
 use eframe::egui::{
-    self, CursorIcon, Id, LayerId, Order, Painter, Pos2, Rect, Response, Sense, Stroke, Vec2,
+    self, CursorIcon, Id, LayerId, Order, Painter, Pos2, Rect, Response, Sense, Vec2,
 };
 use laika_viewer_model::ThemeTokens;
 use serde::{Deserialize, Serialize};
@@ -101,48 +101,33 @@ pub(crate) fn hairline(ui: &egui::Ui, start: Pos2, end: Pos2, tokens: &ThemeToke
 }
 
 fn paint_hairline(painter: &Painter, start: Pos2, end: Pos2, tokens: &ThemeTokens) {
+    // A filled rectangle of whole pixels has the same colour at every position.
     let scaling = painter.pixels_per_point();
-    let stroke = Stroke::new(1.0 / scaling, to_color32(tokens.border_hairline));
-    // Moved to the middle of a pixel so it never blurs over two.
-    let snapped = start.round_to_pixel_center(scaling);
-    if start.x == end.x {
-        painter.vline(snapped.x, start.y..=end.y, stroke);
+    let pixel = 1.0 / scaling;
+    // egui rounds panel borders to 1/32 point, so a border can lie just before its pixel.
+    let first = |v: f32| (v * scaling + 0.25).floor() / scaling;
+    let (left, top) = (first(start.x), first(start.y));
+    let (right, bottom) = if start.x == end.x {
+        (left + pixel, end.y)
     } else {
-        painter.hline(start.x..=end.x, snapped.y, stroke);
-    }
+        (end.x, top + pixel)
+    };
+    let line = Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
+    painter.rect_filled(line, 0.0, to_color32(tokens.border_hairline));
 }
 
-/// Three dots that move a panel when dragged.
-pub(crate) fn grip(
-    ui: &egui::Ui,
-    id: &str,
-    cell: Rect,
-    upright: bool,
-    tokens: &ThemeTokens,
-) -> Response {
-    let resp = ui.interact(cell, Id::new(id), Sense::drag());
-    let grid = IconGrid::new(ui.pixels_per_point(), cell);
-    for offset in [-4.0, 0.0, 4.0] {
-        let (x, y) = if upright {
-            (0.0, offset)
-        } else {
-            (offset, 0.0)
-        };
-        // A square dot fills whole pixels, so the three dots look the same.
-        let dot = Rect::from_min_max(grid.at(x - 0.5, y - 0.5), grid.at(x + 1.5, y + 1.5));
-        ui.painter()
-            .rect_filled(dot, 0.0, to_color32(tokens.ink_muted));
-    }
-    let cursor = if resp.dragged() {
-        CursorIcon::Grabbing
-    } else {
-        CursorIcon::Grab
-    };
-    let resp = resp.on_hover_and_drag_cursor(cursor);
+/// `size` as a whole number of screen pixels, so a panel never ends in the middle of a pixel.
+pub(crate) fn whole_pixels(ui: &egui::Ui, size: f32) -> f32 {
+    size.round_to_pixels(ui.pixels_per_point())
+}
+
+/// The part of a panel that moves it to the opposite side when dragged.
+fn handle(ui: &egui::Ui, id: &str, area: Rect) -> Response {
+    let resp = ui.interact(area, Id::new(id), Sense::drag());
     if resp.dragged() {
-        return resp;
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     }
-    resp.on_hover_text("Drag to move the panel")
+    resp
 }
 
 /// Shade the place where a dragged panel will land.
@@ -159,9 +144,9 @@ impl LaikaWorkbench {
         let layout = &mut self.ui_state.layout;
         // The outermost pixel of the panel; the 3D view starts right beside it.
         let x = if layout.layers_on_left {
-            panel.right() - 0.5
+            panel.right() - 1.0 / ui.pixels_per_point()
         } else {
-            panel.left() + 0.5
+            panel.left()
         };
         let line = Rect::from_x_y_ranges(x..=x, panel.y_range());
         let resp = divider(ui, "layers-divider", line, &self.doc.theme);
@@ -184,9 +169,9 @@ impl LaikaWorkbench {
     pub(crate) fn command_divider(&mut self, ui: &egui::Ui, panel: Rect) {
         let layout = &mut self.ui_state.layout;
         let y = if layout.command_on_top {
-            panel.bottom() - 0.5
+            panel.bottom() - 1.0 / ui.pixels_per_point()
         } else {
-            panel.top() + 0.5
+            panel.top()
         };
         let line = Rect::from_x_y_ranges(panel.x_range(), y..=y);
         let resp = divider(ui, "command-divider", line, &self.doc.theme);
@@ -204,9 +189,9 @@ impl LaikaWorkbench {
         }
     }
 
-    /// Dock the `Layers` panel on the half of the window where its grip is released.
-    pub(crate) fn layers_grip(&mut self, ui: &egui::Ui, cell: Rect) {
-        let resp = grip(ui, "layers-grip", cell, false, &self.doc.theme);
+    /// Dock the `Layers` panel on the half of the window where its title is released.
+    pub(crate) fn layers_handle(&mut self, ui: &egui::Ui, area: Rect) {
+        let resp = handle(ui, "layers-handle", area);
         let Some(pointer) = resp.interact_pointer_pos() else {
             return;
         };
@@ -226,9 +211,9 @@ impl LaikaWorkbench {
         }
     }
 
-    /// Dock the command line at the top or bottom, where its grip is released.
-    pub(crate) fn command_grip(&mut self, ui: &egui::Ui, cell: Rect) {
-        let resp = grip(ui, "command-grip", cell, true, &self.doc.theme);
+    /// Dock the command line at the top or bottom, where the word `Command:` is released.
+    pub(crate) fn command_handle(&mut self, ui: &egui::Ui, area: Rect) {
+        let resp = handle(ui, "command-handle", area);
         let Some(pointer) = resp.interact_pointer_pos() else {
             return;
         };

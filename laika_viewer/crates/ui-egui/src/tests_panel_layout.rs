@@ -1,4 +1,4 @@
-//! Unit tests for the panel dividers (resize, hide, open) and the three-dot grips (move).
+//! Unit tests for the panel dividers (resize, hide, open) and the panel titles (move).
 
 use crate::panel_layout::{COMMAND_ROW_PX, HIDDEN_LAYERS_PX, PanelLayout};
 use crate::theme::IconGrid;
@@ -71,13 +71,13 @@ fn dragging_the_command_divider_opens_and_closes_the_history() {
 }
 
 #[test]
-fn dragging_the_grips_moves_the_panels_to_the_opposite_side() {
+fn dragging_the_titles_moves_the_panels_to_the_opposite_side() {
     let (mut app, ctx) = workbench();
     drag(&mut app, &ctx, pos2(1000.0, 13.0), pos2(100.0, 300.0));
     assert!(app.ui_state.layout.layers_on_left);
-    drag(&mut app, &ctx, pos2(11.0, 785.0), pos2(300.0, 50.0));
+    drag(&mut app, &ctx, pos2(20.0, 785.0), pos2(300.0, 50.0));
     assert!(app.ui_state.layout.command_on_top);
-    drag(&mut app, &ctx, pos2(11.0, 15.0), pos2(300.0, 700.0));
+    drag(&mut app, &ctx, pos2(20.0, 15.0), pos2(300.0, 700.0));
     assert!(!app.ui_state.layout.command_on_top);
 }
 
@@ -141,4 +141,46 @@ fn branch_lines_continue_only_past_rows_with_more_siblings() {
         deep = deep.child(false);
     }
     assert!(!deep.continues(99) && deep.indent_px() < 200.0);
+}
+
+#[test]
+fn panel_lines_fill_exactly_one_pixel_wherever_the_panels_end() {
+    for scaling in [1.0_f32, 1.25, 4.0 / 3.0, 1.5, 2.0, 2.5] {
+        // The window of a real screen, whose height in points is not a whole number.
+        let window = egui::vec2(2965.0, 1675.0) / scaling;
+        for step in 0..24 {
+            let (mut app, ctx) = workbench();
+            ctx.set_pixels_per_point(scaling);
+            let height = 150.0 + 0.37 * step as f32;
+            app.ui_state.command_expanded = true;
+            app.ui_state.layout.command_height = Some(height);
+            app.ui_state.layout.layers_width = Some(300.0 + 0.37 * step as f32);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, window)),
+                ..egui::RawInput::default()
+            };
+            let _ = ctx.run_ui(input.clone(), |ui| app.run_panels_and_keys(ui));
+            let output = ctx.run_ui(input, |ui| app.run_panels_and_keys(ui));
+            let ink = crate::theme::to_color32(app.doc.theme.border_hairline);
+            // One row higher, the 3D view would cover the line of the command line.
+            let command_row = 1675.0 - (height * scaling).round();
+            let mut found = false;
+            for clipped in output.shapes {
+                let egui::Shape::Rect(shape) = clipped.shape else {
+                    continue;
+                };
+                if shape.fill != ink {
+                    continue;
+                }
+                let size = shape.rect.size() * scaling;
+                assert!((size.min_elem() - 1.0).abs() < 0.01, "{scaling}: {size}");
+                let corner = shape.rect.min * scaling;
+                let offset = corner - corner.round();
+                assert!(offset.length() < 0.02, "{scaling}: {corner}");
+                let is_wide = size.x > 2900.0;
+                found |= is_wide && (corner.y - command_row).abs() < 0.02;
+            }
+            assert!(found, "{scaling}: no line at row {command_row}");
+        }
+    }
 }
