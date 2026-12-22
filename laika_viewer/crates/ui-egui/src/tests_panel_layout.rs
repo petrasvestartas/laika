@@ -2,6 +2,7 @@
 
 use crate::panel_layout::{COMMAND_ROW_PX, HIDDEN_LAYERS_PX, PanelLayout};
 use crate::theme::IconGrid;
+use crate::tree_view::Branch;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, pos2};
 use laika_viewer_doc::Document;
@@ -115,4 +116,29 @@ fn icons_keep_whole_pixels_at_every_screen_scaling() {
             );
         }
     }
+}
+
+#[test]
+fn icons_of_the_layer_tree_stand_below_their_column_titles() {
+    let (mut app, ctx) = workbench();
+    app.execute_line("layer.create").unwrap();
+    let last = app.doc.layers.len() - 1;
+    assert!(last > 0 && !app.doc.layers[last].locked);
+    // Title bar 24 px, column titles 20 px, then rows of 20 px; `Lock` is the middle column.
+    let lock = pos2(1135.0, 44.0 + 20.0 * last as f32 + 10.0);
+    drag(&mut app, &ctx, lock, lock);
+    assert!(app.doc.layers[last].locked);
+}
+
+#[test]
+fn branch_lines_continue_only_past_rows_with_more_siblings() {
+    let first = Branch::default().child(false);
+    let leaf = first.child(true);
+    assert_eq!(leaf.depth, 2);
+    assert!(leaf.continues(1) && !leaf.continues(2));
+    let mut deep = Branch::default();
+    for _ in 0..100 {
+        deep = deep.child(false);
+    }
+    assert!(!deep.continues(99) && deep.indent_px() < 200.0);
 }

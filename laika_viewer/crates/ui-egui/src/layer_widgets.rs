@@ -2,7 +2,8 @@
 //! current-layer checkmark `✓` / visibility circle, padlock, outlined colour square, and `Faces`/`Edges`
 //! 9-swatch + RGB colour popup styled strictly from `ThemeTokens`.
 
-use crate::theme::{IconGrid, ROW_PX, to_color32};
+use crate::theme::{IconGrid, to_color32};
+use crate::tree_view::COLUMN_PX;
 use eframe::egui::{self, Color32, Popup, PopupCloseBehavior, Rect, Response, Sense, Shape, Vec2};
 use laika_viewer_model::{Rgba8, ThemeTokens};
 
@@ -55,10 +56,15 @@ pub(crate) fn paint_label(ui: &egui::Ui, cell: Rect, text: &str, ink: Color32) {
         .galley(egui::pos2(cell.left() + 2.0, top), galley, ink);
 }
 
-/// Paint the button that hides (`–`) or shows (`+`) a panel, in the same cell as the row icons.
-pub(crate) fn draw_panel_toggle(ui: &mut egui::Ui, open: bool, tokens: &ThemeTokens) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(ROW_PX), Sense::click());
-    let grid = IconGrid::new(ui.pixels_per_point(), rect);
+/// Paint the button that hides (`–`) or shows (`+`) a panel, inside `cell`.
+pub(crate) fn draw_panel_toggle(
+    ui: &egui::Ui,
+    cell: Rect,
+    open: bool,
+    tokens: &ThemeTokens,
+) -> Response {
+    let resp = ui.interact(cell, ui.id().with("panel-toggle"), Sense::click());
+    let grid = IconGrid::new(ui.pixels_per_point(), cell);
     let line = grid.line(to_color32(tokens.ink_primary));
     // Half a unit more on each side covers the pixels at both ends.
     ui.painter()
@@ -79,17 +85,22 @@ pub fn draw_expand_arrow(
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
     if let Some(open) = expanded {
-        let grid = IconGrid::new(ui.pixels_per_point(), rect);
-        let at = |x: f32, y: f32| grid.at(x, y);
-        let chevron = if open {
-            vec![at(-4.0, -2.0), at(0.0, 2.0), at(4.0, -2.0)]
-        } else {
-            vec![at(-2.0, -4.0), at(2.0, 0.0), at(-2.0, 4.0)]
-        };
-        let line = grid.line(to_color32(tokens.ink_primary));
-        ui.painter().add(Shape::line(chevron, line));
+        paint_expand_arrow(ui, rect, open, tokens);
+        return resp.on_hover_text("Expand or collapse");
     }
-    resp.on_hover_text("Expand or collapse")
+    resp
+}
+
+pub(crate) fn paint_expand_arrow(ui: &egui::Ui, cell: Rect, open: bool, tokens: &ThemeTokens) {
+    let grid = IconGrid::new(ui.pixels_per_point(), cell);
+    let at = |x: f32, y: f32| grid.at(x, y);
+    let chevron = if open {
+        vec![at(-4.0, -2.0), at(0.0, 2.0), at(4.0, -2.0)]
+    } else {
+        vec![at(-2.0, -4.0), at(2.0, 0.0), at(-2.0, 4.0)]
+    };
+    let line = grid.line(to_color32(tokens.ink_primary));
+    ui.painter().add(Shape::line(chevron, line));
 }
 
 /// Paint the current-layer checkmark `✓`, or the visibility circle: yellow when shown, empty when hidden.
@@ -101,7 +112,7 @@ pub fn draw_vis_icon(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(COLUMN_PX, row_h), Sense::click());
     let grid = IconGrid::new(ui.pixels_per_point(), rect);
     let at = |x: f32, y: f32| grid.at(x, y);
     let ink = to_color32(tokens.ink_primary);
@@ -140,7 +151,7 @@ pub fn draw_lock_icon(
     row_h: f32,
     tokens: &ThemeTokens,
 ) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(COLUMN_PX, row_h), Sense::click());
     let grid = IconGrid::new(ui.pixels_per_point(), rect);
     let at = |x: f32, y: f32| grid.at(x, y);
     let stroke = grid.line(to_color32(tokens.ink_primary));
@@ -185,7 +196,7 @@ pub fn draw_color_swatch_popup(
         tokens.swatch_fallback.g,
         tokens.swatch_fallback.b,
     ];
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(row_h), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(COLUMN_PX, row_h), Sense::click());
     // Empty until a colour is chosen.
     let fill = match face_rgb {
         Some([r, g, b]) => Color32::from_rgb(r, g, b),

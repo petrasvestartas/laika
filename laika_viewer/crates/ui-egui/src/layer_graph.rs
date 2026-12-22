@@ -2,8 +2,10 @@
 //! dispatcher for the Session Viewer right-side `Layers` panel.
 
 use crate::layer_actions::LayerAction;
-use crate::layer_widgets::{draw_expand_arrow, draw_left_label, paint_label};
-use crate::theme::{CELL_GAP_PX, to_color32};
+use crate::layer_widgets::{paint_expand_arrow, paint_label};
+use crate::panel_layout::hairline;
+use crate::theme::{MARGIN_PX, to_color32};
+use crate::tree_view::{header_bar, header_cell, paint_row, title_bar};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, ScrollArea, Sense};
 use laika_viewer_doc::RowChange;
@@ -22,27 +24,33 @@ impl LaikaWorkbench {
     ) {
         let tokens = &self.doc.theme;
         let (ink, muted) = (to_color32(tokens.ink_primary), to_color32(tokens.ink_muted));
-        let title = format!("Graph · {edge_total} edges");
         let open = self.layers_ui.graph_open;
-        let header = ui.horizontal(|ui| {
-            let arrow = draw_expand_arrow(ui, Some(open), row_h, tokens);
-            let label = draw_left_label(ui, ui.available_width(), row_h, &title, ink);
-            arrow.union(label)
-        });
-        if header.inner.clicked() {
+        let bar = title_bar(ui, "", tokens);
+        hairline(ui, bar.left_top(), bar.right_top(), tokens);
+        let arrow_cell = bar.with_max_x(bar.left() + row_h);
+        paint_expand_arrow(ui, arrow_cell, open, tokens);
+        let (name_cell, count_cell) = bar.split_left_right_at_x(bar.left() + row_h + 44.0);
+        paint_label(ui, name_cell.with_min_x(bar.left() + row_h), "Graph", ink);
+        paint_label(ui, count_cell, &format!("{edge_total} edges"), muted);
+        let button = ui.interact(bar, ui.id().with("graph-title"), Sense::click());
+        if button.on_hover_text("Expand or collapse").clicked() {
             self.layers_ui.graph_open = !self.layers_ui.graph_open;
         }
         if !self.layers_ui.graph_open {
             return;
         }
-        let row_size = egui::vec2(ui.available_width(), row_h);
-        let (titles, _) = ui.allocate_exact_size(row_size, Sense::hover());
-        // Both columns start where the text of the tree rows starts: one icon cell to the right.
-        let indent = row_h + CELL_GAP_PX;
-        let titles = titles.with_min_x(titles.left() + indent);
+        // Texts start where the title of the panel starts.
+        let indent = MARGIN_PX - 2.0;
+        let titles = header_bar(ui, tokens);
         let (from_cell, to_cell) = titles.split_left_right_at_fraction(0.5);
-        paint_label(ui, from_cell, "From", muted);
-        paint_label(ui, to_cell, "To", muted);
+        paint_label(
+            ui,
+            from_cell.with_min_x(titles.left() + indent),
+            "From",
+            muted,
+        );
+        header_cell(ui, to_cell, "", tokens);
+        paint_label(ui, to_cell.with_min_x(to_cell.left() + indent), "To", muted);
         let edges = match &self.layers_ui.graph_edges {
             Some((rev, e)) if *rev == self.doc.revision => e.clone(),
             _ => {
@@ -55,18 +63,24 @@ impl LaikaWorkbench {
             .id_salt("graph-edges")
             .auto_shrink([false, false])
             .show_rows(ui, row_h, edges.len(), |ui, range| {
+                let top = ui.cursor().top() - range.start as f32 * row_h;
+                let chosen = &self.doc.selection.selected;
                 for (u, v) in &edges[range] {
                     let (ra, rb) = (self.doc.record_by_guid(u), self.doc.record_by_guid(v));
                     let na = ra.map_or(u.as_str(), |r| &r.name);
                     let nb = rb.map_or(v.as_str(), |r| &r.name);
+                    let pair_chosen = match (ra, rb) {
+                        (Some(a), Some(b)) => chosen.contains(&a.id) && chosen.contains(&b.id),
+                        _ => false,
+                    };
+                    paint_row(ui, top, pair_chosen && chosen.len() == 2, tokens);
                     let (rr, resp) = ui.allocate_exact_size(
                         egui::vec2(ui.available_width(), row_h),
                         Sense::click(),
                     );
-                    let cells = rr.with_min_x(rr.left() + indent);
-                    let (from_cell, to_cell) = cells.split_left_right_at_fraction(0.5);
-                    paint_label(ui, from_cell, na, ink);
-                    paint_label(ui, to_cell, nb, ink);
+                    let (from_cell, to_cell) = rr.split_left_right_at_fraction(0.5);
+                    paint_label(ui, from_cell.with_min_x(rr.left() + indent), na, ink);
+                    paint_label(ui, to_cell.with_min_x(to_cell.left() + indent), nb, ink);
                     let resp = resp.on_hover_text(format!("{na} → {nb}"));
                     if resp.clicked()
                         && let (Some(a), Some(b)) = (ra, rb)

@@ -8,7 +8,10 @@ use crate::layer_widgets::{
     draw_vis_icon,
 };
 use crate::panel_layout::divider;
-use crate::theme::{CELL_GAP_PX, MARGIN_PX, ROW_PX, to_color32};
+use crate::theme::{ROW_PX, to_color32};
+use crate::tree_view::{
+    Branch, TITLE_PX, name_px, paint_branch, paint_row, title_bar, tree_header,
+};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Frame, Panel, ScrollArea};
 use laika_viewer_model::LayerId;
@@ -63,31 +66,35 @@ impl LaikaWorkbench {
         let fill = to_color32(self.doc.theme.cell_bg);
         let mut actions: Vec<LayerAction> = Vec::new();
 
-        let margin = egui::Margin::symmetric(MARGIN_PX as i8, 4);
         let shown = panel
             .exact_size(width)
             .show_separator_line(false)
-            .frame(Frame::new().fill(fill).inner_margin(margin))
+            .frame(Frame::new().fill(fill))
             .resizable(false)
             .show_inside(root, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.spacing_mut().item_spacing = egui::vec2(CELL_GAP_PX, 0.0);
+                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
                 ui.spacing_mut().interact_size.y = ROW_PX;
                 ui.spacing_mut().button_padding.y = 0.0;
-                if draw_panel_toggle(ui, !hidden, &self.doc.theme).clicked() {
+                let title = if hidden { "" } else { "Layers" };
+                let bar = title_bar(ui, title, &self.doc.theme);
+                let corner = bar.right_top() - egui::vec2(TITLE_PX + 4.0, 0.0);
+                let button = egui::Rect::from_min_size(corner, egui::Vec2::splat(TITLE_PX));
+                if draw_panel_toggle(ui, button, !hidden, &self.doc.theme).clicked() {
                     self.ui_state.layout.layers_hidden = !hidden;
                     ui.ctx().request_repaint();
                 }
                 if hidden {
                     return;
                 }
-                let top = ui.max_rect().center_top() + egui::vec2(0.0, ROW_PX * 0.5);
-                let cell = egui::Rect::from_center_size(top, egui::vec2(36.0, ROW_PX));
+                let cell = egui::Rect::from_center_size(bar.center(), egui::vec2(36.0, TITLE_PX));
                 self.layers_grip(ui, cell);
+                tree_header(ui, &self.doc.theme);
                 let h = ROW_PX;
                 let edge_total = self.doc.session.graph.number_of_edges();
                 let has_graph = edge_total > 0;
-                let rest = (ui.available_height() - if has_graph { h } else { 0.0 }).max(0.0);
+                let rest =
+                    (ui.available_height() - if has_graph { TITLE_PX } else { 0.0 }).max(0.0);
                 let graph_open = has_graph && self.layers_ui.graph_open;
                 let graph_h = if graph_open {
                     let wanted = self.ui_state.layout.graph_height.unwrap_or(rest * 0.4);
@@ -105,19 +112,24 @@ impl LaikaWorkbench {
                     }
                 };
 
+                let mut sheet = ui.available_rect_before_wrap();
+                sheet.set_bottom(sheet.top() + rest);
+                let paper = to_color32(self.doc.theme.panel_bg);
+                ui.painter().rect_filled(sheet, 0.0, paper);
                 ScrollArea::vertical()
                     .id_salt("layer-rows")
                     .max_height(tree_h)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        let at = (Branch::default(), ui.cursor().top());
                         for &rid in &rollup.roots {
-                            self.draw_layer_subtree(ui, rid, 0, h, &rollup, &mut actions);
+                            self.draw_layer_subtree(ui, rid, at, h, &rollup, &mut actions);
                         }
                     });
 
                 if graph_open {
                     let y = ui.cursor().top();
-                    let across = ui.max_rect().x_range().expand(MARGIN_PX);
+                    let across = ui.max_rect().x_range();
                     let line = egui::Rect::from_x_y_ranges(across, y..=y);
                     let resp = divider(ui, "graph-divider", line, &self.doc.theme);
                     if resp.dragged() {
@@ -145,12 +157,12 @@ impl LaikaWorkbench {
         &mut self,
         ui: &mut egui::Ui,
         lid: LayerId,
-        depth: usize,
+        (branch, top): (Branch, f32),
         row_h: f32,
         rollup: &LayerRollup,
         actions: &mut Vec<LayerAction>,
     ) {
-        if depth > 12 {
+        if branch.depth > 12 {
             return;
         }
         let Some(layer) = self.doc.layer(lid).cloned() else {
@@ -166,16 +178,17 @@ impl LaikaWorkbench {
         let eff_vis = rollup.vis_map.get(&lid).copied().unwrap_or(layer.visible);
         let eff_lock = rollup.lock_map.get(&lid).copied().unwrap_or(layer.locked);
         let tokens = &self.doc.theme;
-        let strip = ui.painter().add(egui::Shape::Noop);
+        paint_row(ui, top, row_sel, tokens);
+        paint_branch(ui, branch, has_children, tokens);
 
-        let line = ui.horizontal(|ui| {
-            ui.add_space((depth.min(8) as f32) * 12.0);
+        ui.horizontal(|ui| {
+            ui.add_space(branch.indent_px());
             let arrow = draw_expand_arrow(ui, has_children.then_some(is_open), row_h, tokens);
             if arrow.clicked() && has_children && !self.layers_ui.expanded.remove(&lid) {
                 self.layers_ui.expanded.insert(lid);
             }
 
-            let name_w = (ui.available_width() - 3.0 * (row_h + CELL_GAP_PX)).max(24.0);
+            let name_w = name_px(ui.available_width());
             if self
                 .layers_ui
                 .renaming
@@ -247,19 +260,13 @@ impl LaikaWorkbench {
             }
         });
 
-        if row_sel {
-            let r =
-                egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), line.response.rect.y_range());
-            ui.painter().set(
-                strip,
-                egui::Shape::rect_filled(r, 0.0, to_color32(tokens.row_selected)),
-            );
-        }
         if is_open {
-            for &sub_id in child_layers {
-                self.draw_layer_subtree(ui, sub_id, depth + 1, row_h, rollup, actions);
+            for (index, &sub_id) in child_layers.iter().enumerate() {
+                let is_last = index + 1 == child_layers.len() && child_rows.is_empty();
+                let at = (branch.child(is_last), top);
+                self.draw_layer_subtree(ui, sub_id, at, row_h, rollup, actions);
             }
-            self.draw_layer_object_rows(ui, lid, depth, row_h, child_rows, rollup, actions);
+            self.draw_layer_object_rows(ui, lid, (branch, top), row_h, child_rows, rollup, actions);
         }
     }
 }

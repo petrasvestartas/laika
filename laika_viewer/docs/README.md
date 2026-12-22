@@ -1,6 +1,6 @@
 # Build and understand Laika Viewer
 
-`laika_viewer` builds an `L0`–`L6` 3D CAD, Potree 2.0 point-cloud, MCP JSON-RPC, and mathematical presentation viewer from an empty Rust directory. Thirteen cumulative chapters own all `342` workspace files, each included once via `--8<--` and compiled in isolation by `laika-viewer-cli verify-stages`.
+`laika_viewer` builds an `L0`–`L6` 3D CAD, Potree 2.0 point-cloud, MCP JSON-RPC, and mathematical presentation viewer from an empty Rust directory. Thirteen cumulative chapters own all `343` workspace files, each included once via `--8<--` and compiled in isolation by `laika-viewer-cli verify-stages`.
 
 ![Laika Viewer L0-L6 modular architecture, FrameComposer WebGPU passes, Document state, and end-user / FastMCP surfaces](screenshots/tutorials/explain-00-architecture.png)
 
@@ -46,7 +46,7 @@ Lower layers never depend on higher layers, nothing below `L6` links `egui`, `ef
 6. **[Tutorial 6 · CAD Document, Control Cages, Clipping Planes, Ray Picking, and Undo](journey/tutorial-six-document.md)** — `L3` `crates/doc` (`30` files): `256 MiB` shape-keyed `BatchCache`, cached world rows, session instances, `O(1)` `id_index`/`guid_index`, `RowSpan` `ray_pick_packet`, `Transaction`-backed `undo_stack`, `ClipMode`, `ControlNet`.
 7. **[Tutorial 7 · Untrusted-Input Gates, Format Drivers, Potree 2.0 Octrees, PLY/OBJ/XYZ, and .laika Archives](journey/tutorial-seven-formats.md)** — `L4` `crates/io` (`12` files): `512 MiB` & `500k`-object guards, `FormatDriver`, `potree_meta.rs`, `hierarchy.bin` + `octree.bin`, `.ply`/`.xyz`/`.obj`, `.laika`.
 8. **[Tutorial 8 · 118 CAD Engine Commands, NURBS Surfacing, Topological Editing, and Quadrature](journey/tutorial-eight-commands.md)** — `L5` `crates/engine` (`36` files): `19`-domain `118`-command registry, `Loft`/`Sweep1`/`Sweep2`/`Network`, Gauss–Legendre quadrature, `save_canonical_laika`.
-9. **[Tutorial 9 · Interactive egui workbench, Command Dock, Layers tree and 3D gestures](journey/tutorial-nine-ui.md)** — `L6` `crates/ui-egui` + `apps/laika-viewer` (`38` files): `Command:` dock, virtualized `LayerRollup` tree, `FrameComposer` viewport, `OSnap` drags, marquee/lasso, desktop & touch Gumball.
+9. **[Tutorial 9 · Interactive egui workbench, Command Dock, Layers tree and 3D gestures](journey/tutorial-nine-ui.md)** — `L6` `crates/ui-egui` + `apps/laika-viewer` (`39` files): `Command:` dock, virtualized `LayerRollup` tree, `FrameComposer` viewport, `OSnap` drags, marquee/lasso, desktop & touch Gumball.
 10. **[Tutorial 10 · Pure-Rust Model Context Protocol (MCP) & FastMCP server](journey/tutorial-ten-mcp.md)** — `L6` `crates/mcp` (`3` files) + `laika_mcp/`: synchronous JSON-RPC 2.0 `McpServer`, `.mcp.json` setup, `131`-tool Python `FastMCP` parity.
 11. **[Tutorial 11 · Headless CLI, 26-figure gallery and 13-stage compiler verifier](journey/tutorial-eleven-cli.md)** — `apps/laika-viewer-cli` (`9` files): `exec`, `inspect`, `convert`, `render-pb`, `mcp`, `schema`, `render-tutorials`, `audit.rs`, `verify-stages`.
 12. **[Tutorial 12 · Stage mathematical presentations, OpenType MATH TeX, FD and TNA](journey/tutorial-thirteen-stage.md)** — `L6` `crates/stage` (`63` files): `NewCM` + `swash` OpenType `MATH`, `LCS` morphs, Schek Force Density, Block TNA, `Scene3` YAML decks.

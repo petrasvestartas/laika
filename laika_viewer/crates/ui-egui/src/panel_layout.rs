@@ -4,7 +4,9 @@
 use crate::theme::{IconGrid, to_color32};
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::emath::GuiRounding;
-use eframe::egui::{self, CursorIcon, Id, LayerId, Order, Rect, Response, Sense, Stroke, Vec2};
+use eframe::egui::{
+    self, CursorIcon, Id, LayerId, Order, Painter, Pos2, Rect, Response, Sense, Stroke, Vec2,
+};
 use laika_viewer_model::ThemeTokens;
 use serde::{Deserialize, Serialize};
 
@@ -88,23 +90,26 @@ pub(crate) fn divider(ui: &egui::Ui, id: &str, line: Rect, tokens: &ThemeTokens)
     let grab = line.expand2(grow * 0.5);
     let resp = ui.interact(grab, Id::new(id), Sense::click_and_drag());
     let resp = resp.on_hover_and_drag_cursor(cursor);
-    // One screen pixel, moved to the middle of a pixel so it never blurs over two.
-    let pixel = 1.0 / ui.pixels_per_point();
-    let stroke = Stroke::new(pixel, to_color32(tokens.border_hairline));
-    let start = line.min.round_to_pixel_center(ui.pixels_per_point());
-    let end = if vertical {
-        egui::pos2(start.x, line.max.y)
-    } else {
-        egui::pos2(line.max.x, start.y)
-    };
-    let start = if vertical {
-        egui::pos2(start.x, line.min.y)
-    } else {
-        egui::pos2(line.min.x, start.y)
-    };
     let painter = ui.ctx().layer_painter(ui.layer_id());
-    painter.line_segment([start, end], stroke);
+    paint_hairline(&painter, line.min, line.max, tokens);
     resp
+}
+
+/// Draw an upright or level line of one screen pixel.
+pub(crate) fn hairline(ui: &egui::Ui, start: Pos2, end: Pos2, tokens: &ThemeTokens) {
+    paint_hairline(ui.painter(), start, end, tokens);
+}
+
+fn paint_hairline(painter: &Painter, start: Pos2, end: Pos2, tokens: &ThemeTokens) {
+    let scaling = painter.pixels_per_point();
+    let stroke = Stroke::new(1.0 / scaling, to_color32(tokens.border_hairline));
+    // Moved to the middle of a pixel so it never blurs over two.
+    let snapped = start.round_to_pixel_center(scaling);
+    if start.x == end.x {
+        painter.vline(snapped.x, start.y..=end.y, stroke);
+    } else {
+        painter.hline(start.x..=end.x, snapped.y, stroke);
+    }
 }
 
 /// Three dots that move a panel when dragged.

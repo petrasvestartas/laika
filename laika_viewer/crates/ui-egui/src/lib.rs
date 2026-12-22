@@ -35,6 +35,7 @@ mod tests_panel_layout;
 mod tests_select_drag;
 pub mod theme;
 pub mod touch;
+mod tree_view;
 pub mod viewport;
 pub mod viewport_input;
 pub mod viewport_sync;

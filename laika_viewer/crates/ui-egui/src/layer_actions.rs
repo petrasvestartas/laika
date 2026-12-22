@@ -7,9 +7,10 @@ pub(crate) use crate::layer_rollup::LayerRollup;
 use crate::layer_widgets::{
     draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
 };
-use crate::theme::{CELL_GAP_PX, to_color32};
+use crate::theme::to_color32;
+use crate::tree_view::{Branch, name_px, paint_branch, paint_row};
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, Id, Key, Sense, Shape, TextEdit};
+use eframe::egui::{self, Id, Key, Sense, TextEdit};
 use laika_viewer_model::{EntityId, LayerId};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -175,7 +176,7 @@ impl LaikaWorkbench {
         &self,
         ui: &mut egui::Ui,
         lid: LayerId,
-        depth: usize,
+        (branch, top): (Branch, f32),
         row_h: f32,
         row_indices: &[usize],
         rollup: &LayerRollup,
@@ -196,14 +197,16 @@ impl LaikaWorkbench {
         let l_vis = rollup.vis_map.get(&lid).copied().unwrap_or(true);
         let l_lock = rollup.lock_map.get(&lid).copied().unwrap_or(false);
         let (tokens, ink) = (&self.doc.theme, to_color32(self.doc.theme.ink_primary));
-        for &r_idx in &row_indices[first..last] {
+        for (index, &r_idx) in row_indices.iter().enumerate().take(last).skip(first) {
             let rec = &self.doc.records[r_idx];
             let selected = rollup.sel_set.contains(&rec.id);
-            let strip = ui.painter().add(Shape::Noop);
-            let oline = ui.horizontal(|ui| {
-                ui.add_space(((depth + 1).min(8) as f32) * 12.0);
+            let own = branch.child(index + 1 == row_indices.len());
+            paint_row(ui, top, selected, tokens);
+            paint_branch(ui, own, false, tokens);
+            ui.horizontal(|ui| {
+                ui.add_space(own.indent_px());
                 let _ = draw_expand_arrow(ui, None, row_h, tokens);
-                let w = (ui.available_width() - 3.0 * (row_h + CELL_GAP_PX)).max(24.0);
+                let w = name_px(ui.available_width());
                 let r = draw_left_label(ui, w, row_h, &rec.name, ink).on_hover_ui(|ui| {
                     ui.label(format!("{} ({})", rec.name, rec.kind));
                 });
@@ -246,16 +249,6 @@ impl LaikaWorkbench {
                     });
                 }
             });
-            if selected {
-                let r = egui::Rect::from_x_y_ranges(
-                    ui.max_rect().x_range(),
-                    oline.response.rect.y_range(),
-                );
-                ui.painter().set(
-                    strip,
-                    Shape::rect_filled(r, 0.0, to_color32(tokens.row_selected)),
-                );
-            }
         }
         if last < row_indices.len() {
             let rem = (row_indices.len() - last) as f32 * row_h;

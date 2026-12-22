@@ -247,7 +247,9 @@ impl LaikaWorkbench {
                     if keys.esc {
                         resp.surrender_focus();
                     }
-                    if draw_panel_toggle(ui, expanded, &t).clicked() {
+                    let size = egui::Vec2::splat(ROW_PX);
+                    let (cell, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    if draw_panel_toggle(ui, cell, expanded, &t).clicked() {
                         self.ui_state.command_expanded = !expanded;
                     }
                 });
