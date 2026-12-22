@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build the root `laika_viewer` library and WebAssembly crate (`19` files, completing all `338` workspace files) exposing the end-user Rust `Viewer` API (`laika_viewer::prelude::*`), modular Cargo `[features]`, `#[wasm_bindgen]` embedding hooks (`src/web_api.rs`), and the Trunk browser WebGPU bundle.
+Build the root `laika_viewer` library and WebAssembly crate (`19` files, completing all `340` workspace files) exposing the end-user Rust `Viewer` API (`laika_viewer::prelude::*`), modular Cargo `[features]`, `#[wasm_bindgen]` embedding hooks (`src/web_api.rs`), and the Trunk browser WebGPU bundle.
 
 ![Two-bay continuous colonnade with perforated BRep plinths, double-curved NURBS bay vaults, and perimeter ellipse running identically on native desktop and browser WebGPU](../screenshots/tutorials/t12.png)
 
@@ -17,7 +17,7 @@ Root `laika_viewer` compiles as both an `rlib` for Rust applications and a `cdyl
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **19 root files** (`338` workspace files total across Stages `01..=13`):
+Requires [Tutorial 1](tutorial-one-model.md) through [Tutorial 12](tutorial-thirteen-stage.md). Owns **19 root files** (`340` workspace files total across Stages `01..=13`):
 
 1. `Cargo.toml`
 2. `src/lib.rs`
@@ -346,4 +346,4 @@ cargo xtest -p laika_viewer -- --nocapture
 
 ## Validation
 
-Run `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika_viewer`, `laika-viewer-cli verify-stages`, and `trunk build --release` to verify all `338` workspace files across Stages `01..=13`.
+Run `cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`, `cargo xtest -p laika_viewer`, `laika-viewer-cli verify-stages`, and `trunk build --release` to verify all `340` workspace files across Stages `01..=13`.

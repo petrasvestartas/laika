@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`36` files), adding `LaikaWorkbench`, the `30 px` `Command:` dock, the virtualized `Layers` tree, `RowSpan`-indexed CPU/GPU picking, `OSnap` dragging, 8-corner screen-AABB marquee and lasso selection, per-copy picking of instance arrays, and the 13-handle 3D Gumball.
+Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`38` files), adding `LaikaWorkbench`, the `30 px` `Command:` dock, the virtualized `Layers` tree, `RowSpan`-indexed CPU/GPU picking, `OSnap` dragging, 8-corner screen-AABB marquee and lasso selection, per-copy picking of instance arrays, and the 13-handle 3D Gumball.
 
 ![Showcase pavilion rendered into ViewportTarget with cross-lapped timber Elements, selected beam highlight, and live 3D Gumball](../screenshots/tutorials/t09.png)
 
@@ -11,6 +11,7 @@ Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`36` files), adding `Laika
 `LaikaWorkbench` (`eframe::App`) separates serializable UI state from GPU and kernel resources while keeping `10,000+` object scenes at sub-millisecond UI frame times across the desktop binary (`apps/laika-viewer`), the WebGPU bundle ([Tutorial 13](tutorial-twelve-web.md)), and JSON inspection:
 
 - **Serializable state and typography (`state.rs`, `fonts.rs`, `theme.rs`):** `UiState` stores `serde`-serializable panel flags, `command_input`, `64`-line `history`, and Gumball state; `fonts.rs` embeds `60 KB` of `Noto Sans` subsets and `theme.rs` applies `ThemeTokens`.
+- **Window layout (`panel_layout.rs`):** `UiState::layout` holds the side and size of each panel, so the dividers and grips only change plain data and the panels read their size from it on the next frame.
 - **Minimal chrome, verb tables, and keyboard handoff (`completion_verbs.rs`, `completion.rs`, `keys.rs`, `command_dock.rs`, `dock_popup.rs`):** Only the 3D canvas and `30 px` `Command:` bar show at startup; typing any command character on the canvas focuses `Command:` on the same frame with ghost completion across `CLASSIC_VERBS`, `118` `COMMANDS`, and `StageIntegration::extra_verbs`.
 - **`O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`layer_rollup.rs`, `layer_widgets.rs`, `layer_actions.rs`, `layer_graph.rs`, `layers_panel.rs`):** `LayerRollup::build` precomputes hierarchy, subtree counts, and visibility/lock/selection maps in one `O(N)` pass; `draw_layer_object_rows` virtualizes `first..last` clipped rows with exact top/bottom spacers, and `draw_graph_section` pairs `ScrollArea::show_rows` with `O(1)` `doc.record_by_guid` lookups.
 - **`RowSpan` picking and 8-corner screen-AABB culling (`packet_cull.rs`, `picking.rs`, `controls.rs`, `hover.rs`, `object_drag.rs`, `box_select.rs`, `lasso.rs`):** `picking.rs` unprojects viewport rays onto `L3` `laika_viewer_doc::ray_pick` (`ray_pick_packet`, `ray_hits_aabb`), `packet_cull.rs` projects 8-corner world AABBs in `O(1)` for marquee/snap culling and evaluates coarse GPU NURBS spans on demand, and `apply_selection_set` merges `Shift`/`Ctrl` sets in `O(N)` via `HashSet<EntityId>`.
@@ -18,44 +19,46 @@ Build `laika-viewer-ui-egui` and `apps/laika-viewer` (`36` files), adding `Laika
 
 ## Prerequisites and owned files
 
-Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **36 files** across `crates/ui-egui/` and `apps/laika-viewer/`:
+Requires [Tutorial 5](tutorial-five-picking.md) and [Tutorial 8](tutorial-eight-commands.md). Owns **38 files** across `crates/ui-egui/` and `apps/laika-viewer/`:
 
 1. `crates/ui-egui/Cargo.toml`
 2. `crates/ui-egui/src/state.rs`
 3. `crates/ui-egui/src/fonts.rs`
 4. `crates/ui-egui/src/theme.rs`
-5. `crates/ui-egui/src/completion_verbs.rs`
-6. `crates/ui-egui/src/completion.rs`
-7. `crates/ui-egui/src/keys.rs`
-8. `crates/ui-egui/src/command_dock.rs`
-9. `crates/ui-egui/src/dock_popup.rs`
-10. `crates/ui-egui/src/layer_rollup.rs`
-11. `crates/ui-egui/src/layer_widgets.rs`
-12. `crates/ui-egui/src/layer_actions.rs`
-13. `crates/ui-egui/src/layer_graph.rs`
-14. `crates/ui-egui/src/layers_panel.rs`
-15. `crates/ui-egui/src/packet_cull.rs`
-16. `crates/ui-egui/src/picking.rs`
-17. `crates/ui-egui/src/controls.rs`
-18. `crates/ui-egui/src/hover.rs`
-19. `crates/ui-egui/src/object_drag.rs`
-20. `crates/ui-egui/src/box_select.rs`
-21. `crates/ui-egui/src/lasso.rs`
-22. `crates/ui-egui/src/gizmo_session.rs`
-23. `crates/ui-egui/src/number_box.rs`
-24. `crates/ui-egui/src/touch.rs`
-25. `crates/ui-egui/src/viewport_input.rs`
-26. `crates/ui-egui/src/viewport_sync.rs`
-27. `crates/ui-egui/src/stage_ext.rs`
-28. `crates/ui-egui/src/viewport.rs`
-29. `crates/ui-egui/src/web_io.rs`
-30. `crates/ui-egui/src/web_capture.rs`
-31. `crates/ui-egui/src/workbench.rs`
-32. `crates/ui-egui/src/lib.rs`
-33. `crates/ui-egui/src/tests_select_drag.rs`
-34. `apps/laika-viewer/Cargo.toml`
-35. `apps/laika-viewer/src/main.rs`
-36. `crates/ui-egui/src/tests_array_select.rs`
+5. `crates/ui-egui/src/panel_layout.rs`
+6. `crates/ui-egui/src/completion_verbs.rs`
+7. `crates/ui-egui/src/completion.rs`
+8. `crates/ui-egui/src/keys.rs`
+9. `crates/ui-egui/src/command_dock.rs`
+10. `crates/ui-egui/src/dock_popup.rs`
+11. `crates/ui-egui/src/layer_rollup.rs`
+12. `crates/ui-egui/src/layer_widgets.rs`
+13. `crates/ui-egui/src/layer_actions.rs`
+14. `crates/ui-egui/src/layer_graph.rs`
+15. `crates/ui-egui/src/layers_panel.rs`
+16. `crates/ui-egui/src/packet_cull.rs`
+17. `crates/ui-egui/src/picking.rs`
+18. `crates/ui-egui/src/controls.rs`
+19. `crates/ui-egui/src/hover.rs`
+20. `crates/ui-egui/src/object_drag.rs`
+21. `crates/ui-egui/src/box_select.rs`
+22. `crates/ui-egui/src/lasso.rs`
+23. `crates/ui-egui/src/gizmo_session.rs`
+24. `crates/ui-egui/src/number_box.rs`
+25. `crates/ui-egui/src/touch.rs`
+26. `crates/ui-egui/src/viewport_input.rs`
+27. `crates/ui-egui/src/viewport_sync.rs`
+28. `crates/ui-egui/src/stage_ext.rs`
+29. `crates/ui-egui/src/viewport.rs`
+30. `crates/ui-egui/src/web_io.rs`
+31. `crates/ui-egui/src/web_capture.rs`
+32. `crates/ui-egui/src/workbench.rs`
+33. `crates/ui-egui/src/lib.rs`
+34. `crates/ui-egui/src/tests_select_drag.rs`
+35. `apps/laika-viewer/Cargo.toml`
+36. `apps/laika-viewer/src/main.rs`
+37. `crates/ui-egui/src/tests_array_select.rs`
+38. `crates/ui-egui/src/tests_panel_layout.rs`
 
 ### Append-only checkpoint slice (`Stage 09`)
 
@@ -114,36 +117,36 @@ pub use laika_viewer_ui_egui as ui;
 
 Each code block below is a read-only excerpt that explains an idea. Type the full files in **Build**.
 
-### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:35:127`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:15:107`)
+### `O(N)` `LayerRollup` and virtualized `Layers` / `Graph` rows (`crates/ui-egui/src/layer_rollup.rs:16:98`, `crates/ui-egui/src/layers_panel.rs:35:140`, `crates/ui-egui/src/layer_actions.rs:173:265`, `crates/ui-egui/src/layer_graph.rs:16:76`)
 
 ![O(N) LayerRollup lamp/lock propagation and viewport-clipped virtualized rows](../screenshots/tutorials/explain-09-virtual-layers.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 16–98 of `crates/ui-egui/src/layer_rollup.rs`. Type the full file in [Step 10 · `layer_rollup.rs`](#step-10-cratesui-eguisrclayer_rolluprs).
+    Read-only excerpt: lines 16–98 of `crates/ui-egui/src/layer_rollup.rs`. Type the full file in [Step 11 · `layer_rollup.rs`](#step-11-cratesui-eguisrclayer_rolluprs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs:16:98"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 35–127 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 14 · `layers_panel.rs`](#step-14-cratesui-eguisrclayers_panelrs).
+    Read-only excerpt: lines 35–140 of `crates/ui-egui/src/layers_panel.rs`. Type the full file in [Step 15 · `layers_panel.rs`](#step-15-cratesui-eguisrclayers_panelrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:35:127"
+--8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs:35:140"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 173–265 of `crates/ui-egui/src/layer_actions.rs`. Type the full file in [Step 12 · `layer_actions.rs`](#step-12-cratesui-eguisrclayer_actionsrs).
+    Read-only excerpt: lines 173–265 of `crates/ui-egui/src/layer_actions.rs`. Type the full file in [Step 13 · `layer_actions.rs`](#step-13-cratesui-eguisrclayer_actionsrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs:173:265"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 15–107 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 13 · `layer_graph.rs`](#step-13-cratesui-eguisrclayer_graphrs).
+    Read-only excerpt: lines 16–76 of `crates/ui-egui/src/layer_graph.rs`. Type the full file in [Step 14 · `layer_graph.rs`](#step-14-cratesui-eguisrclayer_graphrs).
 
 ```rust
---8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:15:107"
+--8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs:16:76"
 ```
 
 The panel lists only layers and their objects. Joint, cut and drill outlines belong to the elements themselves, so typing `Element Features` in the command line is the way to show them.
@@ -155,35 +158,35 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ![3D Kay-Kajiya AABB slab culling, Möller-Trumbore ray-triangle hit, and horizon-safe slide_plane switch](../screenshots/tutorials/explain-09-ui.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 6–45 of `crates/ui-egui/src/picking.rs`. Type the full file in [Step 16 · `picking.rs`](#step-16-cratesui-eguisrcpickingrs).
+    Read-only excerpt: lines 6–45 of `crates/ui-egui/src/picking.rs`. Type the full file in [Step 17 · `picking.rs`](#step-17-cratesui-eguisrcpickingrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/picking.rs:6:45"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 83–102 of `crates/ui-egui/src/packet_cull.rs`. Type the full file in [Step 15 · `packet_cull.rs`](#step-15-cratesui-eguisrcpacket_cullrs).
+    Read-only excerpt: lines 83–102 of `crates/ui-egui/src/packet_cull.rs`. Type the full file in [Step 16 · `packet_cull.rs`](#step-16-cratesui-eguisrcpacket_cullrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:83:102"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 148–211 of `crates/ui-egui/src/packet_cull.rs`. Type the full file in [Step 15 · `packet_cull.rs`](#step-15-cratesui-eguisrcpacket_cullrs).
+    Read-only excerpt: lines 148–211 of `crates/ui-egui/src/packet_cull.rs`. Type the full file in [Step 16 · `packet_cull.rs`](#step-16-cratesui-eguisrcpacket_cullrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:148:211"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 73–179 of `crates/ui-egui/src/hover.rs`. Type the full file in [Step 18 · `hover.rs`](#step-18-cratesui-eguisrchoverrs).
+    Read-only excerpt: lines 73–179 of `crates/ui-egui/src/hover.rs`. Type the full file in [Step 19 · `hover.rs`](#step-19-cratesui-eguisrchoverrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/hover.rs:73:179"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 223–259 of `crates/ui-egui/src/object_drag.rs`. Type the full file in [Step 19 · `object_drag.rs`](#step-19-cratesui-eguisrcobject_dragrs).
+    Read-only excerpt: lines 223–259 of `crates/ui-egui/src/object_drag.rs`. Type the full file in [Step 20 · `object_drag.rs`](#step-20-cratesui-eguisrcobject_dragrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs:223:259"
@@ -196,42 +199,42 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ![Window vs Liang-Barsky Crossing marquee selection and dyadic-decimated Jordan even-odd Lasso](../screenshots/tutorials/explain-09-marquee-lasso.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 13–31 of `crates/ui-egui/src/packet_cull.rs`. Type the full file in [Step 15 · `packet_cull.rs`](#step-15-cratesui-eguisrcpacket_cullrs).
+    Read-only excerpt: lines 13–31 of `crates/ui-egui/src/packet_cull.rs`. Type the full file in [Step 16 · `packet_cull.rs`](#step-16-cratesui-eguisrcpacket_cullrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs:13:31"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 118–156 of `crates/ui-egui/src/box_select.rs`. Type the full file in [Step 20 · `box_select.rs`](#step-20-cratesui-eguisrcbox_selectrs).
+    Read-only excerpt: lines 118–156 of `crates/ui-egui/src/box_select.rs`. Type the full file in [Step 21 · `box_select.rs`](#step-21-cratesui-eguisrcbox_selectrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:118:156"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 158–276 of `crates/ui-egui/src/box_select.rs`. Type the full file in [Step 20 · `box_select.rs`](#step-20-cratesui-eguisrcbox_selectrs).
+    Read-only excerpt: lines 158–276 of `crates/ui-egui/src/box_select.rs`. Type the full file in [Step 21 · `box_select.rs`](#step-21-cratesui-eguisrcbox_selectrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/box_select.rs:158:276"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 32–50 of `crates/ui-egui/src/lasso.rs`. Type the full file in [Step 21 · `lasso.rs`](#step-21-cratesui-eguisrclassors).
+    Read-only excerpt: lines 32–50 of `crates/ui-egui/src/lasso.rs`. Type the full file in [Step 22 · `lasso.rs`](#step-22-cratesui-eguisrclassors).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/lasso.rs:32:50"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 123–139 of `crates/ui-egui/src/lasso.rs`. Type the full file in [Step 21 · `lasso.rs`](#step-21-cratesui-eguisrclassors).
+    Read-only excerpt: lines 123–139 of `crates/ui-egui/src/lasso.rs`. Type the full file in [Step 22 · `lasso.rs`](#step-22-cratesui-eguisrclassors).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/lasso.rs:123:139"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 169–209 of `crates/ui-egui/src/controls.rs`. Type the full file in [Step 17 · `controls.rs`](#step-17-cratesui-eguisrccontrolsrs).
+    Read-only excerpt: lines 169–209 of `crates/ui-egui/src/controls.rs`. Type the full file in [Step 18 · `controls.rs`](#step-18-cratesui-eguisrccontrolsrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/controls.rs:169:209"
@@ -246,14 +249,14 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ![8 px mouse vs 18 px mobile fingertip 3D Gumball hit cylinders, GizmoNumberBox, and 2-finger pinch cancellation](../screenshots/tutorials/explain-09-touch-gumball.png)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 18–110 of `crates/ui-egui/src/gizmo_session.rs`. Type the full file in [Step 22 · `gizmo_session.rs`](#step-22-cratesui-eguisrcgizmo_sessionrs).
+    Read-only excerpt: lines 18–110 of `crates/ui-egui/src/gizmo_session.rs`. Type the full file in [Step 23 · `gizmo_session.rs`](#step-23-cratesui-eguisrcgizmo_sessionrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs:18:110"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 106–154 of `crates/ui-egui/src/touch.rs`. Type the full file in [Step 24 · `touch.rs`](#step-24-cratesui-eguisrctouchrs).
+    Read-only excerpt: lines 106–154 of `crates/ui-egui/src/touch.rs`. Type the full file in [Step 25 · `touch.rs`](#step-25-cratesui-eguisrctouchrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs:106:154"
@@ -266,49 +269,49 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 ### `FrameComposer` viewport, `StageIntegration`, `O(1)` label anchors, and desktop launcher (`crates/ui-egui/src/viewport.rs:50:90`, `crates/ui-egui/src/viewport.rs:152:187`, `crates/ui-egui/src/viewport_sync.rs:114:159`, `crates/ui-egui/src/stage_ext.rs:12:43`, `crates/ui-egui/src/stage_ext.rs:99:113`, `crates/ui-egui/src/workbench.rs:213:261`, `apps/laika-viewer/src/main.rs:39:94`)
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 50–90 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 28 · `viewport.rs`](#step-28-cratesui-eguisrcviewportrs).
+    Read-only excerpt: lines 50–90 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 29 · `viewport.rs`](#step-29-cratesui-eguisrcviewportrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:50:90"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 152–187 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 28 · `viewport.rs`](#step-28-cratesui-eguisrcviewportrs).
+    Read-only excerpt: lines 152–187 of `crates/ui-egui/src/viewport.rs`. Type the full file in [Step 29 · `viewport.rs`](#step-29-cratesui-eguisrcviewportrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport.rs:152:187"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 114–159 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 26 · `viewport_sync.rs`](#step-26-cratesui-eguisrcviewport_syncrs).
+    Read-only excerpt: lines 114–159 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 27 · `viewport_sync.rs`](#step-27-cratesui-eguisrcviewport_syncrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:114:159"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 12–43 of `crates/ui-egui/src/stage_ext.rs`. Type the full file in [Step 27 · `stage_ext.rs`](#step-27-cratesui-eguisrcstage_extrs).
+    Read-only excerpt: lines 12–43 of `crates/ui-egui/src/stage_ext.rs`. Type the full file in [Step 28 · `stage_ext.rs`](#step-28-cratesui-eguisrcstage_extrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs:12:43"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 99–113 of `crates/ui-egui/src/stage_ext.rs`. Type the full file in [Step 27 · `stage_ext.rs`](#step-27-cratesui-eguisrcstage_extrs).
+    Read-only excerpt: lines 99–113 of `crates/ui-egui/src/stage_ext.rs`. Type the full file in [Step 28 · `stage_ext.rs`](#step-28-cratesui-eguisrcstage_extrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs:99:113"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 213–261 of `crates/ui-egui/src/workbench.rs`. Type the full file in [Step 31 · `workbench.rs`](#step-31-cratesui-eguisrcworkbenchrs).
+    Read-only excerpt: lines 213–261 of `crates/ui-egui/src/workbench.rs`. Type the full file in [Step 32 · `workbench.rs`](#step-32-cratesui-eguisrcworkbenchrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/workbench.rs:213:261"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 39–94 of `apps/laika-viewer/src/main.rs`. Type the full file in [Step 35 · `main.rs`](#step-35-appslaika-viewersrcmainrs).
+    Read-only excerpt: lines 39–94 of `apps/laika-viewer/src/main.rs`. Type the full file in [Step 36 · `main.rs`](#step-36-appslaika-viewersrcmainrs).
 
 ```rust
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs:39:94"
@@ -321,7 +324,7 @@ To keep `10,000+` object scenes responsive when `Layers` is open, `show_right_la
 Every copy of an instance array is its own packet row with a tagged pick slot ([Tutorial 6](tutorial-six-document.md)). A harvested pick is resolved against the packet's `array_rows` before anything else reads it, so a copy hit arrives as `PickHit { entity: array, index: Some(k) }`.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 161–176 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 26 · `viewport_sync.rs`](#step-26-cratesui-eguisrcviewport_syncrs).
+    Read-only excerpt: lines 161–176 of `crates/ui-egui/src/viewport_sync.rs`. Type the full file in [Step 27 · `viewport_sync.rs`](#step-27-cratesui-eguisrcviewport_syncrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs:161:176"
@@ -336,14 +339,14 @@ The selection rules follow the existing object rules, one level down:
 - **Gumball and typed values** move the selected copies (`GizmoDragSession::initial_copies`, `Document::place_copies`) in one undo step. Dragging a copy directly by its body is not supported; drag the whole array (double-click) or use the Gumball.
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 64–78 of `crates/ui-egui/src/controls.rs`. Type the full file in [Step 17 · `controls.rs`](#step-17-cratesui-eguisrccontrolsrs).
+    Read-only excerpt: lines 64–78 of `crates/ui-egui/src/controls.rs`. Type the full file in [Step 18 · `controls.rs`](#step-18-cratesui-eguisrccontrolsrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/controls.rs:64:78"
 ```
 
 !!! danger "DON'T TYPE THIS CODE"
-    Read-only excerpt: lines 39–71 of `crates/ui-egui/src/hover.rs`. Type the full file in [Step 18 · `hover.rs`](#step-18-cratesui-eguisrchoverrs).
+    Read-only excerpt: lines 39–71 of `crates/ui-egui/src/hover.rs`. Type the full file in [Step 19 · `hover.rs`](#step-19-cratesui-eguisrchoverrs).
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/hover.rs:39:71"
@@ -383,7 +386,15 @@ Maps `ThemeTokens` into `Visuals::light()` with a non-blinking `1.5 px` caret in
 --8<-- "laika_viewer/crates/ui-egui/src/theme.rs"
 ```
 
-### Step 5 · `crates/ui-egui/src/completion_verbs.rs`
+### Step 5 · `crates/ui-egui/src/panel_layout.rs`
+
+Stores the sides and sizes of the `Layers` panel and the command line in `PanelLayout`, and draws the divider lines (resize, hide, open) and three-dot grips (move).
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/panel_layout.rs"
+```
+
+### Step 6 · `crates/ui-egui/src/completion_verbs.rs`
 
 Declares the static `CLASSIC_VERBS` table and zero-allocation clickable option-chip slices (`OPT_ARCTIC`, `OPT_LAYERS`, `OPT_CLIP`, ...) for the Command Dock.
 
@@ -391,7 +402,7 @@ Declares the static `CLASSIC_VERBS` table and zero-allocation clickable option-c
 --8<-- "laika_viewer/crates/ui-egui/src/completion_verbs.rs"
 ```
 
-### Step 6 · `crates/ui-egui/src/completion.rs`
+### Step 7 · `crates/ui-egui/src/completion.rs`
 
 Matches `CLASSIC_VERBS`, `StageIntegration` `ExtraVerb`s, `118` dotted `COMMANDS`, and sub-options in `completion_choices`, `active_option_chips`, and `resolve_submitted_line`.
 
@@ -399,7 +410,7 @@ Matches `CLASSIC_VERBS`, `StageIntegration` `ExtraVerb`s, `118` dotted `COMMANDS
 --8<-- "laika_viewer/crates/ui-egui/src/completion.rs"
 ```
 
-### Step 7 · `crates/ui-egui/src/keys.rs`
+### Step 8 · `crates/ui-egui/src/keys.rs`
 
 Dispatches canvas shortcuts (`F`, `A`, `H`, `S`, `F10`), undo/redo, delete, and same-frame printable keystroke focus handoff to `Command:`.
 
@@ -407,7 +418,7 @@ Dispatches canvas shortcuts (`F`, `A`, `H`, `S`, `F10`), undo/redo, delete, and 
 --8<-- "laika_viewer/crates/ui-egui/src/keys.rs"
 ```
 
-### Step 8 · `crates/ui-egui/src/command_dock.rs`
+### Step 9 · `crates/ui-egui/src/command_dock.rs`
 
 Renders the `30 px` bottom `Command:` bar, expandable history log, option chips, and `TextEdit` input in `show_bottom_command_dock`.
 
@@ -415,7 +426,7 @@ Renders the `30 px` bottom `Command:` bar, expandable history log, option chips,
 --8<-- "laika_viewer/crates/ui-egui/src/command_dock.rs"
 ```
 
-### Step 9 · `crates/ui-egui/src/dock_popup.rs`
+### Step 10 · `crates/ui-egui/src/dock_popup.rs`
 
 Paints the muted inline completion suffix in `paint_inline_ghost`, handles arrow/tab navigation, and anchors `draw_completion_popup` above `dock_top`.
 
@@ -423,7 +434,7 @@ Paints the muted inline completion suffix in `paint_inline_ghost`, handles arrow
 --8<-- "laika_viewer/crates/ui-egui/src/dock_popup.rs"
 ```
 
-### Step 10 · `crates/ui-egui/src/layer_rollup.rs`
+### Step 11 · `crates/ui-egui/src/layer_rollup.rs`
 
 Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row lists, visibility/lock/selection maps, and memoized subtree `LayerStats`.
 
@@ -431,7 +442,7 @@ Builds the `O(N)` `LayerRollup` index of root/child layers, direct record row li
 --8<-- "laika_viewer/crates/ui-egui/src/layer_rollup.rs"
 ```
 
-### Step 11 · `crates/ui-egui/src/layer_widgets.rs`
+### Step 12 · `crates/ui-egui/src/layer_widgets.rs`
 
 Paints hairline (`1 px`) row icons, whose outline thickens under the pointer: tree chevrons, the visibility circle (yellow when shown), the padlock (closed and solid when locked), the colour square (empty until a colour is chosen), and the `Faces`/`Edges` RGB swatch popup in `draw_color_swatch_popup`.
 
@@ -439,7 +450,7 @@ Paints hairline (`1 px`) row icons, whose outline thickens under the pointer: tr
 --8<-- "laika_viewer/crates/ui-egui/src/layer_widgets.rs"
 ```
 
-### Step 12 · `crates/ui-egui/src/layer_actions.rs`
+### Step 13 · `crates/ui-egui/src/layer_actions.rs`
 
 Queues layer context-menu edits and inline renames into `Vec<LayerAction>` and renders viewport-virtualized `first..last` object rows in `draw_layer_object_rows`.
 
@@ -447,7 +458,7 @@ Queues layer context-menu edits and inline renames into `Vec<LayerAction>` and r
 --8<-- "laika_viewer/crates/ui-egui/src/layer_actions.rs"
 ```
 
-### Step 13 · `crates/ui-egui/src/layer_graph.rs`
+### Step 14 · `crates/ui-egui/src/layer_graph.rs`
 
 Draws the virtualized `Graph · N edges` table via `ScrollArea::show_rows` and `O(1)` `record_by_guid` lookups, and applies `LayerAction` mutations onto `Document`.
 
@@ -455,7 +466,7 @@ Draws the virtualized `Graph · N edges` table via `ScrollArea::show_rows` and `
 --8<-- "laika_viewer/crates/ui-egui/src/layer_graph.rs"
 ```
 
-### Step 14 · `crates/ui-egui/src/layers_panel.rs`
+### Step 15 · `crates/ui-egui/src/layers_panel.rs`
 
 Mounts the collapsible right-side hierarchical `Layers` panel (`depth <= 12`) backed by revision-cached `Rc<LayerRollup>` in `show_right_layers_panel`.
 
@@ -463,7 +474,7 @@ Mounts the collapsible right-side hierarchical `Layers` panel (`depth <= 12`) ba
 --8<-- "laika_viewer/crates/ui-egui/src/layers_panel.rs"
 ```
 
-### Step 15 · `crates/ui-egui/src/packet_cull.rs`
+### Step 16 · `crates/ui-egui/src/packet_cull.rs`
 
 Provides `O(1)` 8-corner `project_row_screen_aabb` projection, GPU NURBS `visit_nurbs_marquee` and `collect_ray_nearest` evaluators, `slide_plane`, and `paint_sub_target_edge`.
 
@@ -471,7 +482,7 @@ Provides `O(1)` 8-corner `project_row_screen_aabb` projection, GPU NURBS `visit_
 --8<-- "laika_viewer/crates/ui-egui/src/packet_cull.rs"
 ```
 
-### Step 16 · `crates/ui-egui/src/picking.rs`
+### Step 17 · `crates/ui-egui/src/picking.rs`
 
 Implements `pointer_ray`, camera-anchored `project_world_to_viewport`, `section_ok`, and re-exports `laika_viewer_doc::ray_pick` primitives.
 
@@ -479,7 +490,7 @@ Implements `pointer_ray`, camera-anchored `project_world_to_viewport`, `section_
 --8<-- "laika_viewer/crates/ui-egui/src/picking.rs"
 ```
 
-### Step 17 · `crates/ui-egui/src/controls.rs`
+### Step 18 · `crates/ui-egui/src/controls.rs`
 
 Computes active Gumball frames, routes sub-object click filters, paints `F10` `ControlNet` grips, and updates selections in `O(N)` via `HashSet` in `apply_selection_set`.
 
@@ -487,7 +498,7 @@ Computes active Gumball frames, routes sub-object click filters, paints `F10` `C
 --8<-- "laika_viewer/crates/ui-egui/src/controls.rs"
 ```
 
-### Step 18 · `crates/ui-egui/src/hover.rs`
+### Step 19 · `crates/ui-egui/src/hover.rs`
 
 Collects screen-AABB-culled `RowSpan` and GPU NURBS `OSnap` candidates in `collect_packet_snaps` and paints square `paint_osnap_badge` markers.
 
@@ -495,7 +506,7 @@ Collects screen-AABB-culled `RowSpan` and GPU NURBS `OSnap` candidates in `colle
 --8<-- "laika_viewer/crates/ui-egui/src/hover.rs"
 ```
 
-### Step 19 · `crates/ui-egui/src/object_drag.rs`
+### Step 20 · `crates/ui-egui/src/object_drag.rs`
 
 Drives live `slide_plane` translations for objects and `F10` grips with 7-tier `OSnap` and single-entry undo commits in `ObjectDragState`.
 
@@ -503,7 +514,7 @@ Drives live `slide_plane` translations for objects and `F10` grips with 7-tier `
 --8<-- "laika_viewer/crates/ui-egui/src/object_drag.rs"
 ```
 
-### Step 20 · `crates/ui-egui/src/box_select.rs`
+### Step 21 · `crates/ui-egui/src/box_select.rs`
 
 Implements left-to-right `Window` and right-to-left Liang–Barsky `Crossing` marquee selection with `O(1)` 8-corner screen-AABB trivial accept/reject in `BoxSelectState`.
 
@@ -511,7 +522,7 @@ Implements left-to-right `Window` and right-to-left Liang–Barsky `Crossing` ma
 --8<-- "laika_viewer/crates/ui-egui/src/box_select.rs"
 ```
 
-### Step 21 · `crates/ui-egui/src/lasso.rs`
+### Step 22 · `crates/ui-egui/src/lasso.rs`
 
 Samples freehand `LassoState` polygons with dyadic decimation at `4_096` vertices and classifies AABB-filtered `RowSpan` and NURBS hits via `point_in_polygon_even_odd`.
 
@@ -519,7 +530,7 @@ Samples freehand `LassoState` polygons with dyadic decimation at `4_096` vertice
 --8<-- "laika_viewer/crates/ui-egui/src/lasso.rs"
 ```
 
-### Step 22 · `crates/ui-egui/src/gizmo_session.rs`
+### Step 23 · `crates/ui-egui/src/gizmo_session.rs`
 
 Tracks pre-drag `Xform`s and custom pivots in `GizmoDragSession`, previewing frames undo-free, recording one undo step per drag, and restoring on `Esc` or pinch cancel.
 
@@ -527,7 +538,7 @@ Tracks pre-drag `Xform`s and custom pivots in `GizmoDragSession`, previewing fra
 --8<-- "laika_viewer/crates/ui-egui/src/gizmo_session.rs"
 ```
 
-### Step 23 · `crates/ui-egui/src/number_box.rs`
+### Step 24 · `crates/ui-egui/src/number_box.rs`
 
 Renders the floating `GizmoNumberBox` beside its 3D handle and commits typed offsets, angles, or scale factors in `commit_number_box`.
 
@@ -535,7 +546,7 @@ Renders the floating `GizmoNumberBox` beside its 3D handle and commits typed off
 --8<-- "laika_viewer/crates/ui-egui/src/number_box.rs"
 ```
 
-### Step 24 · `crates/ui-egui/src/touch.rs`
+### Step 25 · `crates/ui-egui/src/touch.rs`
 
 Tracks multi-touch 3D Gumball drags, taps, 2-finger `GizmoCancel` pinch handoffs, orbit, pan, and double-tap fit in `TouchState`.
 
@@ -543,7 +554,7 @@ Tracks multi-touch 3D Gumball drags, taps, 2-finger `GizmoCancel` pinch handoffs
 --8<-- "laika_viewer/crates/ui-egui/src/touch.rs"
 ```
 
-### Step 25 · `crates/ui-egui/src/viewport_input.rs`
+### Step 26 · `crates/ui-egui/src/viewport_input.rs`
 
 Sequences touch, Gumball (`finish` on release), `Lasso`, `CPlane` drag, marquee, orbit/zoom, and async click picking inside `ViewportTarget::handle_input`.
 
@@ -551,7 +562,7 @@ Sequences touch, Gumball (`finish` on release), `Lasso`, `CPlane` drag, marquee,
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_input.rs"
 ```
 
-### Step 26 · `crates/ui-egui/src/viewport_sync.rs`
+### Step 27 · `crates/ui-egui/src/viewport_sync.rs`
 
 Allocates offscreen `(Rgba8Unorm, Depth32Float)` attachments, hashes `frame_signature`, updates `sync_packet` instances, draws passive Stage rects, and harvests `Rg32Uint` picks.
 
@@ -559,7 +570,7 @@ Allocates offscreen `(Rgba8Unorm, Depth32Float)` attachments, hashes `frame_sign
 --8<-- "laika_viewer/crates/ui-egui/src/viewport_sync.rs"
 ```
 
-### Step 27 · `crates/ui-egui/src/stage_ext.rs`
+### Step 28 · `crates/ui-egui/src/stage_ext.rs`
 
 Defines `ExtraVerb`, `StageIntegration` (`show_stage`, `paint_cad_text`, `try_command`, `extra_verbs`), `paint_fallback_cad_text`, and `O(1)` `entity_label_anchor_mm`.
 
@@ -567,7 +578,7 @@ Defines `ExtraVerb`, `StageIntegration` (`show_stage`, `paint_cad_text`, `try_co
 --8<-- "laika_viewer/crates/ui-egui/src/stage_ext.rs"
 ```
 
-### Step 28 · `crates/ui-egui/src/viewport.rs`
+### Step 29 · `crates/ui-egui/src/viewport.rs`
 
 Owns `ViewportTarget` (`FrameComposer` + `AsyncPicker`), orchestrating HiDPI sizing, input gestures, `encode_and_submit`, and viewport selection overlays.
 
@@ -575,7 +586,7 @@ Owns `ViewportTarget` (`FrameComposer` + `AsyncPicker`), orchestrating HiDPI siz
 --8<-- "laika_viewer/crates/ui-egui/src/viewport.rs"
 ```
 
-### Step 29 · `crates/ui-egui/src/web_io.rs`
+### Step 30 · `crates/ui-egui/src/web_io.rs`
 
 Bridges native file drops and `wasm32` multi-file `<input>` / `Blob` downloads, including batched Potree 2.0 octree imports.
 
@@ -583,7 +594,7 @@ Bridges native file drops and `wasm32` multi-file `<input>` / `Blob` downloads, 
 --8<-- "laika_viewer/crates/ui-egui/src/web_io.rs"
 ```
 
-### Step 30 · `crates/ui-egui/src/web_capture.rs`
+### Step 31 · `crates/ui-egui/src/web_capture.rs`
 
 Captures `view.screenshot` PNGs via headless `RenderDevice` on native targets and `256`-byte-aligned `MAP_READ` buffers on `wasm32`.
 
@@ -591,7 +602,7 @@ Captures `view.screenshot` PNGs via headless `RenderDevice` on native targets an
 --8<-- "laika_viewer/crates/ui-egui/src/web_capture.rs"
 ```
 
-### Step 31 · `crates/ui-egui/src/workbench.rs`
+### Step 32 · `crates/ui-egui/src/workbench.rs`
 
 Implements `LaikaWorkbench` (`eframe::App`), `StageIntegration` command delegation, `pick_viewport`, `Layers` synchronization, and `1:1` WebGPU DPR scaling in `raw_input_hook`.
 
@@ -599,7 +610,7 @@ Implements `LaikaWorkbench` (`eframe::App`), `StageIntegration` command delegati
 --8<-- "laika_viewer/crates/ui-egui/src/workbench.rs"
 ```
 
-### Step 32 · `crates/ui-egui/src/lib.rs`
+### Step 33 · `crates/ui-egui/src/lib.rs`
 
 Wires all `30` `ui-egui` production modules plus `tests_select_drag` and `tests_array_select` and re-exports `LaikaWorkbench`, `ViewportTarget`, `UiState`, `ExtraVerb`, and `StageIntegration`.
 
@@ -607,7 +618,7 @@ Wires all `30` `ui-egui` production modules plus `tests_select_drag` and `tests_
 --8<-- "laika_viewer/crates/ui-egui/src/lib.rs"
 ```
 
-### Step 33 · `crates/ui-egui/src/tests_select_drag.rs`
+### Step 34 · `crates/ui-egui/src/tests_select_drag.rs`
 
 Tests `Window`/`Crossing` marquee hits, single-undo `CPlane` dragging, `18 px` mobile touch Gumball drags, `GizmoNumberBox`, and 2-finger pinch rollback.
 
@@ -615,7 +626,7 @@ Tests `Window`/`Crossing` marquee hits, single-undo `CPlane` dragging, `18 px` m
 --8<-- "laika_viewer/crates/ui-egui/src/tests_select_drag.rs"
 ```
 
-### Step 34 · `apps/laika-viewer/Cargo.toml`
+### Step 35 · `apps/laika-viewer/Cargo.toml`
 
 Defines the native `laika-viewer` binary linking `model`, `doc`, `io`, `engine`, `ui-egui`, and `eframe`'s `wgpu`/`wayland`/`x11` backends.
 
@@ -623,7 +634,7 @@ Defines the native `laika-viewer` binary linking `model`, `doc`, `io`, `engine`,
 --8<-- "laika_viewer/apps/laika-viewer/Cargo.toml"
 ```
 
-### Step 35 · `apps/laika-viewer/src/main.rs`
+### Step 36 · `apps/laika-viewer/src/main.rs`
 
 Opens CAD and Potree scenes in a `1360 × 840` desktop window with `--lit`, `--unlit`, `--arctic`, `--edl`, `--point-size`, `--cmd`, and `--capture` flags.
 
@@ -631,12 +642,20 @@ Opens CAD and Potree scenes in a `1360 × 840` desktop window with `--lit`, `--u
 --8<-- "laika_viewer/apps/laika-viewer/src/main.rs"
 ```
 
-### Step 36 · `crates/ui-egui/src/tests_array_select.rs`
+### Step 37 · `crates/ui-egui/src/tests_array_select.rs`
 
 Tests copy clicks (select, Shift toggle, whole-array hit), Window selection of each copy of a grid, and a Gumball drag that moves only the selected copy and undoes in one step.
 
 ```rust
 --8<-- "laika_viewer/crates/ui-egui/src/tests_array_select.rs"
+```
+
+### Step 38 · `crates/ui-egui/src/tests_panel_layout.rs`
+
+Drags the dividers and grips with simulated pointer events and checks the sizes, the hidden state and the sides, also for tiny windows.
+
+```rust
+--8<-- "laika_viewer/crates/ui-egui/src/tests_panel_layout.rs"
 ```
 
 ## Run and observe
@@ -650,7 +669,7 @@ cargo check -p laika-viewer-ui-egui -p laika-viewer --target wasm32-unknown-unkn
 cargo run -p laika-viewer --target x86_64-unknown-linux-gnu -- assets/scenes/view_floor.yaml
 ```
 
-Press `A` for Arctic GTAO, `F` to fit bounds, or type `layer` + `Enter` to inspect `"quarter_0"` and drag timber elements with `OSnap` badges.
+Drag the line above `Command:` upwards to open the history, drag the line beside the `Layers` panel to resize it (or push it to the window edge to hide it), and drag the three dots to move a panel to the opposite side. Press `A` for Arctic GTAO, `F` to fit bounds, or type `layer` + `Enter` to inspect `"quarter_0"` and drag timber elements with `OSnap` badges.
 
 ## Predict and try
 

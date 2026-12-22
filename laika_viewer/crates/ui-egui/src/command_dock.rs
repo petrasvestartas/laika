@@ -1,9 +1,10 @@
-//! Session Viewer bottom Command Dock: pure white `30 px` strip, `1 px` top rule,
-//! `Command:` prompt, inline clickable option words, ghost completion suffix, expandable
-//! history, and ONLY the single `+` / `–` collapse toggle on the far right.
+//! Session Viewer Command Dock: pure white `30 px` strip at the bottom (or top), a divider
+//! line that opens the history when dragged, a three-dot grip, `Command:` prompt, inline clickable option words, ghost completion suffix, expandable
+//! history, and the single `+` / `–` collapse toggle on the far right.
 
 use crate::completion::{CompletionItem, active_option_chips_with, completion_choices_with};
 use crate::keys::key_to_command_char;
+use crate::panel_layout::COMMAND_ROW_PX;
 use crate::stage_ext::StageIntegration;
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
@@ -129,53 +130,62 @@ fn draw_history_pane(ui: &mut egui::Ui, history: &[String], border: Stroke, ink:
             }
         });
     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter()
-        .hline(ui.max_rect().x_range().expand(6.0), r.center().y, border);
+    ui.painter().hline(r.x_range(), r.center().y, border);
 }
 
 impl LaikaWorkbench {
     pub(crate) fn show_bottom_command_dock(&mut self, root: &mut egui::Ui) {
         let t = self.doc.theme.clone();
-        let rule = Stroke::new(t.stroke_hairline_px, to_color32(t.ink_muted));
         let div = Stroke::new(t.stroke_hairline_px, to_color32(t.border_hairline));
         let (bg, ink, muted) = (
             to_color32(t.panel_bg),
             to_color32(t.ink_primary),
             to_color32(t.ink_muted),
         );
-        let max_h = (root.available_height() * 0.75).max(104.0);
-        let panel = if self.ui_state.command_expanded {
-            Panel::bottom("command-line")
-                .default_size(104.0)
-                .size_range(64.0..=max_h)
-                .resizable(true)
+        let on_top = self.ui_state.layout.command_on_top;
+        let expanded = self.ui_state.command_expanded;
+        let window_h = root.available_height();
+        let height = self.ui_state.layout.command_px(expanded, window_h);
+        let panel = if on_top {
+            Panel::top("command-line-top")
         } else {
-            Panel::bottom("command-line-collapsed").exact_size(30.0)
+            Panel::bottom("command-line")
+        };
+        // In the browser the page's corner link covers the bottom right 20 px.
+        let covered = cfg!(target_arch = "wasm32") && !on_top;
+        let margin = Margin {
+            left: 6,
+            right: if covered { 26 } else { 6 },
+            ..Margin::same(4)
         };
         let (mut pending, mut cancel) = (None, false);
-        let (mut edit_rect, mut dock_top) = (egui::Rect::NOTHING, 0.0_f32);
+        let mut edit_rect = egui::Rect::NOTHING;
         let mut choices: Vec<CompletionItem> = Vec::new();
         let extra = self
             .stage_ext
             .as_deref()
             .map_or(&[][..], StageIntegration::extra_verbs);
 
-        panel
+        let shown = panel
+            .exact_size(height)
+            .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(bg).inner_margin(Margin::symmetric(6, 4)))
+            .frame(Frame::new().fill(bg).inner_margin(margin))
             .show_inside(root, |ui| {
-                dock_top = ui.max_rect().top() - 4.0;
-                ui.painter()
-                    .hline(ui.max_rect().x_range().expand(6.0), dock_top, rule);
                 if self.ui_state.command_expanded {
                     draw_history_pane(ui, &self.ui_state.history, div, ink);
                 }
 
                 let id = command_input_egui_id();
-                let keys = read_dock_keys(ui, id, ui.max_rect());
+                // The wheel browses completions over the input row and scrolls the history above it.
+                let mut row = ui.max_rect();
+                row.set_top(row.bottom() - COMMAND_ROW_PX);
+                let keys = read_dock_keys(ui, id, row);
                 cancel |= keys.esc;
                 let size = egui::vec2(ui.available_width(), 22.0);
                 ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+                    let (cell, _) = ui.allocate_exact_size(egui::vec2(10.0, 20.0), Sense::hover());
+                    self.command_grip(ui, cell);
                     ui.label(RichText::new("Command:").color(ink));
 
                     let chips = active_option_chips_with(&self.ui_state.command_input, extra);
@@ -249,11 +259,12 @@ impl LaikaWorkbench {
                 }
             });
 
+        let dock = shown.response.rect;
+        self.command_divider(root, dock);
         if self.ui_state.completion_visible
             && !choices.is_empty()
             && edit_rect.width() > 0.0
-            && let Some(picked) =
-                self.draw_completion_popup(root.ctx(), edit_rect, dock_top, &choices)
+            && let Some(picked) = self.draw_completion_popup(root.ctx(), edit_rect, dock, &choices)
         {
             if picked.run_immediately {
                 pending = Some(picked.display);

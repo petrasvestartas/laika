@@ -2,9 +2,10 @@
 //! dispatcher for the Session Viewer right-side `Layers` panel.
 
 use crate::layer_actions::LayerAction;
+use crate::layer_widgets::{draw_expand_arrow, draw_left_label, paint_label};
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
-use eframe::egui::{self, Align2, ScrollArea, Sense, Shape, TextStyle};
+use eframe::egui::{self, ScrollArea, Sense};
 use laika_viewer_doc::RowChange;
 use laika_viewer_model::EntityId;
 use serde_json::json;
@@ -21,52 +22,25 @@ impl LaikaWorkbench {
     ) {
         let tokens = &self.doc.theme;
         let (ink, muted) = (to_color32(tokens.ink_primary), to_color32(tokens.ink_muted));
-        let (hdr_r, hdr) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), row_h + 4.0),
-            Sense::click(),
-        );
-        let c = hdr_r.left_center() + egui::vec2(8.0, 0.0);
-        let pts = if self.layers_ui.graph_open {
-            vec![
-                c + egui::vec2(-4.0, -2.0),
-                c + egui::vec2(4.0, -2.0),
-                c + egui::vec2(0.0, 3.0),
-            ]
-        } else {
-            vec![
-                c + egui::vec2(-2.0, -4.0),
-                c + egui::vec2(-2.0, 4.0),
-                c + egui::vec2(3.0, 0.0),
-            ]
-        };
-        ui.painter()
-            .add(Shape::convex_polygon(pts, ink, egui::Stroke::NONE));
-        let font = TextStyle::Body.resolve(ui.style());
-        ui.painter().text(
-            hdr_r.left_center() + egui::vec2(18.0, 0.0),
-            Align2::LEFT_CENTER,
-            format!("Graph · {edge_total} edges"),
-            font.clone(),
-            ink,
-        );
-        if hdr.clicked() {
+        let title = format!("Graph · {edge_total} edges");
+        let open = self.layers_ui.graph_open;
+        let header = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let arrow = draw_expand_arrow(ui, Some(open), row_h, tokens);
+            let label = draw_left_label(ui, ui.available_width(), row_h, &title, ink);
+            arrow.union(label)
+        });
+        if header.inner.clicked() {
             self.layers_ui.graph_open = !self.layers_ui.graph_open;
         }
         if !self.layers_ui.graph_open {
             return;
         }
-        let half = ui.available_width() * 0.5;
-        let (cr, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::hover());
-        for (lbl, lx) in [("From", cr.left()), ("To", cr.left() + half)] {
-            ui.painter().text(
-                egui::pos2(lx + 2.0, cr.center().y),
-                Align2::LEFT_CENTER,
-                lbl,
-                font.clone(),
-                muted,
-            );
-        }
+        let row_size = egui::vec2(ui.available_width(), row_h);
+        let (titles, _) = ui.allocate_exact_size(row_size, Sense::hover());
+        let (from_cell, to_cell) = titles.split_left_right_at_fraction(0.5);
+        paint_label(ui, from_cell, "From", muted);
+        paint_label(ui, to_cell, "To", muted);
         let edges = match &self.layers_ui.graph_edges {
             Some((rev, e)) if *rev == self.doc.revision => e.clone(),
             _ => {
@@ -88,15 +62,10 @@ impl LaikaWorkbench {
                         egui::vec2(ui.available_width(), row_h),
                         Sense::click(),
                     );
-                    for (txt, lx) in [(na, rr.left()), (nb, rr.left() + half)] {
-                        ui.painter().text(
-                            egui::pos2(lx + 2.0, rr.center().y),
-                            Align2::LEFT_CENTER,
-                            txt,
-                            font.clone(),
-                            ink,
-                        );
-                    }
+                    let (from_cell, to_cell) = rr.split_left_right_at_fraction(0.5);
+                    paint_label(ui, from_cell, na, ink);
+                    paint_label(ui, to_cell, nb, ink);
+                    let resp = resp.on_hover_text(format!("{na} → {nb}"));
                     if resp.clicked()
                         && let (Some(a), Some(b)) = (ra, rb)
                     {

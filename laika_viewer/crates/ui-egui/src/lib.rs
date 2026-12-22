@@ -23,11 +23,14 @@ pub mod layers_panel;
 pub mod number_box;
 pub mod object_drag;
 pub(crate) mod packet_cull;
+pub(crate) mod panel_layout;
 pub mod picking;
 pub mod stage_ext;
 pub mod state;
 #[cfg(test)]
 mod tests_array_select;
+#[cfg(test)]
+mod tests_panel_layout;
 #[cfg(test)]
 mod tests_select_drag;
 pub mod theme;
@@ -41,6 +44,7 @@ pub mod workbench;
 
 pub use fonts::install_fonts;
 pub use number_box::GizmoNumberBox;
+pub use panel_layout::PanelLayout;
 pub use stage_ext::{
     ExtraVerb, StageIntegration, entity_label_anchor_mm, paint_fallback_cad_text,
     project_mm_to_rect,

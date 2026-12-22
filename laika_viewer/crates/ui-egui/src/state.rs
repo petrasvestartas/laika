@@ -2,6 +2,7 @@
 //! shell, and `UiState` is `serde` data so CLI and MCP can inspect and drive it).
 
 use crate::number_box::GizmoNumberBox;
+use crate::panel_layout::PanelLayout;
 use laika_viewer_geometry::GizmoHandle;
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,9 @@ pub struct UiState {
     pub show_gizmo: bool,
     #[serde(default)]
     pub command_expanded: bool,
+    /// Sides and sizes of the `Layers` panel and the command line.
+    #[serde(default)]
+    pub layout: PanelLayout,
     #[serde(default)]
     pub command_input: String,
     #[serde(default)]
@@ -71,6 +75,7 @@ impl Default for UiState {
             show_command_dock: true,
             show_gizmo: true,
             command_expanded: false,
+            layout: PanelLayout::default(),
             command_input: String::new(),
             last_command: String::new(),
             status_line: String::new(),

@@ -46,16 +46,26 @@ pub fn draw_left_label(
     ink: Color32,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    paint_label(ui, rect, text, ink);
+    resp
+}
+
+/// Paint one line of text inside `cell`: a long text ends in `…`, and a cell too narrow for a
+/// few letters stays empty, so neighbouring texts never overlap.
+pub(crate) fn paint_label(ui: &egui::Ui, cell: Rect, text: &str, ink: Color32) {
+    let width = cell.width() - 6.0;
+    if width < 16.0 {
+        return;
+    }
     let galley = egui::WidgetText::from(text).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        (width - 2.0).max(16.0),
+        width,
         egui::TextStyle::Body,
     );
-    let gy = rect.center().y - galley.size().y * 0.5;
+    let top = cell.center().y - galley.size().y * 0.5;
     ui.painter()
-        .galley(egui::pos2(rect.left() + 2.0, gy), galley, ink);
-    resp
+        .galley(egui::pos2(cell.left() + 2.0, top), galley, ink);
 }
 
 /// Paint disclosure arrow (`Some(true)` = unfolded `▾`, `Some(false)` = folded `▸`, `None` = leaf spacer).

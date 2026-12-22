@@ -6,6 +6,7 @@ use crate::layer_actions::{LayerAction, LayerRollup, draw_inline_rename, layer_c
 use crate::layer_widgets::{
     draw_color_swatch_popup, draw_expand_arrow, draw_left_label, draw_lock_icon, draw_vis_icon,
 };
+use crate::panel_layout::divider;
 use crate::theme::to_color32;
 use crate::workbench::LaikaWorkbench;
 use eframe::egui::{self, Frame, Panel, ScrollArea, TextStyle};
@@ -20,7 +21,6 @@ pub(crate) type GraphEdgeList = Rc<[(String, String)]>;
 pub(crate) struct LayersUiState {
     pub expanded: BTreeSet<LayerId>,
     pub renaming: Option<(LayerId, String, bool)>,
-    pub collapsed: bool,
     pub graph_open: bool,
     pub seen_expand_all: u64,
     pub seeded_rev: u64,
@@ -52,44 +52,46 @@ impl LaikaWorkbench {
             self.layers_ui.seen_expand_all = self.doc.display.layers_expand_all;
         }
 
-        let collapsed = self.layers_ui.collapsed;
-        let (width, pid, range) = if collapsed {
-            (32.0, "session-layers-collapsed", 32.0..=32.0)
+        let hidden = self.ui_state.layout.layers_hidden;
+        let width = self.ui_state.layout.layers_px(root.available_width());
+        let panel = if self.ui_state.layout.layers_on_left {
+            Panel::left("layers-left")
         } else {
-            (
-                (root.available_width() / 3.0).clamp(240.0, 413.33334),
-                "session-layers",
-                240.0..=480.0,
-            )
+            Panel::right("layers-right")
         };
         let fill = to_color32(self.doc.theme.cell_bg);
         let mut actions: Vec<LayerAction> = Vec::new();
 
-        Panel::right(pid)
-            .default_size(width)
-            .size_range(range)
+        let shown = panel
+            .exact_size(width)
             .show_separator_line(false)
             .frame(Frame::new().fill(fill).inner_margin(4))
-            .resizable(!collapsed)
+            .resizable(false)
             .show_inside(root, |ui| {
                 ui.set_min_width(ui.available_width());
-                let btn = ui.add(egui::Button::new(if collapsed { "+" } else { "–" }).frame(false));
+                let btn = ui.add(egui::Button::new(if hidden { "+" } else { "–" }).frame(false));
                 if btn.on_hover_text("Collapse or expand panel").clicked() {
-                    self.layers_ui.collapsed = !self.layers_ui.collapsed;
+                    self.ui_state.layout.layers_hidden = !hidden;
                     ui.ctx().request_repaint();
                 }
-                if collapsed {
+                if hidden {
                     return;
                 }
+                let top = ui.max_rect().center_top() + egui::vec2(0.0, 9.0);
+                let cell = egui::Rect::from_center_size(top, egui::vec2(36.0, 16.0));
+                self.layers_grip(ui, cell);
                 let h = ui.text_style_height(&TextStyle::Body).max(18.0);
                 let edge_total = self.doc.session.graph.number_of_edges();
                 let has_graph = edge_total > 0;
                 let rest = (ui.available_height() - if has_graph { h + 4.0 } else { 0.0 }).max(0.0);
-                let tree_h = if has_graph && self.layers_ui.graph_open {
-                    rest * 0.6
+                let graph_open = has_graph && self.layers_ui.graph_open;
+                let graph_h = if graph_open {
+                    let wanted = self.ui_state.layout.graph_height.unwrap_or(rest * 0.4);
+                    wanted.clamp(0.0, rest * 0.8)
                 } else {
-                    rest
+                    0.0
                 };
+                let tree_h = rest - graph_h;
                 let rollup = match &self.layers_ui.rollup {
                     Some((rev, r)) if *rev == self.doc.revision => r.clone(),
                     _ => {
@@ -112,10 +114,21 @@ impl LaikaWorkbench {
                         }
                     });
 
+                if graph_open {
+                    let y = ui.cursor().top();
+                    let line = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y..=y);
+                    let resp = divider(ui, "graph-divider", line, &self.doc.theme);
+                    if resp.dragged() {
+                        let height = graph_h - resp.drag_delta().y;
+                        self.ui_state.layout.graph_height = Some(height.clamp(0.0, rest * 0.8));
+                    }
+                }
                 if has_graph {
                     self.draw_graph_section(ui, h, edge_total, &mut actions);
                 }
             });
+
+        self.layers_divider(root, shown.response.rect);
 
         let had_actions = !actions.is_empty();
         for act in actions {

@@ -1,4 +1,4 @@
-//! Floating completion popup (`egui::Area` anchored above `Command:`), inline ghost
+//! Floating completion popup (`egui::Area` beside `Command:`, on the side of the 3D view), inline ghost
 //! suffix painter, and `Up`/`Down`/`Tab`/`Enter`/`Escape` dispatch for `LaikaWorkbench`.
 
 use crate::command_dock::{DockKeyInput, move_cursor_to_end};
@@ -104,15 +104,20 @@ impl LaikaWorkbench {
         &mut self,
         ctx: &egui::Context,
         edit_rect: egui::Rect,
-        dock_top: f32,
+        dock: egui::Rect,
         choices: &[CompletionItem],
     ) -> Option<CompletionItem> {
         let t = &self.doc.theme;
         let border = Stroke::new(t.stroke_hairline_px, to_color32(t.border_hairline));
+        let (pivot, y) = if self.ui_state.layout.command_on_top {
+            (Align2::LEFT_TOP, dock.bottom())
+        } else {
+            (Align2::LEFT_BOTTOM, dock.top().max(22.0))
+        };
         let mut clicked = None;
         Area::new(Id::new("command-completions"))
-            .pivot(Align2::LEFT_BOTTOM)
-            .fixed_pos(egui::pos2(edit_rect.left(), dock_top.max(22.0)))
+            .pivot(pivot)
+            .fixed_pos(egui::pos2(edit_rect.left(), y))
             .order(Order::Foreground)
             .show(ctx, |ui| {
                 Frame::new()
